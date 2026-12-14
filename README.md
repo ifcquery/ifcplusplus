@@ -1,27 +1,11 @@
 # ABOUT IFC++
 
-This repository is not actively developed any more.<br>
-If you need support or customization for existing projects, it is still available (please contact info at ifcquery.com)<br>
+IFC++ is an open source C++ library for reading, writing and processing building models in the IFC format (Industry Foundation Classes).
 
-
-## Follow-up and alternative to IFC++
-
-For new projects, [xeoIFC](https://github.com/xeofoundry/xeoIFC) is recommended.
-
-xeoIFC is newer, using the latest WebAssembly and WebGPU technology. The geometry quality and robustness is better than IFC++ (this repo).
-
-**Extremely high performance in the browser, desktop and server.** Load IFC models like the [Garabit viaduct](https://xeofoundry.github.io/xeoIFC/showcase/garabit/)
-model directly in the browser without installing anything.
-The command-line converter processed more than 2,200 real-world IFC files (95 GB) in under 20 minutes on one workstation.<br>
-[https://xeofoundry.github.io/xeoIFC/](https://xeofoundry.github.io/xeoIFC/)
-
-<p align="center">
-  <a href="https://xeofoundry.github.io/xeoIFC/"><img
-    src="https://xeofoundry.github.io/xeoIFC/showcase/readme/Garabit-viaduct-bearing-xeoIFC.webp"
-    width="100%" alt="xeoIFC viewer with the Garabit viaduct: a bearing of the arch, cut by a section plane"></a>
-</p>
-<p align="center"><sub>The Garabit viaduct in the xeoIFC viewer: 9 IFC files in one scene, 678,768 rivets.
-Source and downloads: <a href="https://github.com/xeofoundry/xeoIFC">github.com/xeofoundry/xeoIFC</a>.</sub></p>
+- Reads IFC files (`.ifc` and `.ifcZIP`) from IFC2X to IFC4X3. Older versions are converted to IFC4X3 when loading.
+- All IFC entities and types are available as C++ classes, to read, change or create models, and write them into a file
+- Converts the geometry of the model into triangle meshes, for example for a viewer
+- [MIT license](LICENSE.txt)
 
 
 ## Building IFC++
@@ -85,3 +69,22 @@ int main()
   Download `wgpu-windows-x86_64-msvc-release.zip` from [wgpu-native v29.0.1.1](https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1), and unpack it into `examples/SimpleViewerExampleWebGPU/wgpu-native`
 
 The programming interface has changed since earlier versions, see [MIGRATION.md](MIGRATION.md).
+
+
+## Web-based alternative: xeoIFC
+
+IFC++ is made for native C++ applications. For applications in the browser, [xeoIFC](https://github.com/xeofoundry/xeoIFC) is the web-based alternative.
+It is written in Rust, which works better in the browser than C++, and uses WebAssembly and WebGPU.
+
+**Extremely high performance in the browser, desktop and server.** Load IFC models like the [Garabit viaduct](https://xeofoundry.github.io/xeoIFC/showcase/garabit/)
+model directly in the browser without installing anything.
+The command-line converter processed more than 2,200 real-world IFC files (95 GB) in under 20 minutes on one workstation.<br>
+[https://xeofoundry.github.io/xeoIFC/](https://xeofoundry.github.io/xeoIFC/)
+
+<p align="center">
+  <a href="https://xeofoundry.github.io/xeoIFC/"><img
+    src="https://xeofoundry.github.io/xeoIFC/showcase/readme/Garabit-viaduct-bearing-xeoIFC.webp"
+    width="100%" alt="xeoIFC viewer with the Garabit viaduct: a bearing of the arch, cut by a section plane"></a>
+</p>
+<p align="center"><sub>The Garabit viaduct in the xeoIFC viewer: 9 IFC files in one scene, 678,768 rivets.
+Source and downloads: <a href="https://github.com/xeofoundry/xeoIFC">github.com/xeofoundry/xeoIFC</a>.</sub></p>
