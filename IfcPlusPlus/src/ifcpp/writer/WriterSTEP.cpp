@@ -15,103 +15,91 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
-#include <vector>
-#include <map>
-#include <string>
-#include <sstream>
-#include <iomanip>
-#include <clocale>
 #include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
 
-#include "ifcpp/model/AttributeObject.h"
-#include "ifcpp/model/BasicTypes.h"
+#include "ifcpp/model/BuildingException.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "ifcpp/model/BuildingModel.h"
-#include "ifcpp/writer/WriterUtil.h"
-#include "IfcProduct.h"
-#include "IfcProject.h"
+#include "ifcpp/model/ParallelLoop.h"
+#include "ifcpp/model/ParallelProgress.h"
+#include "ifcpp/writer/StepStream.h"
 #include "ifcpp/writer/WriterSTEP.h"
-#include "ifcpp/reader/ReaderUtil.h"
-#include "ifcpp/IFC4X3/EntityFactory.h"
 
-//#define EXTERNAL_WRITE_METHODS
-
-void WriterSTEP::writeModelToStream(std::stringstream& stream, shared_ptr<BuildingModel> model)
+//\brief Returns the header section. The entities are always written in the current IFC version, although the header can come from a file with an older version
+static std::string getHeader( BuildingModel& model )
 {
-	//imbue C locale to always use dots as decimal separator
-	stream.imbue(std::locale("C"));
-
-	const std::string& file_header_str = model->getFileHeader();
-	if(file_header_str.size() == 0)
+	std::string header = model.getFileHeader();
+	const size_t schema_begin = header.find( "FILE_SCHEMA" );
+	const size_t schema_end = header.find( ';', schema_begin );
+	if( schema_end != std::string::npos )
 	{
-		std::string applicationName = "IfcPlusPlus";
-		model->initFileHeader("fileName.ifc", applicationName);
+		header.replace( schema_begin, schema_end - schema_begin, "FILE_SCHEMA(('" + model.getFileSchemaName() + "'))" );
 	}
-	stream << "ISO-10303-21;\n";
-	stream << file_header_str.c_str();
-	stream << "DATA;\n";
-	stream << std::setprecision(m_writeNumberPrecision);
-	stream << std::setiosflags(std::ios::showpoint);
-	stream << std::fixed;
+	return header;
+}
 
-	const std::unordered_map<int, shared_ptr<BuildingEntity> >& mapEntities = model->getMapIfcEntities();
-	std::map<int, shared_ptr<BuildingEntity> > mapEntitiesAscendingTags;
-	for (auto it : mapEntities)
+void WriterSTEP::writeModelToStream( std::ostream& stream, shared_ptr<BuildingModel> model )
+{
+	if( !model )
 	{
-		mapEntitiesAscendingTags.insert(it);
+		throw BuildingException( "Model not set.", __FUNC__ );
 	}
-	std::vector<std::tuple<int, shared_ptr<BuildingEntity>, std::string>> entityDataStrings;
-	for (auto entity : mapEntitiesAscendingTags)
+	if( model->getFileHeader().empty() )
 	{
-		entityDataStrings.push_back(std::tuple<int, shared_ptr<BuildingEntity>, std::string>(entity.first, entity.second, ""));
+		model->initFileHeader( "fileName.ifc", "IfcPlusPlus" );
 	}
+	stream << "ISO-10303-21;\n" << getHeader( *model ) << "DATA;\n";
 
-	std::mutex mutexProgress;
-	auto t_start = std::chrono::high_resolution_clock::now();
-	std::atomic<int> counter = 0;
-	size_t numEntities = entityDataStrings.size();
-	FOR_EACH_LOOP entityDataStrings.begin(), entityDataStrings.end(), [&, this](std::tuple<int, shared_ptr<BuildingEntity>, std::string>& entityDataForOutput) {
-		shared_ptr<BuildingEntity> obj = std::get<1>(entityDataForOutput);
-		if (obj.use_count() < 2)
+	// sort the entities by their tag
+	using TagAndEntity = std::pair<int, const BuildingEntity*>;
+	std::vector<TagAndEntity> entities;
+	entities.reserve( model->getMapIfcEntities().size() );
+	for( const auto& it : model->getMapIfcEntities() )
+	{
+		if( it.second )
 		{
-			// entity is referenced only in model map, not by other entities
-			if (!dynamic_pointer_cast<IFC4X3::IfcProduct>(obj) && !dynamic_pointer_cast<IFC4X3::IfcProject>(obj))
-			{
-				return;
-			}
+			entities.emplace_back( it.first, it.second.get() );
 		}
-		std::stringstream tmpStream;
-		tmpStream.imbue(std::locale("C"));
-#ifdef EXTERNAL_WRITE_METHODS
-		getStepLine(obj, tmpStream);
-#else
-		obj->getStepLine(tmpStream, m_writeNumberPrecision);
-#endif
-		tmpStream << std::endl;
-		std::get<2>(entityDataForOutput) = tmpStream.str();
-
-		counter.fetch_add(1);
-		int currentCount = counter.load();
-		if (currentCount % 60 == 0)
-		{
-			auto t_now = std::chrono::high_resolution_clock::now();
-			double elapsed_time_ms = std::chrono::duration<double, std::milli>(t_now - t_start).count();
-
-			if (elapsed_time_ms > 1000)
-			{
-				t_start = t_now;
-				const std::lock_guard<std::mutex> lock(mutexProgress);
-				double progress = 0.1 + 0.8 * (currentCount / double(numEntities));
-				progressValueCallback(progress, "parse");
-			}
-		}
-		});
-
-	for (auto line : entityDataStrings)
+	}
+	const auto isLowerTag = []( const TagAndEntity& a, const TagAndEntity& b ) { return a.first < b.first; };
+	if( !std::is_sorted( entities.begin(), entities.end(), isLowerTag ) )
 	{
-		stream << std::get<2>(line);
+		parallelSort( entities, isLowerTag );
 	}
 
-	stream << "ENDSEC;\n";
-	stream << "END-ISO-10303-21; \n";
+	// Convert the entities to text in parallel. Only a limited number of chunks is converted at the same time, so that it is not necessary to keep the complete text in memory
+	const size_t num_entities_per_chunk = 500;
+	const size_t num_chunks = 256;
+	std::vector<StepStream> chunks( std::min( num_chunks, entities.size()/num_entities_per_chunk + 1 ) );
+	ParallelProgress progress( *this, "parse", 0.1, 0.9, entities.size() );
+	for( size_t entities_begin = 0; entities_begin < entities.size(); entities_begin += chunks.size()*num_entities_per_chunk )
+	{
+		parallelFor( chunks.size(), 1, [&]( size_t chunk_index )
+			{
+				const size_t begin = std::min( entities_begin + chunk_index*num_entities_per_chunk, entities.size() );
+				const size_t end = std::min( begin + num_entities_per_chunk, entities.size() );
+				StepStream& chunk = chunks[chunk_index];
+				chunk.m_buffer.clear();
+				for( size_t ii = begin; ii < end; ++ii )
+				{
+					entities[ii].second->writeStepLine( chunk, m_writeNumberPrecision );
+					chunk << '\n';
+				}
+				progress.add( end - begin );
+			} );
+
+		for( const StepStream& chunk : chunks )
+		{
+			stream.write( chunk.m_buffer.data(), chunk.m_buffer.size() );
+		}
+	}
+
+	stream << "ENDSEC;\n" << "END-ISO-10303-21;\n";
+	if( !stream )
+	{
+		messageCallback( "Could not write the complete model", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__ );
+	}
+	progressValueCallback( 1.0, "parse" );
 }

@@ -6,29 +6,24 @@
 #include "IfcBSplineCurve.h"
 namespace IFC4X3
 {
-	class IFCQUERY_EXPORT IfcInteger;
-	class IFCQUERY_EXPORT IfcParameterValue;
 	class IFCQUERY_EXPORT IfcKnotType;
 	//ENTITY
 	class IFCQUERY_EXPORT IfcBSplineCurveWithKnots : public IfcBSplineCurve
 	{
 	public:
 		IfcBSplineCurveWithKnots() = default;
-		IfcBSplineCurveWithKnots( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 8; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 2461110595; }
+		IfcBSplineCurveWithKnots( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 2461110595; }
+		const char* getStepClassName() const override { return "IFCBSPLINECURVEWITHKNOTS"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 8; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcRepresentationItem -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcPresentationLayerAssignment> >	m_LayerAssignment_inverse;
-		//  std::vector<weak_ptr<IfcStyledItem> >					m_StyledByItem_inverse;
+		//  WeakPtrVector<IfcPresentationLayerAssignment>	m_LayerAssignment_inverse;
+		//  WeakPtrVector<IfcStyledItem>					m_StyledByItem_inverse;
 
 		// IfcGeometricRepresentationItem -----------------------------------------------------------
 
@@ -38,16 +33,16 @@ namespace IFC4X3
 
 		// IfcBSplineCurve -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcInteger>									m_Degree;
-		//  std::vector<shared_ptr<IfcCartesianPoint> >				m_ControlPointsList;
-		//  shared_ptr<IfcBSplineCurveForm>							m_CurveForm;
-		//  shared_ptr<IfcLogical>									m_ClosedCurve;
-		//  shared_ptr<IfcLogical>									m_SelfIntersect;
+		//  shared_ptr<IfcInteger>							m_Degree;
+		//  std::vector<shared_ptr<IfcCartesianPoint> >		m_ControlPointsList;
+		//  shared_ptr<IfcBSplineCurveForm>					m_CurveForm;
+		//  shared_ptr<IfcLogical>							m_ClosedCurve;
+		//  shared_ptr<IfcLogical>							m_SelfIntersect;
 
 		// IfcBSplineCurveWithKnots -----------------------------------------------------------
 		// attributes:
-		std::vector<shared_ptr<IfcInteger> >					m_KnotMultiplicities;
-		std::vector<shared_ptr<IfcParameterValue> >				m_Knots;
-		shared_ptr<IfcKnotType>									m_KnotSpec;
+		std::vector<int>								m_KnotMultiplicities;		//IfcInteger
+		std::vector<double>								m_Knots;					//IfcParameterValue
+		shared_ptr<IfcKnotType>							m_KnotSpec;
 	};
 }

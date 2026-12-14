@@ -15,281 +15,254 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
-#include <QSettings>
-#include <osg/Switch>
-#include <osg/MatrixTransform>
-#include <osg/Camera>
-#include <osg/Geode>
+#include <algorithm>
+#include <cmath>
+#include <osg/Geometry>
 #include <osg/Hint>
-#include <osg/ShapeDrawable>
-#include <osg/Material>
-#include <osg/Depth>
-#include <osg/LightSource>
+#include <osg/Light>
 #include <osg/LightModel>
-
-#include <ifcpp/geometry/GeomUtils.h>
+#include <osg/LightSource>
+#include <osg/LineStipple>
+#include <osg/LineWidth>
+#include <osg/Material>
+#include <osg/NodeVisitor>
+#include <osg/Point>
 #include <ifcpp/geometry/SceneGraphUtils.h>
-#include "viewer/Orbit3DManipulator.h"
-#include "IfcPlusPlusSystem.h"
-#include "GraphicsWindowQt.h"
 #include "ViewController.h"
 
-ViewController::ViewController( Orbit3DManipulator* camera_manip )
+namespace
 {
-	m_camera_manip = camera_manip;
-	m_rootnode	= new osg::Group();
-	m_rootnode->setName("m_rootnode");
-	m_model_node = new osg::Switch();
-	m_rootnode->addChild(m_model_node.get() );
+	constexpr GLenum SUN_LIGHT_MODE = GL_LIGHT6;
 
-	m_temp_node = new osg::Group();
-	m_temp_node->setName( "m_temp_node" );
-	m_rootnode->addChild( m_temp_node );
-
-	m_snap_node = new osg::Group();
-	m_snap_node->setName( "m_snap_node" );
-	m_rootnode->addChild( m_snap_node );
-	
-	m_material_default = new osg::Material();
-	m_material_default->setAmbient( osg::Material::FRONT_AND_BACK, osg::Vec4f( 0.2f, 0.25f, 0.3f, 1.f ) );
-	m_material_default->setDiffuse( osg::Material::FRONT_AND_BACK, osg::Vec4( 0.8, 0.82, 0.84, 1.f ) );
-	m_material_default->setSpecular( osg::Material::FRONT_AND_BACK, osg::Vec4f( 0.02f, 0.025f, 0.03f, 1.f ) );
-	m_material_default->setShininess( osg::Material::FRONT_AND_BACK, m_shinyness );
-	m_material_default->setColorMode( osg::Material::SPECULAR );
-	m_material_default->setTransparency( osg::Material::FRONT_AND_BACK, 1.f );
-	
-	osg::LightModel* light_model = new osg::LightModel();  
-	light_model->setAmbientIntensity( osg::Vec4f( 0.2f, 0.25f, 0.3f, 0.1f ) );
-	light_model->setTwoSided(true); 
-	m_rootnode->getOrCreateStateSet()->setAttribute( light_model );
-
-	m_stateset_default = m_model_node->getOrCreateStateSet();
-	m_stateset_default->setAttribute( m_material_default, osg::StateAttribute::ON );
-
-	m_stateset_transparent = new osg::StateSet();
-	m_stateset_transparent->setAttribute( m_material_default, osg::StateAttribute::ON );
-	m_stateset_transparent->setMode(GL_BLEND, osg::StateAttribute::ON);
-	m_stateset_transparent->setRenderingHint(osg::StateSet::TRANSPARENT_BIN);
-	m_stateset_transparent->setRenderBinDetails(11, "DepthSortedBin"); 
-
-	m_material_selected = new osg::Material();
-	m_material_selected->setDiffuse( osg::Material::FRONT_AND_BACK, osg::Vec4f( 0.98f, 0.98f, 0.22f, 0.9f ) );
-	m_material_selected->setSpecular( osg::Material::FRONT_AND_BACK, osg::Vec4f( 0.3f, 0.35f, 0.3f, 1.0f ) );
-	m_material_selected->setShininess( osg::Material::FRONT_AND_BACK, m_shinyness );
-	m_material_selected->setColorMode( osg::Material::SPECULAR );
-	m_material_selected->setAlpha(osg::Material::FRONT_AND_BACK, 0.8f);
-
-	// create coordinate axes
-	m_coordinate_axes_switch = new osg::Switch();
-	m_coordinate_axes_switch->setName("m_coordinate_axes_switch");
-	m_coordinate_axes_switch->addChild( SceneGraphUtils::createCoordinateAxes(500) );
-	m_coordinate_axes_switch->addChild( SceneGraphUtils::createCoordinateAxesArrows() );
-	
-	m_rootnode->addChild( m_coordinate_axes_switch.get() );
-	m_rootnode->getOrCreateStateSet()->setAttributeAndModes( new osg::Hint( GL_LINE_SMOOTH_HINT, GL_NICEST ), osg::StateAttribute::ON );
-	m_rootnode->getOrCreateStateSet()->setAttributeAndModes( new osg::Hint( GL_POLYGON_SMOOTH_HINT, GL_NICEST ), osg::StateAttribute::ON );
-	m_rootnode->getOrCreateStateSet()->setMode( GL_BLEND, osg::StateAttribute::ON );
-
-	m_main_view = new osgViewer::View();
-	m_main_view->setSceneData( m_rootnode );
-	m_main_view->setCameraManipulator( m_camera_manip );
-
-	if( m_hud_camera )
+	osg::ref_ptr<osg::Material> createMaterial( const osg::Vec4f& ambient, const osg::Vec4f& diffuse, const osg::Vec4f& specular )
 	{
-		m_rootnode->addChild( m_hud_camera );
+		osg::ref_ptr<osg::Material> material = new osg::Material();
+		material->setAmbient( osg::Material::FRONT_AND_BACK, ambient );
+		material->setDiffuse( osg::Material::FRONT_AND_BACK, diffuse );
+		material->setSpecular( osg::Material::FRONT_AND_BACK, specular );
+		material->setShininess( osg::Material::FRONT_AND_BACK, 35.f );
+		return material;
 	}
 
-	//m_current_pointer_ray = new GeomUtils::Ray();
-	m_pointer_push_drag = false;
-	m_show_curve_representation = false;
-}
-
-ViewController::~ViewController(){}
-
-void ViewController::setGLWidget(QtOSGWidget* glw)
-{
-	m_gl_widget = glw;
-}
-
-QtOSGWidget* ViewController::getGLWidget()
-{
-#ifdef _DEBUG
-	if (m_gl_widget == nullptr)
+	osg::ref_ptr<osg::LightSource> createSunLight()
 	{
-		std::cout << "m_gl_widget not initialized" << std::endl;
+		osg::ref_ptr<osg::Light> light = new osg::Light( SUN_LIGHT_MODE - GL_LIGHT0 );
+		light->setPosition( osg::Vec4f( 0.3f, -0.5f, 0.8f, 0.f ) );		// direction to the light, the last value 0 means that it is infinitely far away
+		light->setAmbient( osg::Vec4f( 0.f, 0.f, 0.f, 1.f ) );
+		light->setDiffuse( osg::Vec4f( 0.5f, 0.53f, 0.57f, 1.f ) );
+		light->setSpecular( osg::Vec4f( 0.5f, 0.53f, 0.57f, 1.f ) );
+		osg::ref_ptr<osg::LightSource> light_source = new osg::LightSource();
+		light_source->setLight( light );
+		return light_source;
 	}
-#endif
-	return m_gl_widget;
-}
 
-void ViewController::setPointerRay( glm::dvec3& origin, glm::dvec3& direction )
-{
-	m_current_pointer_ray.origin = origin;
-	m_current_pointer_ray.direction = direction;
-}
-
-void ViewController::setModelTransparent( bool transparent )
-{
-	m_transparent_model = transparent;
-	if( transparent )
+	osg::ref_ptr<osg::Geometry> createUnlitGeometry( const osg::ref_ptr<osg::Vec3Array>& vertices, GLenum mode, const osg::Vec4f& color )
 	{
-		m_model_node->setStateSet( m_stateset_transparent );
+		osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array( osg::Array::BIND_OVERALL );
+		colors->push_back( color );
+		osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry();
+		geometry->setVertexArray( vertices );
+		geometry->setColorArray( colors );
+		geometry->addPrimitiveSet( new osg::DrawArrays( mode, 0, static_cast<GLsizei>( vertices->size() ) ) );
+		geometry->getOrCreateStateSet()->setMode( GL_LIGHTING, osg::StateAttribute::OFF );
+		return geometry;
 	}
-	else
-	{
-		m_model_node->setStateSet( m_stateset_default );
-	}
-}
 
-void ViewController::toggleModelTransparency()
-{
-	setModelTransparent( !m_transparent_model );
-}
-
-void ViewController::setViewerMode( ViewerMode mode )
-{
-	if( mode != m_viewer_mode )
+	//\brief Circle with a dotted vertical line
+	osg::ref_ptr<osg::MatrixTransform> createRotateCenter()
 	{
-		// first disable previous mode
-		if( m_viewer_mode == VIEWER_MODE_WIREFRAME )
+		const osg::Vec4f color( 249.f/255.f, 129.f/255.f, 12.f/255.f, 1.f );
+		osg::ref_ptr<osg::Vec3Array> circle = new osg::Vec3Array();
+		for( int ii = 0; ii < 40; ++ii )
 		{
-			SceneGraphUtils::WireFrameModeOff(m_model_node.get() );
+			const double angle = osg::PI*ii/20.0;
+			circle->push_back( osg::Vec3d( 0.2*std::cos( angle ), 0.2*std::sin( angle ), 0.0 ) );
 		}
-		else if( m_viewer_mode == VIEWER_MODE_HIDDEN_LINE )
+		osg::ref_ptr<osg::Geometry> circle_geometry = createUnlitGeometry( circle, GL_LINE_LOOP, color );
+		circle_geometry->getOrCreateStateSet()->setAttributeAndModes( new osg::LineWidth( 4.f ), osg::StateAttribute::ON );
+
+		osg::ref_ptr<osg::Vec3Array> axis = new osg::Vec3Array();
+		axis->push_back( osg::Vec3f( 0.f, 0.f, -1.f ) );
+		axis->push_back( osg::Vec3f( 0.f, 0.f, 1.f ) );
+		osg::ref_ptr<osg::Geometry> axis_geometry = createUnlitGeometry( axis, GL_LINES, color );
+		axis_geometry->getOrCreateStateSet()->setAttributeAndModes( new osg::LineStipple( 4, 0xAAAA ), osg::StateAttribute::ON );
+
+		osg::ref_ptr<osg::MatrixTransform> transform = new osg::MatrixTransform();
+		transform->addChild( circle_geometry );
+		transform->addChild( axis_geometry );
+		return transform;
+	}
+
+	osg::ref_ptr<osg::MatrixTransform> createSnapPoint()
+	{
+		osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array( 1 );
+		osg::ref_ptr<osg::Geometry> point = createUnlitGeometry( vertices, GL_POINTS, osg::Vec4f( 0.99f, 0.75f, 0.1f, 1.f ) );
+		point->setCullingActive( false );		// a single point has no size, otherwise it would never be drawn
+		point->getOrCreateStateSet()->setAttributeAndModes( new osg::Point( 8.f ), osg::StateAttribute::ON );
+		point->getOrCreateStateSet()->setMode( GL_DEPTH_TEST, osg::StateAttribute::OFF );
+		point->getOrCreateStateSet()->setRenderBinDetails( 20, "RenderBin" );	// after all surfaces
+		osg::ref_ptr<osg::MatrixTransform> transform = new osg::MatrixTransform();
+		transform->addChild( point );
+		return transform;
+	}
+
+	//\brief Switches the lines of all objects, see ConverterOSG
+	class CurveVisitor : public osg::NodeVisitor
+	{
+	public:
+		explicit CurveVisitor( bool show ) : osg::NodeVisitor( osg::NodeVisitor::TRAVERSE_ALL_CHILDREN ), m_show( show ) {}
+
+		void apply( osg::Switch& node ) override
 		{
-			//SceneGraphUtils::HiddenLineModeOff( m_model_switch.get() );
+			if( node.getName() == "CurveRepresentation" )
+			{
+				m_show ? node.setAllChildrenOn() : node.setAllChildrenOff();
+			}
+			else
+			{
+				traverse( node );
+			}
 		}
 
-		m_viewer_mode = mode;
-		if( m_viewer_mode == VIEWER_MODE_WIREFRAME )
-		{
-			SceneGraphUtils::WireFrameModeOn(m_model_node.get() );
-		}
-		else if( m_viewer_mode == VIEWER_MODE_HIDDEN_LINE )
-		{
-			//GeomUtils::HiddenLineModeOn( m_model_switch.get() );
-		}
-	}
+	private:
+		const bool m_show;
+	};
 }
 
-void ViewController::setProjection( ViewerProjection p, int width, int height )
+ViewController::ViewController()
+	: m_root_node( new osg::Group() ), m_model_node( new osg::Group() ), m_coordinate_axes( new osg::Group() ), m_stateset_selected( new osg::StateSet() ),
+	m_rotate_center( createRotateCenter() ), m_snap_point( createSnapPoint() )
 {
-	m_projection = p;
-	double ratio = double( height )/double( width );
+	// material for surfaces without own style
+	const osg::Vec4f color( 0.518f, 0.521f, 0.481f, 1.f );
+	m_model_node->getOrCreateStateSet()->setAttribute( createMaterial( color, color, color ) );
 
-	osg::Camera* cam = getMainView()->getCamera();
-	cam->setViewport( new osg::Viewport( 0, 0, width, height ) );
+	osg::ref_ptr<osg::Material> material_selected = createMaterial( osg::Vec4f( 0.2f, 0.2f, 0.2f, 1.f ), osg::Vec4f( 0.98f, 0.98f, 0.22f, 1.f ), osg::Vec4f( 0.3f, 0.35f, 0.3f, 1.f ) );
+	material_selected->setAlpha( osg::Material::FRONT_AND_BACK, 0.8f );
+	m_stateset_selected->setAttribute( material_selected, osg::StateAttribute::ON | osg::StateAttribute::OVERRIDE );
 
-	if( m_projection == PROJECTION_PARALLEL )
+	osg::ref_ptr<osg::LightModel> light_model = new osg::LightModel();
+	light_model->setTwoSided( true );
+	light_model->setAmbientIntensity( color );
+	osg::StateSet* stateset = m_root_node->getOrCreateStateSet();
+	stateset->setAttribute( light_model );
+	stateset->setAttributeAndModes( new osg::Hint( GL_LINE_SMOOTH_HINT, GL_NICEST ) );
+	stateset->setMode( GL_BLEND, osg::StateAttribute::ON );
+	updateCulling();
+
+	m_root_node->addChild( m_model_node );
+	m_coordinate_axes->addChild( SceneGraphUtils::createCoordinateAxes( 500 ) );
+	m_coordinate_axes->addChild( SceneGraphUtils::createCoordinateAxesArrows() );
+	m_root_node->addChild( m_coordinate_axes );
+	m_root_node->addChild( createSunLight() );
+	m_root_node->addChild( m_rotate_center );
+	m_root_node->addChild( m_snap_point );
+	setSunLightOn( false );
+	hideRotateCenter();
+	hideSnapPoint();
+}
+
+ViewController::~ViewController() = default;
+
+void ViewController::setModelNode( osg::Node* node )
+{
+	SceneGraphUtils::clearAllChildNodes( m_model_node );
+	hideRotateCenter();
+	hideSnapPoint();
+	if( node )
 	{
-		// for some reason, osg auto computed near/far planes cause unintended clipping...
-		//cam->setComputeNearFarMode(osg::CullSettings::DO_NOT_COMPUTE_NEAR_FAR);
-		cam->setProjectionMatrixAsOrtho( -100, 100, -100.0*ratio, 100.0*ratio, m_near_plane-1000, m_near_plane/0.0005+100 );
-	}
-	else if( m_projection == PROJECTION_PERSPECTIVE )
-	{
-		//cam->setComputeNearFarMode(osg::CullSettings::COMPUTE_NEAR_FAR_USING_BOUNDING_VOLUMES);
-		cam->setProjectionMatrixAsPerspective( 90.0, 1.0/ratio, m_near_plane, m_far_plane );
-		cam->setComputeNearFarMode( osg::CullSettings::DO_NOT_COMPUTE_NEAR_FAR );
+		m_model_node->addChild( node );
+		setShowCurveRepresentation( m_show_curves );
 	}
 
-	if( m_hud_camera )
-	{
-		m_hud_camera->setProjectionMatrixAsOrtho2D( 0, width, 0, height );
-	}
+	// If the model is far away from the origin, the axes are hidden. Otherwise the visible range of distances is so big that the parts of the model close to the camera are cut off
+	const osg::BoundingSphere& bound = m_model_node->getBound();
+	const bool show_axes = !bound.valid() || bound.center().length() < std::max( 1000.0, 2.0*bound.radius() );
+	m_coordinate_axes->setNodeMask( show_axes ? ~0u : 0 );
+	emit signalSceneChanged();
+}
+
+void ViewController::setCullFrontFaces( bool cull )
+{
+	m_cull_front_faces = cull;
+	updateCulling();
+}
+
+void ViewController::setCullBackFaces( bool cull )
+{
+	m_cull_back_faces = cull;
+	updateCulling();
+}
+
+void ViewController::updateCulling()
+{
+	SceneGraphUtils::cullFrontBack( m_cull_front_faces, m_cull_back_faces, m_root_node->getOrCreateStateSet() );
+	emit signalSceneChanged();
 }
 
 void ViewController::setSunLightOn( bool light_on )
 {
-	m_light_on = light_on;
-	osg::StateSet* stateset_root = m_rootnode->getOrCreateStateSet();
-	if( light_on )
+	m_sun_light_on = light_on;
+	m_root_node->getOrCreateStateSet()->setMode( SUN_LIGHT_MODE, light_on ? osg::StateAttribute::ON : osg::StateAttribute::OFF );
+	emit signalSceneChanged();
+}
+
+void ViewController::setShowCurveRepresentation( bool show )
+{
+	m_show_curves = show;
+	CurveVisitor visitor( show );
+	m_model_node->accept( visitor );
+	emit signalSceneChanged();
+}
+
+void ViewController::setHighlighted( osg::Node* node, bool highlighted )
+{
+	if( node )
 	{
-		if( !m_transform_light )
-		{
-			m_transform_light = new osg::MatrixTransform();// osg::Matrix::translate( 5, 5, 50 ) );
-			osg::Group* light_group = new osg::Group();
-			light_group->setName("light_group");
-			light_group->addChild(m_transform_light);
-			m_rootnode->addChild(light_group);
-
-			m_sun_light = new osg::Light();
-			m_sun_light->setLightNum(6);
-			m_sun_light->setPosition(osg::Vec4(0.0, 0.0, 0.0, 1.0f));
-			m_sun_light->setAmbient(osg::Vec4(0.5f, 0.53f, 0.57f, 0.1f));
-			m_sun_light->setDiffuse(osg::Vec4(0.5f, 0.53f, 0.57f, 0.1f));
-			m_sun_light->setSpecular(osg::Vec4(0.5f, 0.53f, 0.57f, 0.4f));
-			double model_size = 100;
-			m_sun_light->setConstantAttenuation(1.0f);
-			m_sun_light->setLinearAttenuation(2.0f / model_size);
-			m_sun_light->setQuadraticAttenuation(1.0f / (model_size * model_size));
-
-			osg::LightSource* light_source6 = new osg::LightSource();
-			//light_source6->setLightingMode( HEAD_LIGHT );
-			light_source6->setReferenceFrame(osg::LightSource::ABSOLUTE_RF);
-			light_source6->setLight(m_sun_light);
-			light_source6->setLocalStateSetModes(osg::StateAttribute::ON);
-			light_source6->setStateSetModes(*(m_rootnode->getOrCreateStateSet()), osg::StateAttribute::ON);
-			m_transform_light->addChild(light_source6);
-		}
-
-		stateset_root->setMode( GL_LIGHT6, osg::StateAttribute::ON );
-	}
-	else
-	{
-		stateset_root->setMode( GL_LIGHT6, osg::StateAttribute::OFF );
+		node->setStateSet( highlighted ? m_stateset_selected.get() : nullptr );		// the nodes of IFC objects don't have an own state set
+		emit signalSceneChanged();
 	}
 }
 
-void ViewController::toggleSunLight()
+void ViewController::setVisible( osg::Switch* node, bool visible )
 {
-	m_light_on = !m_light_on;
-	setSunLightOn( m_light_on );
-}
-
-void ViewController::setCursor( const QCursor& cursor )
-{
-	if( m_gl_widget )
+	if( node )
 	{
-		m_gl_widget->setCursor( cursor );
+		visible ? node->setAllChildrenOn() : node->setAllChildrenOff();
+		emit signalSceneChanged();
 	}
 }
 
-void ViewController::restoreCursor()
+bool ViewController::isVisible( const osg::Switch* node )
 {
-	if( m_gl_widget )
-	{
-		m_gl_widget->setCursor( Qt::ArrowCursor );
-	}
+	return node && node->getNumChildren() > 0 && node->getValue( 0 );
 }
 
-void ViewController::switchCurveRepresentation( osg::Group* grp, bool on )
+void ViewController::showRotateCenter( const osg::Vec3d& point, double size )
 {
-	m_show_curve_representation = on;
-	osg::Switch* grp_switch = dynamic_cast<osg::Switch*>( grp );
-	if( grp_switch )
-	{
-		if( grp_switch->getName().compare( "CurveRepresentation" ) == 0 )
-		{
-			if( on )
-			{
-				grp_switch->setAllChildrenOn();
-			}
-			else
-			{
-				grp_switch->setAllChildrenOff();
-			}
-		}
-	}
+	m_rotate_center->setMatrix( osg::Matrixd::scale( size, size, size )*osg::Matrixd::translate( point ) );
+	m_rotate_center->setNodeMask( ~0u );
+	emit signalSceneChanged();
+}
 
-	unsigned int num_children = grp->getNumChildren();
-	for( unsigned int i=0; i<num_children; ++i)
+void ViewController::hideRotateCenter()
+{
+	m_rotate_center->setNodeMask( 0 );
+	emit signalSceneChanged();
+}
+
+void ViewController::showSnapPoint( const osg::Vec3d& point )
+{
+	m_snap_point->setMatrix( osg::Matrixd::translate( point ) );
+	m_snap_point->setNodeMask( ~0u );
+	emit signalSceneChanged();
+}
+
+void ViewController::hideSnapPoint()
+{
+	if( m_snap_point->getNodeMask() != 0 )
 	{
-		osg::Node* child_node = grp->getChild(i);
-		osg::Group* child_grp = dynamic_cast<osg::Group*>( child_node );
-		if( child_grp )
-		{
-			switchCurveRepresentation( child_grp, on );
-		}
+		m_snap_point->setNodeMask( 0 );
+		emit signalSceneChanged();
 	}
 }

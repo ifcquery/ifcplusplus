@@ -17,1142 +17,565 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <osg/CullFace>
-#include <osg/Geode>
-#include <osg/Hint>
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include <osg/Depth>
+#include <osg/Geometry>
 #include <osg/LineWidth>
 #include <osg/Material>
+#include <osg/MatrixTransform>
 #include <osg/Point>
-#include <osgUtil/Tessellator>
+#include <osg/PolygonOffset>
+#include <osg/Switch>
+#include <osgText/Text>
 
-#include <ifcpp/model/BasicTypes.h>
-#include <ifcpp/model/StatusCallback.h>
-#include <ifcpp/IFC4X3/EntityFactory.h>
 #include <ifcpp/IFC4X3/include/IfcCurtainWall.h>
 #include <ifcpp/IFC4X3/include/IfcFeatureElementSubtraction.h>
-#include <ifcpp/IFC4X3/include/IfcGloballyUniqueId.h>
-#include <ifcpp/IFC4X3/include/IfcOpeningElement.h>
+#include <ifcpp/IFC4X3/include/IfcProduct.h>
 #include <ifcpp/IFC4X3/include/IfcProject.h>
-#include <ifcpp/IFC4X3/include/IfcPropertySetDefinitionSet.h>
 #include <ifcpp/IFC4X3/include/IfcRelAggregates.h>
 #include <ifcpp/IFC4X3/include/IfcSpace.h>
 #include <ifcpp/IFC4X3/include/IfcWindow.h>
-
-#include <ifcpp/geometry/GeometrySettings.h>
-#include <ifcpp/geometry/MeshOps.h>
-#include <ifcpp/geometry/SceneGraphUtils.h>
-#include <ifcpp/geometry/PolyInputCache3D.h>
+#include <ifcpp/model/BasicTypes.h>
+#include <ifcpp/model/ParallelLoop.h>
+#include <ifcpp/model/ParallelProgress.h>
+#include <ifcpp/model/StatusCallback.h>
 #include "GeometryInputData.h"
-#include "IncludeCarveHeaders.h"
-#include "CSG_Adapter.h"
+#include "GeometrySettings.h"
+#include "MeshOps.h"
 
-using namespace IFC4X3;
-#define ProductNodeType osg::Switch
-
+/*\brief Class ConverterOSG: Creates an OpenSceneGraph scene from the geometry of a GeometryConverter.
+  Each product has an osg::Switch, and its name is the GlobalId of the product:
+    product switch
+      |--> osg::MatrixTransform with the placement of the product, if it has geometry. All meshes, points and texts are below
+      |      |--> osg::Switch with the name "CurveRepresentation", if the product has lines. They can be hidden with it
+      |--> product switch of each child object
+  Geometry and materials that are used several times are stored only once, so they must not be modified for a single product.
+*/
 class ConverterOSG : public StatusCallback
 {
-protected:
-	shared_ptr<GeometrySettings>						m_geom_settings;
-	std::map<std::string, osg::ref_ptr<ProductNodeType> >	m_map_entity_guid_to_switch;
-	std::map<int, osg::ref_ptr<ProductNodeType> >			m_map_representation_id_to_switch;
-	std::vector<osg::ref_ptr<osg::Vec3Array> >			m_cache_vertices;
-	bool												m_caching_enabled = false;
-	double												m_recent_progress;
-	osg::ref_ptr<osg::CullFace>							m_cull_back_off;
-	double												m_faces_crease_angle = M_PI * 0.02;
-	double												m_crease_edges_max_delta_angle = M_PI * 0.05;
-	double												m_crease_edges_line_width = 1.5;
-	float												m_epsilon = 1.5e-8f;
-	bool												m_render_crease_edges = false;
-	bool												m_draw_bounding_box = false;
-	size_t m_numConvertedProducts = 0;
-	size_t m_numProductsInModel = 0;
-	size_t m_numBuffersReused = 0;
-
 public:
-	ConverterOSG(shared_ptr<GeometrySettings>& geom_settings) : m_geom_settings(geom_settings)
+	explicit ConverterOSG( const shared_ptr<GeometrySettings>& geom_settings ) : m_geom_settings( geom_settings ) {}
+
+	//\brief Draw lines at all sharp edges
+	bool getRenderCreaseEdges() const { return m_render_crease_edges; }
+	void setRenderCreaseEdges( bool render_crease_edges ) { m_render_crease_edges = render_crease_edges; }
+
+	//\brief Map: GlobalId of an IfcObjectDefinition -> its node in the scene graph
+	const std::unordered_map<std::string, osg::ref_ptr<osg::Switch> >& getMapEntityGUIDToSwitch() const { return m_map_entity_guid_to_switch; }
+
+	void clearInputCache() { m_map_entity_guid_to_switch.clear(); }
+
+	/*\brief Adds the geometry of all products to a group. If it is canceled, nothing is added
+	  \param[in] map_shape_data see GeometryConverter::getShapeInputData
+	*/
+	void convertToOSG( const std::unordered_map<std::string, shared_ptr<ProductShapeData> >& map_shape_data, const osg::ref_ptr<osg::Switch>& parent_group )
 	{
-		m_cull_back_off = new osg::CullFace(osg::CullFace::BACK);
-	}
-	virtual ~ConverterOSG() {}
-
-	/**\brief Render crease edges */
-	bool getRenderCreaseEdges() { return m_render_crease_edges; }
-	void setRenderCreaseEdges(bool render_crease_edges) { m_render_crease_edges = render_crease_edges; }
-
-
-	// Map: IfcProduct ID -> scenegraph switch
-	std::map<std::string, osg::ref_ptr<ProductNodeType> >& getMapEntityGUIDToSwitch() { return m_map_entity_guid_to_switch; }
-	// Map: Representation Identifier -> scenegraph switch
-	std::map<int, osg::ref_ptr<ProductNodeType> >& getMapRepresentationToSwitch() { return m_map_representation_id_to_switch; }
-
-	void clearInputCache()
-	{
-		m_map_entity_guid_to_switch.clear();
-		m_map_representation_id_to_switch.clear();
-
-		m_numConvertedProducts = 0;
-		m_numProductsInModel = 0;
-	}
-
-	void findExistingVertexArray(const osg::ref_ptr<osg::Vec3Array>& vertices, osg::ref_ptr<osg::Vec3Array>& existingArray)
-	{
-		for (const osg::ref_ptr<osg::Vec3Array>& existingVertices : m_cache_vertices)
-		{
-			if (existingVertices->size() == vertices->size())
-			{
-				bool matchingArrayFound = true;
-				auto itNewPoint = vertices->begin();
-				for (auto itExistingPoint = existingVertices->begin(); itExistingPoint != existingVertices->end(); ++itExistingPoint, ++itNewPoint)
-				{
-					float dx = itNewPoint->x() - itExistingPoint->x();
-					if (fabs(dx) > m_epsilon)
-					{
-						matchingArrayFound = false;
-						break;
-					}
-
-					float dy = itNewPoint->y() - itExistingPoint->y();
-					if (fabs(dy) > m_epsilon)
-					{
-						matchingArrayFound = false;
-						break;
-					}
-
-					float dz = itNewPoint->z() - itExistingPoint->z();
-					if (fabs(dz) > m_epsilon)
-					{
-						matchingArrayFound = false;
-						break;
-					}
-				}
-
-				if (matchingArrayFound)
-				{
-					++m_numBuffersReused;
-					existingArray = existingVertices;
-					return;
-				}
-			}
-		}
-
-		if (m_caching_enabled) {
-			m_cache_vertices.push_back(vertices);
-		}
-		existingArray = vertices;
-	}
-
-	static void drawBoundingBox(const carve::geom::aabb<3>& aabb, osg::ref_ptr<osg::Geometry>& geom)
-	{
-		osg::ref_ptr<osg::Vec3Array> vertices = dynamic_cast<osg::Vec3Array*>(geom->getVertexArray());
-		if (!vertices)
-		{
-			vertices = new osg::Vec3Array();
-			geom->setVertexArray(vertices);
-		}
-		const carve::geom::vector<3>& aabb_pos = aabb.pos;
-		const carve::geom::vector<3>& extent = aabb.extent;
-		const double dex = extent.x;
-		const double dey = extent.y;
-		const double dez = extent.z;
-
-		const int vert_id_offset = vertices->size();
-		vertices->push_back(osg::Vec3f(aabb_pos.x - dex, aabb_pos.y - dey, aabb_pos.z - dez));
-		vertices->push_back(osg::Vec3f(aabb_pos.x + dex, aabb_pos.y - dey, aabb_pos.z - dez));
-		vertices->push_back(osg::Vec3f(aabb_pos.x + dex, aabb_pos.y + dey, aabb_pos.z - dez));
-		vertices->push_back(osg::Vec3f(aabb_pos.x - dex, aabb_pos.y + dey, aabb_pos.z - dez));
-
-		vertices->push_back(osg::Vec3f(aabb_pos.x - dex, aabb_pos.y - dey, aabb_pos.z + dez));
-		vertices->push_back(osg::Vec3f(aabb_pos.x + dex, aabb_pos.y - dey, aabb_pos.z + dez));
-		vertices->push_back(osg::Vec3f(aabb_pos.x + dex, aabb_pos.y + dey, aabb_pos.z + dez));
-		vertices->push_back(osg::Vec3f(aabb_pos.x - dex, aabb_pos.y + dey, aabb_pos.z + dez));
-
-		osg::ref_ptr<osg::DrawElementsUInt> box_lines = new osg::DrawElementsUInt(GL_LINE_STRIP, 0);
-		box_lines->push_back(vert_id_offset + 0);
-		box_lines->push_back(vert_id_offset + 1);
-		box_lines->push_back(vert_id_offset + 2);
-		box_lines->push_back(vert_id_offset + 3);
-		box_lines->push_back(vert_id_offset + 0);
-		box_lines->push_back(vert_id_offset + 4);
-		box_lines->push_back(vert_id_offset + 5);
-		box_lines->push_back(vert_id_offset + 1);
-		box_lines->push_back(vert_id_offset + 5);
-		box_lines->push_back(vert_id_offset + 6);
-		box_lines->push_back(vert_id_offset + 2);
-		box_lines->push_back(vert_id_offset + 6);
-		box_lines->push_back(vert_id_offset + 7);
-		box_lines->push_back(vert_id_offset + 3);
-		box_lines->push_back(vert_id_offset + 7);
-		box_lines->push_back(vert_id_offset + 4);
-		geom->addPrimitiveSet(box_lines);
-
-		osg::ref_ptr<osg::DrawElementsUInt> faces = new osg::DrawElementsUInt(GL_QUADS, 0);
-		faces->push_back(vert_id_offset + 0);
-		faces->push_back(vert_id_offset + 1);
-		faces->push_back(vert_id_offset + 2);
-		faces->push_back(vert_id_offset + 3);
-
-		faces->push_back(vert_id_offset + 7);
-		faces->push_back(vert_id_offset + 6);
-		faces->push_back(vert_id_offset + 5);
-		faces->push_back(vert_id_offset + 4);
-
-		faces->push_back(vert_id_offset + 4);
-		faces->push_back(vert_id_offset + 5);
-		faces->push_back(vert_id_offset + 1);
-		faces->push_back(vert_id_offset + 0);
-
-		faces->push_back(vert_id_offset + 5);
-		faces->push_back(vert_id_offset + 6);
-		faces->push_back(vert_id_offset + 2);
-		faces->push_back(vert_id_offset + 1);
-
-		faces->push_back(vert_id_offset + 6);
-		faces->push_back(vert_id_offset + 7);
-		faces->push_back(vert_id_offset + 3);
-		faces->push_back(vert_id_offset + 2);
-
-		faces->push_back(vert_id_offset + 7);
-		faces->push_back(vert_id_offset + 4);
-		faces->push_back(vert_id_offset + 0);
-		faces->push_back(vert_id_offset + 3);
-
-		geom->addPrimitiveSet(faces);
-
-		osg::ref_ptr<osg::Material> mat = new osg::Material();
-		osg::Vec4f ambientColor(1.f, 0.2f, 0.1f, 1.f);
-		mat->setAmbient(osg::Material::FRONT, ambientColor);
-		mat->setDiffuse(osg::Material::FRONT, ambientColor);
-		mat->setSpecular(osg::Material::FRONT, ambientColor);
-		//mat->setShininess( osg::Material::FRONT, shininess );
-		//mat->setColorMode( osg::Material::SPECULAR );
-
-		osg::ref_ptr < osg::StateSet> stateset = geom->getOrCreateStateSet();
-		stateset->setAttribute(mat, osg::StateAttribute::ON);
-		//stateset->setMode(GL_LIGHTING, osg::StateAttribute::OFF);
-	}
-
-	void drawFace(const carve::mesh::Face<3>* face, osg::ref_ptr<osg::Geode>& geode, bool add_color_array = false)
-	{
-#ifdef _DEBUG
-		std::cout << "not triangulated" << std::endl;
-#endif
-		std::vector<vec3> face_vertices;
-		face_vertices.resize(face->nVertices());
-		carve::mesh::Edge<3>* e = face->edge;
-		const size_t num_vertices = face->nVertices();
-		for (size_t i = 0; i < num_vertices; ++i)
-		{
-			face_vertices[i] = e->v1()->v;
-			e = e->next;
-		}
-
-		if (num_vertices < 4)
-		{
-			std::cout << "drawFace is meant only for num vertices > 4" << std::endl;
-		}
-
-		vec3* vertex_vec;
-		osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array(num_vertices);
-		osg::ref_ptr<osg::DrawElementsUInt> triangles = new osg::DrawElementsUInt(osg::PrimitiveSet::POLYGON, num_vertices);
-
-		for (size_t i = 0; i < num_vertices; ++i)
-		{
-			vertex_vec = &face_vertices[num_vertices - i - 1];
-			(*vertices)[i].set(vertex_vec->x, vertex_vec->y, vertex_vec->z);
-			(*triangles)[i] = i;
-		}
-
-		osg::Vec3f poly_normal = SceneGraphUtils::computePolygonNormal(vertices);
-		osg::ref_ptr<osg::Vec3Array> normals = new osg::Vec3Array();
-		normals->resize(num_vertices, poly_normal);
-
-		osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry();
-
-		if (m_caching_enabled) {
-			osg::ref_ptr<osg::Vec3Array> cachedVertexArray;
-			findExistingVertexArray(vertices, cachedVertexArray);
-			geometry->setVertexArray(cachedVertexArray);
-		}
-		else {
-			geometry->setVertexArray(vertices);
-		}
-		geometry->setNormalArray(normals);
-		normals->setBinding(osg::Array::BIND_PER_VERTEX);
-		geometry->addPrimitiveSet(new osg::DrawArrays(osg::PrimitiveSet::POLYGON, 0, vertices->size()));
-
-		if (add_color_array)
-		{
-			osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array();
-			colors->resize(vertices->size(), osg::Vec4f(0.6f, 0.6f, 0.6f, 0.1f));
-			colors->setBinding(osg::Array::BIND_PER_VERTEX);
-			geometry->setColorArray(colors);
-		}
-
-		if (num_vertices > 4)
-		{
-			// TODO: check if polygon is convex with Gift wrapping algorithm
-
-			osg::ref_ptr<osgUtil::Tessellator> tesselator = new osgUtil::Tessellator();
-			tesselator->setTessellationType(osgUtil::Tessellator::TESS_TYPE_POLYGONS);
-			//tesselator->setWindingType( osgUtil::Tessellator::TESS_WINDING_ODD );
-			tesselator->retessellatePolygons(*geometry);
-		}
-		geode->addDrawable(geometry);
-
-
-#ifdef DEBUG_DRAW_NORMALS
-		osg::ref_ptr<osg::Vec3Array> vertices_normals = new osg::Vec3Array();
-		for (size_t i = 0; i < num_vertices; ++i)
-		{
-			vertex_vec = &face_vertices[num_vertices - i - 1];
-			vertices_normals->push_back(osg::Vec3f(vertex_vec->x, vertex_vec->y, vertex_vec->z));
-			vertices_normals->push_back(osg::Vec3f(vertex_vec->x, vertex_vec->y, vertex_vec->z) + poly_normal);
-		}
-
-		osg::ref_ptr<osg::Vec4Array> colors_normals = new osg::Vec4Array();
-		colors_normals->resize(num_vertices * 2, osg::Vec4f(0.4f, 0.7f, 0.4f, 1.f));
-
-		osg::ref_ptr<osg::Geometry> geometry_normals = new osg::Geometry();
-		geometry_normals->setVertexArray(vertices_normals);
-		geometry_normals->setColorArray(colors_normals);
-		geometry_normals->setColorBinding(osg::Geometry::BIND_PER_VERTEX);
-		geometry_normals->getOrCreateStateSet()->setMode(GL_LIGHTING, osg::StateAttribute::OFF);
-
-		geometry_normals->setNormalBinding(osg::Geometry::BIND_OFF);
-		geometry_normals->addPrimitiveSet(new osg::DrawArrays(osg::PrimitiveSet::LINES, 0, vertices_normals->size()));
-		geode->addDrawable(geometry_normals);
-#endif
-	}
-
-	//#define DEBUG_DRAW_NORMALS
-
-	void drawPolyline(const carve::input::PolylineSetData* polyline_data, osg::ref_ptr<osg::Geode>& geode, bool add_color_array = false)
-	{
-		if (!polyline_data)
-		{
-			return;
-		}
-
-		if (polyline_data->points.size() < 2)
-		{
-			return;
-		}
-
-		if (polyline_data->polylines.size() < 1)
-		{
-			return;
-		}
-
-		osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array();
-		shared_ptr<carve::line::PolylineSet> polyline_set( polyline_data->create(carve::input::opts()) );
-
-		if (polyline_set->vertices.size() < 2)
-		{
-#ifdef _DEBUG
-			std::cout << __FUNC__ << ": polyline_set->vertices.size() < 2" << std::endl;
-#endif
-			return;
-		}
-
-		for (auto it = polyline_set->lines.begin(); it != polyline_set->lines.end(); ++it)
-		{
-			const carve::line::Polyline* pline = *it;
-			size_t vertex_count = pline->vertexCount();
-
-			for (size_t vertex_i = 0; vertex_i < vertex_count; ++vertex_i)
-			{
-				if (vertex_i >= polyline_set->vertices.size())
-				{
-#ifdef _DEBUG
-					std::cout << __FUNC__ << ": vertex_i >= polyline_set->vertices.size()" << std::endl;
-#endif
-					continue;
-				}
-				const carve::line::Vertex* v = pline->vertex(vertex_i);
-				vertices->push_back(osg::Vec3f(v->v[0], v->v[1], v->v[2]));
-			}
-		}
-
-		osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry();
-		if (m_caching_enabled) {
-			osg::ref_ptr<osg::Vec3Array> cachedVertexArray;
-			findExistingVertexArray(vertices, cachedVertexArray);
-			geometry->setVertexArray(cachedVertexArray);
-		}
-		else {
-			geometry->setVertexArray(vertices);
-		}
-		geometry->addPrimitiveSet(new osg::DrawArrays(osg::PrimitiveSet::LINE_STRIP, 0, vertices->size()));
-
-		if (add_color_array)
-		{
-			osg::Vec4f color(0.6f, 0.6f, 0.6f, 0.1f);
-			osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array(vertices->size(), &color);
-			colors->setBinding(osg::Array::BIND_PER_VERTEX);
-			geometry->setColorArray(colors);
-		}
-
-		geode->addDrawable(geometry);
-	}
-
-	static void computeCreaseEdgesFromMeshset(const shared_ptr<carve::mesh::MeshSet<3> >& meshset, std::vector<carve::mesh::Edge<3>* >& vec_edges_out, const double crease_angle)
-	{
-		if (!meshset)
-		{
-			return;
-		}
-
-		for (size_t i_mesh = 0; i_mesh < meshset->meshes.size(); ++i_mesh)
-		{
-			const carve::mesh::Mesh<3>* mesh = meshset->meshes[i_mesh];
-			const std::vector<carve::mesh::Edge<3>* >& vec_closed_edges = mesh->closed_edges;
-
-			for (size_t i_edge = 0; i_edge < vec_closed_edges.size(); ++i_edge)
-			{
-				carve::mesh::Edge<3>* edge = vec_closed_edges[i_edge];
-
-				if (!edge)
-				{
-					continue;
-				}
-				carve::mesh::Edge<3>* edge_reverse = edge->rev;
-				if (!edge_reverse)
-				{
-					continue;
-				}
-				carve::mesh::Face<3>* face = edge->face;
-				carve::mesh::Face<3>* face_reverse = edge_reverse->face;
-
-				const carve::geom::vector<3>& f1_normal = face->plane.N;
-				const carve::geom::vector<3>& f2_normal = face_reverse->plane.N;
-				const double cos_angle = dot(f1_normal, f2_normal);
-				if (cos_angle > 0)
-				{
-					const double deviation = std::abs(cos_angle - 1.0);
-					if (deviation < crease_angle)
-					{
-						continue;
-					}
-				}
-				// TODO: if area of face and face_reverse is equal, skip the crease edge. It could be the inside or outside of a cylinder. Check also if > 2 faces in a row have same normal angle differences
-				vec_edges_out.push_back(edge);
-			}
-		}
-	}
-
-	void renderMeshsetCreaseEdges(const shared_ptr<carve::mesh::MeshSet<3> >& meshset, osg::ref_ptr<osg::Geode>& target_geode, const double crease_angle, const float line_width)
-	{
-		if (!meshset)
-		{
-			return;
-		}
-		if (!target_geode)
-		{
-			return;
-		}
-		std::vector<carve::mesh::Edge<3>* > vec_crease_edges;
-		computeCreaseEdgesFromMeshset(meshset, vec_crease_edges, crease_angle);
-
-		if (vec_crease_edges.size() > 0)
-		{
-			osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array();
-			for (size_t i_edge = 0; i_edge < vec_crease_edges.size(); ++i_edge)
-			{
-				const carve::mesh::Edge<3>* edge = vec_crease_edges[i_edge];
-				const carve::geom::vector<3>& vertex1 = edge->v1()->v;
-				const carve::geom::vector<3>& vertex2 = edge->v2()->v;
-				vertices->push_back(osg::Vec3f(vertex1.x, vertex1.y, vertex1.z));
-				vertices->push_back(osg::Vec3f(vertex2.x, vertex2.y, vertex2.z));
-			}
-
-			osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry();
-			if (m_caching_enabled) {
-				osg::ref_ptr<osg::Vec3Array> cachedVertexArray;
-				findExistingVertexArray(vertices, cachedVertexArray);
-				geometry->setVertexArray(cachedVertexArray);
-			}
-			else {
-				geometry->setVertexArray(vertices);
-			}
-			geometry->setName("creaseEdges");
-			geometry->addPrimitiveSet(new osg::DrawArrays(osg::PrimitiveSet::LINES, 0, vertices->size()));
-			geometry->getOrCreateStateSet()->setMode(GL_LIGHTING, osg::StateAttribute::OFF);
-			geometry->getOrCreateStateSet()->setMode(GL_BLEND, osg::StateAttribute::ON);
-			geometry->getOrCreateStateSet()->setAttributeAndModes(new osg::LineWidth(line_width), osg::StateAttribute::ON);
-			osg::ref_ptr<osg::Material> mat = new osg::Material();
-			mat->setDiffuse(osg::Material::FRONT, osg::Vec4f(0.3f, 0.3f, 0.35f, 0.8f));
-			geometry->getOrCreateStateSet()->setAttributeAndModes(mat, osg::StateAttribute::ON);
-			geometry->getOrCreateStateSet()->setMode(GL_LINE_SMOOTH, osg::StateAttribute::ON);
-			geometry->getOrCreateStateSet()->setAttributeAndModes(new osg::Hint(GL_LINE_SMOOTH_HINT, GL_NICEST), osg::StateAttribute::ON);
-			geometry->getOrCreateStateSet()->setRenderBinDetails(10, "RenderBin");
-			target_geode->addDrawable(geometry);
-		}
-	}
-
-	void applyStylesToGroup(const std::vector<shared_ptr<StyleData> >& vec_product_styles, osg::ref_ptr<osg::Group>& grp, float transparencyOverride)
-	{
-		for (size_t ii = 0; ii < vec_product_styles.size(); ++ii)
-		{
-			const shared_ptr<StyleData>& style = vec_product_styles[ii];
-			if (!style)
-			{
-				continue;
-			}
-
-			if (style->m_apply_to_geometry_type == StyleData::GEOM_TYPE_SURFACE || style->m_apply_to_geometry_type == StyleData::GEOM_TYPE_ANY)
-			{
-				osg::ref_ptr<osg::StateSet> item_stateset = grp->getStateSet();
-				bool stateSetAlreadySet = item_stateset.valid();
-				convertToOSGStateSet(style, item_stateset, transparencyOverride);
-				if (!stateSetAlreadySet)
-				{
-					grp->setStateSet(item_stateset);
-				}
-			}
-			else if (style->m_apply_to_geometry_type == StyleData::GEOM_TYPE_CURVE)
-			{
-
-			}
-		}
-	}
-
-	osg::Matrixd convertMatrixToOSG(const carve::math::Matrix& mat_in)
-	{
-		return osg::Matrixd(mat_in.m[0][0], mat_in.m[0][1], mat_in.m[0][2], mat_in.m[0][3],
-			mat_in.m[1][0], mat_in.m[1][1], mat_in.m[1][2], mat_in.m[1][3],
-			mat_in.m[2][0], mat_in.m[2][1], mat_in.m[2][2], mat_in.m[2][3],
-			mat_in.m[3][0], mat_in.m[3][1], mat_in.m[3][2], mat_in.m[3][3]);
-	}
-
-	void convertMeshSets(std::vector<shared_ptr<carve::mesh::MeshSet<3> > >& vecMeshSets, osg::ref_ptr<osg::Geode>& geode, size_t ii_item, bool disableBackfaceCulling)
-	{
-		double min_triangle_area = m_geom_settings->getMinTriangleArea();
-		double eps = m_geom_settings->getEpsilonMergePoints();
-		double crease_angle = m_faces_crease_angle;
-		for (size_t ii = 0; ii < vecMeshSets.size(); ++ii)
-		{
-			shared_ptr<carve::mesh::MeshSet<3> >& item_meshset = vecMeshSets[ii];
-			
-			double epsCoplanarFacesAngle = eps;
-			double minFaceArea = eps;
-			bool dumpMeshes = false;
-			PolyInputCache3D polyTriangulated;
-			GeomProcessingParams params(m_geom_settings, dumpMeshes);
-			// keep the model's epsMergePoints: triangles with an edge shorter than ~3 * eps are dropped, so a display-sized eps removes real mm-scale faces
-			MeshOps::retriangulateMeshSetForExport(item_meshset, polyTriangulated, params);
-
-			//convertPolyhedronToGeode(polyTriangulated, geode, min_triangle_area, false, disableBackfaceCulling);
-			{
-				if (!polyTriangulated.m_poly_data)
-				{
-					return;
-				}
-				const std::vector<vec3>& points = polyTriangulated.m_poly_data->points;
-				const std::vector<int>& faceIndices = polyTriangulated.m_poly_data->faceIndices;
-
-				// area weighted normal of each triangle, and the triangles at each point
-				std::vector<int> triangleCorners;
-				std::vector<vec3> triangleNormals;
-				std::vector<std::vector<size_t> > pointTriangles(points.size());
-				for (size_t i = 0; i < faceIndices.size(); i += faceIndices[i] + 1)
-				{
-					if (faceIndices[i] != 3)
-					{
-						std::cout << "not triangularized" << std::endl;
-						continue;
-					}
-					for (size_t k = 1; k <= 3; ++k)
-					{
-						triangleCorners.push_back(faceIndices[i + k]);
-						pointTriangles[faceIndices[i + k]].push_back(triangleNormals.size());
-					}
-					const vec3& pointA = points[faceIndices[i + 1]];
-					triangleNormals.push_back(carve::geom::cross(points[faceIndices[i + 2]] - pointA, points[faceIndices[i + 3]] - pointA));
-				}
-
-				// normal per triangle corner, smoothed over the triangles at that point within the crease angle. Points with differing normals get one vertex per normal
-				osg::ref_ptr<osg::Geometry> geom = new osg::Geometry;
-				osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array();
-				osg::ref_ptr<osg::Vec3Array> normals = new osg::Vec3Array();
-				std::vector<std::vector<unsigned int> > pointVertices(points.size());
-				std::vector<unsigned int> vertexIndices;
-				for (size_t i = 0; i < triangleCorners.size(); ++i)
-				{
-					const int idxPoint = triangleCorners[i];
-					const vec3& faceNormal = triangleNormals[i / 3];
-					const double faceNormalLength = faceNormal.length();
-					vec3 normal = carve::geom::VECTOR(0, 0, 0);
-					for (size_t idxTriangle : pointTriangles[idxPoint])
-					{
-						const vec3& otherNormal = triangleNormals[idxTriangle];
-						const double lengths = faceNormalLength * otherNormal.length();
-						if (lengths > 0 && 1.0 - dot(faceNormal, otherNormal) / lengths < crease_angle)
-						{
-							normal += otherNormal;
-						}
-					}
-					if (normal.length2() > 0)
-					{
-						normal.normalize();
-					}
-					const osg::Vec3f normalf(normal.x, normal.y, normal.z);
-
-					unsigned int idxVertex = UINT_MAX;
-					for (unsigned int idxExisting : pointVertices[idxPoint])
-					{
-						if ((*normals)[idxExisting] == normalf)
-						{
-							idxVertex = idxExisting;
-							break;
-						}
-					}
-					if (idxVertex == UINT_MAX)
-					{
-						idxVertex = static_cast<unsigned int>(vertices->size());
-						const vec3& point = points[idxPoint];
-						vertices->push_back(osg::Vec3f(point.x, point.y, point.z));
-						normals->push_back(normalf);
-						pointVertices[idxPoint].push_back(idxVertex);
-					}
-					vertexIndices.push_back(idxVertex);
-				}
-				geom->setVertexArray(vertices);
-				geom->setNormalArray(normals);
-				normals->setBinding(osg::Array::BIND_PER_VERTEX);
-				geode->addChild(geom);
-
-				std::cout << "converting item with " << vertices->size() << " vertices and " << triangleNormals.size() << " faces" << std::endl;
-
-				// the index type has to hold the largest vertex index
-				osg::ref_ptr<osg::DrawElements> drawElements;
-				if (vertices->size() <= UCHAR_MAX + 1)
-				{
-					drawElements = new osg::DrawElementsUByte(osg::PrimitiveSet::TRIANGLES);
-				}
-				else if (vertices->size() <= USHRT_MAX + 1)
-				{
-					drawElements = new osg::DrawElementsUShort(osg::PrimitiveSet::TRIANGLES);
-				}
-				else
-				{
-					drawElements = new osg::DrawElementsUInt(osg::PrimitiveSet::TRIANGLES);
-				}
-				drawElements->reserveElements(static_cast<unsigned int>(vertexIndices.size()));
-				for (unsigned int idx : vertexIndices)
-				{
-					drawElements->addElement(idx);
-				}
-				geom->addPrimitiveSet(drawElements);
-
-				// disable back face culling for open meshes
-				if (disableBackfaceCulling)
-				{
-					geom->getOrCreateStateSet()->setAttributeAndModes(m_cull_back_off.get(), osg::StateAttribute::OFF);
-				}
-			}
-
-			if (m_draw_bounding_box)
-			{
-				carve::geom::aabb<3> bbox = item_meshset->getAABB();
-				osg::ref_ptr<osg::Geometry> bbox_geom = new osg::Geometry();
-				drawBoundingBox(bbox, bbox_geom);
-				geode->addDrawable(bbox_geom);
-			}
-
-#ifdef _DEBUG
-			//vec4 color(0.6f, 0.6f, 0.6f, 0.1f);
-			//GeomDebugDump::moveOffset(1);
-			//GeomDebugDump::dumpMeshset(item_meshset, color, false, true, true);
-#endif
-		}
-	}
-
-	void convertGeometricItem(const shared_ptr<ItemShapeData>& item_data, shared_ptr<IfcProduct>& ifc_product, size_t ii_representation, size_t ii_item, 
-		osg::ref_ptr<osg::Group>& parentNode, float transparencyOverride)
-	{
-		bool includeChildProducts = false;
-		bool includeGeometricChildItems = false;
-		if (item_data->hasItemDataGeometricRepresentation(includeGeometricChildItems, true))
-		{
-			osg::ref_ptr<osg::Geode> item_geode = new osg::Geode();
-
-			std::string product_guid;
-			if (ifc_product->m_GlobalId)
-			{
-				product_guid = ifc_product->m_GlobalId->m_value;
-			}
-
-			std::string ifc_entity_type = EntityFactory::getStringForClassID(ifc_product->classID());
-			std::stringstream strs_product_switch_name;
-			strs_product_switch_name << product_guid << ":" << ifc_entity_type << " group";
-			std::string product_switch_name = strs_product_switch_name.str();
-
-#ifdef _DEBUG
-			int tag = ifc_product->m_tag;
-			if (product_guid.compare("3WMG3ehJnBiu4F_L5ltNmO") == 0 || ifc_product->classID() == IFCWINDOW)
-			{
-				int wait = 0;
-			}
-#endif
-
-			if (item_data->m_meshsets_open.size() > 0)
-			{
-				// disable back face culling for open meshes
-				convertMeshSets(item_data->m_meshsets_open, item_geode, ii_item, true);
-			}
-
-			// create shape for closed meshes
-			if (item_data->m_meshsets.size() > 0)
-			{
-				convertMeshSets(item_data->m_meshsets, item_geode, ii_item, false);
-			}
-
-			// create shape for points
-			const std::vector<shared_ptr<carve::input::VertexData> >& vertex_points = item_data->getVertexPoints();
-			for (size_t ii = 0; ii < vertex_points.size(); ++ii)
-			{
-				const shared_ptr<carve::input::VertexData>& pointset_data = vertex_points[ii];
-				if (pointset_data)
-				{
-					if (pointset_data->points.size() > 0)
-					{
-						osg::ref_ptr<osg::Geode> geode = new osg::Geode();
-
-						osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array();
-						for (size_t i_pointset_point = 0; i_pointset_point < pointset_data->points.size(); ++i_pointset_point)
-						{
-							vec3& carve_point = pointset_data->points[i_pointset_point];
-							vertices->push_back(osg::Vec3f(carve_point.x, carve_point.y, carve_point.z));
-						}
-
-						osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry();
-						geometry->setVertexArray(vertices);
-						geometry->addPrimitiveSet(new osg::DrawArrays(osg::PrimitiveSet::POINTS, 0, vertices->size()));
-						geode->getOrCreateStateSet()->setMode(GL_LIGHTING, osg::StateAttribute::OFF);
-						geode->getOrCreateStateSet()->setAttribute(new osg::Point(3.0f), osg::StateAttribute::ON);
-						geode->addDrawable(geometry);
-						geode->setCullingActive(false);
-						item_geode->addChild(geode);
-
-#ifdef _DEBUG
-						std::stringstream strs_item_meshset_name;
-						strs_item_meshset_name << " vertex_point " << ii;
-						geode->setName(strs_item_meshset_name.str().c_str());
-#endif
-					}
-				}
-			}
-
-			// create shape for polylines
-			for (size_t ii = 0; ii < item_data->m_polylines.size(); ++ii)
-			{
-				shared_ptr<carve::input::PolylineSetData>& polyline_data = item_data->m_polylines[ii];
-				osg::ref_ptr<osg::Geode> geode = new osg::Geode();
-				geode->getOrCreateStateSet()->setMode(GL_LIGHTING, osg::StateAttribute::OFF);
-				drawPolyline(polyline_data.get(), geode);
-				item_geode->addChild(geode);
-
-#ifdef _DEBUG
-				std::stringstream strs_item_meshset_name;
-				strs_item_meshset_name << " polylines " << ii;
-				geode->setName(strs_item_meshset_name.str().c_str());
-#endif
-			}
-
-			if (m_geom_settings->isShowTextLiterals())
-			{
-				for (size_t ii = 0; ii < item_data->m_text_literals.size(); ++ii)
-				{
-					shared_ptr<TextItemData>& text_data = item_data->m_text_literals[ii];
-					if (!text_data)
-					{
-						continue;
-					}
-					carve::math::Matrix& text_pos = text_data->m_text_position;
-					// TODO: handle rotation
-
-					std::string text_str;
-					text_str.assign(text_data->m_text.begin(), text_data->m_text.end());
-
-					osg::Vec3f pos2(text_pos._41, text_pos._42, text_pos._43);
-
-					osg::ref_ptr<osgText::Text> txt = new osgText::Text();
-					txt->setFont("fonts/arial.ttf");
-					txt->setColor(osg::Vec4f(0, 0, 0, 1));
-					txt->setCharacterSize(0.1f);
-					txt->setAutoRotateToScreen(true);
-					txt->setPosition(pos2);
-					txt->setText(text_str.c_str());
-					txt->getOrCreateStateSet()->setMode(GL_LIGHTING, osg::StateAttribute::OFF);
-
-					osg::ref_ptr<osg::Geode> geodeText = new osg::Geode();
-					geodeText->addDrawable(txt);
-					item_geode->addChild(geodeText);
-				}
-			}
-
-			// If anything has been created, add it to the product group
-			size_t numDrawables = item_geode->getNumDrawables();
-			if (item_geode->getNumChildren() > 0 || numDrawables > 0)
-			{
-#ifdef _DEBUG
-				if (item_geode->getNumParents() > 0)
-				{
-					std::cout << __FUNC__ << ": product_representation_switch->getNumParents() > 0" << std::endl;
-				}
-#endif
-
-				// apply statesets if there are any
-				if (item_data->getStyles().size() > 0)
-				{
-					osg::ref_ptr<osg::Group> geodeAsGroup = item_geode;
-					applyStylesToGroup(item_data->getStyles(), geodeAsGroup, transparencyOverride);
-				}
-
-				if (transparencyOverride > 0)
-				{
-					bool hasTriangles = SceneGraphUtils::hasTrianglesWithMaterial(item_geode);
-					bool createMaterialIfNotExisting = false;
-
-					if (!hasTriangles)
-					{
-						createMaterialIfNotExisting = true;
-					}
-					SceneGraphUtils::setMaterialAlpha(item_geode, transparencyOverride, createMaterialIfNotExisting);
-				}
-
-				parentNode->addChild(item_geode);
-			}
-		}
-
-		for (size_t i_item = 0; i_item < item_data->m_child_items.size(); ++i_item)
-		{
-			const shared_ptr<ItemShapeData>& child = item_data->m_child_items[i_item];
-			convertGeometricItem(child, ifc_product, ii_representation, i_item, parentNode, transparencyOverride);
-		}
-	}
-
-	//\brief method convertProductShapeToOSG: creates geometry objects from an IfcProduct object
-	void convertProductShapeToOSG(const shared_ptr<ProductShapeData>& product_shape, osg::ref_ptr<osg::Group>& parentNode, std::stringstream& errorStream, float transparencyOverride)
-	{
-		std::string product_guid = "";
-		try
-		{
-			// parentNode
-			//	 |-----> product_switch
-			//	             |-----> product_transform
-			//				 |           |-----> geometric_items
-			//	             |-----> child_products
-
-			osg::ref_ptr<osg::MatrixTransform> product_transform = new osg::MatrixTransform();
-			product_transform->setMatrix(convertMatrixToOSG(product_shape->getTransform()));
-
-			osg::ref_ptr<ProductNodeType> product_switch = new ProductNodeType();
-			product_switch->addChild(product_transform);
-			parentNode->addChild(product_switch);
-
-			product_guid = product_shape->m_entity_guid;
-			auto it_find = m_map_entity_guid_to_switch.find(product_guid);
-			if (it_find == m_map_entity_guid_to_switch.end())
-			{
-				m_map_entity_guid_to_switch[product_guid] = product_switch;
-			}
-
-			product_shape->m_added_to_spatial_structure = true;
-
-			
-			std::string entityType = "";
-
-			// create OSG objects
-			if (!product_shape->m_ifc_object_definition.expired())
-			{
-				shared_ptr<IfcObjectDefinition> ifc_object_def(product_shape->m_ifc_object_definition);
-				entityType = EntityFactory::getStringForClassID(ifc_object_def->classID());
-
-				shared_ptr<IfcProduct> ifc_product = dynamic_pointer_cast<IfcProduct>(ifc_object_def);
-				if (ifc_product)
-				{
-					// enable transparency for certain objects
-					if (dynamic_pointer_cast<IfcSpace>(ifc_product))
-					{
-						transparencyOverride = 0.1f;
-					}
-					else if (dynamic_pointer_cast<IfcCurtainWall>(ifc_product) || dynamic_pointer_cast<IfcWindow>(ifc_product))
-					{
-						transparencyOverride = 0.2f;
-					}
-
-					// check if parent building element is window
-					if (ifc_product->m_Decomposes_inverse.size() > 0)
-					{
-						for (size_t ii_decomposes = 0; ii_decomposes < ifc_product->m_Decomposes_inverse.size(); ++ii_decomposes)
-						{
-							const weak_ptr<IfcRelAggregates>& decomposes_weak = ifc_product->m_Decomposes_inverse[ii_decomposes];
-							if (decomposes_weak.expired())
-							{
-								continue;
-							}
-							shared_ptr<IfcRelAggregates> decomposes_ptr(decomposes_weak);
-							shared_ptr<IfcObjectDefinition>& relating_object = decomposes_ptr->m_RelatingObject;
-							if (relating_object)
-							{
-								if (dynamic_pointer_cast<IfcCurtainWall>(relating_object) || dynamic_pointer_cast<IfcWindow>(relating_object))
-								{
-									transparencyOverride = 0.6f;
-								}
-							}
-						}
-					}
-
-#ifdef _DEBUG
-					if (product_guid.compare("0mmrfTIC96mu8Q5Pb3rKvn") == 0)
-					{
-						int wait = 0;
-					}
-#endif
-
-					for (size_t ii_representation = 0; ii_representation < product_shape->getGeometricItems().size(); ++ii_representation)
-					{
-						const shared_ptr<ItemShapeData>& geom_item = product_shape->getGeometricItems()[ii_representation];
-						osg::ref_ptr<osg::Group> grp = product_transform.get();
-						convertGeometricItem(geom_item, ifc_product, ii_representation, 0, grp, transparencyOverride);
-					}
-				}
-			}
-
-			std::stringstream strsName;
-			strsName << product_guid;
-			product_switch->setName(strsName.str());
-			float transparencyOverrideChildElements = 0.0;
-			for (size_t i_item = 0; i_item < product_shape->getChildElements().size(); ++i_item)
-			{
-				const shared_ptr<ProductShapeData>& child = product_shape->getChildElements()[i_item];
-				osg::ref_ptr<osg::Group> grp = product_switch.get();
-				convertProductShapeToOSG(child, grp, errorStream, transparencyOverrideChildElements);
-			}
-
-			// TODO: if no color or material is given, set color 231/219/169 for walls, 140/140/140 for slabs 
-			if (product_shape->getStyles().size() > 0)
-			{
-				osg::ref_ptr<osg::Group> transformAsGroup = product_transform;
-				applyStylesToGroup(product_shape->getStyles(), transformAsGroup, transparencyOverrideChildElements);
-			}
-
-			++m_numConvertedProducts;
-			// progress callback
-			double progress = (double)m_numConvertedProducts / (double)m_numProductsInModel;
-			if (progress - m_recent_progress > 0.02)
-			{
-				// leave 10% of progress to openscenegraph internals
-				progressValueCallback(progress * 0.9, "scenegraph");
-				m_recent_progress = progress;
-			}
-		}
-		catch (BuildingException& e)
-		{
-			errorStream << e.what();
-		}
-		catch (carve::exception& e)
-		{
-			errorStream << e.str();
-		}
-		catch (std::exception& e)
-		{
-			errorStream << e.what();
-		}
-		catch (...)
-		{
-			errorStream << "undefined error, product id " << product_guid;
-		}
-	}
-
-
-	/*\brief method convertToOSG: Creates geometry for OpenSceneGraph from given ProductShapeData.
-	\param[out] parent_group Group to append the geometry.
-	**/
-	void convertToOSG(const std::unordered_map<std::string, shared_ptr<ProductShapeData> >& map_shape_data, osg::ref_ptr<ProductNodeType>& parent_group)
-	{
-		progressTextCallback("Converting geometry to OpenGL format ...");
-		progressValueCallback(0, "scenegraph");
-
+		progressTextCallback( "Converting geometry to OpenGL format ..." );
 		clearInputCache();
-
-		shared_ptr<ProductShapeData> ifc_project_data;
-		for (auto it = map_shape_data.begin(); it != map_shape_data.end(); ++it)
+		if( !convertMeshSets( map_shape_data ) )
 		{
-			shared_ptr<ProductShapeData> shape_data = it->second;
-			if (!shape_data)
-			{
-				continue;
-			}
-
-			shape_data->m_added_to_spatial_structure = false;
-
-			weak_ptr<IfcObjectDefinition>& ifc_object_def_weak = shape_data->m_ifc_object_definition;
-			if (ifc_object_def_weak.expired())
-			{
-				continue;
-			}
-
-			shared_ptr<IfcObjectDefinition> ifc_object_def(shape_data->m_ifc_object_definition);
-
-			shared_ptr<IfcProject> ifc_project = dynamic_pointer_cast<IfcProject>(ifc_object_def);
-			if (ifc_project)
-			{
-				ifc_project_data = shape_data;
-			}
-		}
-		m_numProductsInModel = map_shape_data.size();
-
-		std::stringstream errorStream;
-		if (ifc_project_data)
-		{
-			osg::ref_ptr<osg::Group> grp = parent_group.get();
-			float transparencyOverride = -1.f;
-			convertProductShapeToOSG(ifc_project_data, grp, errorStream, transparencyOverride);
+			m_mesh_arrays.clear();
+			return;
 		}
 
-		osg::ref_ptr<ProductNodeType> sw_objects_outside_spatial_structure = new ProductNodeType();
-		sw_objects_outside_spatial_structure->setName("IfcProduct objects outside spatial structure");
-
-		// in case there are IFC entities that are not in the spatial structure
-		for (auto it = map_shape_data.begin(); it != map_shape_data.end(); ++it)
+		osg::ref_ptr<osg::Switch> objects_outside_spatial_structure = new osg::Switch();
+		objects_outside_spatial_structure->setName( "IfcProduct objects outside spatial structure" );
+		for( const auto& [guid, product_shape] : map_shape_data )
 		{
-			shared_ptr<ProductShapeData> shape_data = it->second;
-			if (!shape_data)
+			const shared_ptr<IFC4X3::IfcObjectDefinition> object = product_shape ? product_shape->m_ifc_object_definition.lock() : shared_ptr<IFC4X3::IfcObjectDefinition>();
+			if( !object || !product_shape->m_parent.expired() )
 			{
-				continue;
+				continue;	// children are added to their parent objects
 			}
-
-			if (shape_data->m_added_to_spatial_structure)
+			if( fastDynamicCast<IFC4X3::IfcProject>( object.get() ) )
 			{
-				continue;
+				parent_group->addChild( convertProduct( *product_shape ) );
 			}
-
-			weak_ptr<IfcObjectDefinition>& ifc_object_def_weak = shape_data->m_ifc_object_definition;
-			if (ifc_object_def_weak.expired())
+			else if( fastDynamicCast<IFC4X3::IfcProduct>( object.get() ) )
 			{
-				continue;
-			}
-
-			shared_ptr<IfcObjectDefinition> ifc_object_def(shape_data->m_ifc_object_definition);
-
-			shared_ptr<IfcProduct> ifc_product = dynamic_pointer_cast<IfcProduct>(ifc_object_def);
-			if (!ifc_product)
-			{
-				continue;
-			}
-
-			if (dynamic_pointer_cast<IfcFeatureElementSubtraction>(ifc_product))
-			{
-				// geometry will be created in method subtractOpenings
-				continue;
-			}
-
-			if (dynamic_pointer_cast<IfcOpeningElement>(ifc_product))
-			{
-				// geometry will be created in method subtractOpenings
-				continue;
-			}
-
-			if (!ifc_product->m_Representation)
-			{
-				continue;
-			}
-
-			osg::ref_ptr<osg::Group> product_group = new osg::Group();
-			float transparencyOverride = -1.f;
-			convertProductShapeToOSG(shape_data, product_group, errorStream, transparencyOverride);
-
-			if (product_group->getNumChildren() > 0)
-			{
-				sw_objects_outside_spatial_structure->addChild(product_group);
+				const osg::ref_ptr<osg::Switch> product_switch = convertProduct( *product_shape );
+				if( product_switch->getNumChildren() > 0 )
+				{
+					objects_outside_spatial_structure->addChild( product_switch );
+				}
 			}
 		}
-
-		if (sw_objects_outside_spatial_structure->getNumChildren() > 0)
+		if( objects_outside_spatial_structure->getNumChildren() > 0 )
 		{
-			parent_group->addChild(sw_objects_outside_spatial_structure);
+			parent_group->addChild( objects_outside_spatial_structure );
 		}
 
-		std::cout << "num buffers: " << m_cache_vertices.size() << ", reused: " << m_numBuffersReused << std::endl;
-
-		if (errorStream.tellp() > 0)
+		for( const auto& [key, geometry] : m_geometries )
 		{
-			messageCallback(errorStream.str().c_str(), StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__);
+			if( geometry->getNumParents() > 1 )
+			{
+				// osgUtil::Optimizer would merge other geometry into this one, also for the products that don't have the other geometry. It ignores objects with user data
+				geometry->setUserData( new osg::Referenced() );
+			}
 		}
-
-		progressValueCallback(0.9, "scenegraph");
+		m_geometries.clear();
+		m_mesh_arrays.clear();
+		m_surface_statesets.clear();
+		progressValueCallback( 0.9, "scenegraph" );
 	}
 
-	void convertToOSGStateSet(const shared_ptr<StyleData>& appearence, osg::ref_ptr<osg::StateSet>& target_stateset, float transparencyOverride)
+private:
+	using MeshSet3 = carve::mesh::MeshSet<3>;
+
+	//\brief Vertices and triangles of a mesh set
+	struct MeshArrays
 	{
-		if (!appearence)
+		osg::ref_ptr<osg::Vec3Array> m_points;
+		osg::ref_ptr<osg::Vec3Array> m_normals;
+		osg::ref_ptr<osg::PrimitiveSet> m_triangles;
+		osg::ref_ptr<osg::PrimitiveSet> m_edges;
+		vec3 m_origin;
+	};
+
+	//\brief The styles for an item. Child items have the same styles as their parent items, unless they have own ones
+	struct ItemStyles
+	{
+		const StyleData* m_surface = nullptr;
+		const StyleData* m_curve = nullptr;
+		const StyleData* m_text = nullptr;
+		float m_max_opacity = 1.f;
+
+		void update( const std::vector<shared_ptr<StyleData> >& styles )
+		{
+			for( const shared_ptr<StyleData>& style : styles )
+			{
+				const StyleData::GeometryTypeEnum type = style->m_apply_to_geometry_type;
+				const bool is_any = type == StyleData::GEOM_TYPE_ANY;
+				if( is_any || type == StyleData::GEOM_TYPE_SURFACE )	m_surface = style.get();
+				if( is_any || type == StyleData::GEOM_TYPE_CURVE )		m_curve = style.get();
+				if( is_any || type == StyleData::GEOM_TYPE_TEXT )		m_text = style.get();
+			}
+		}
+	};
+
+	static osg::Vec4f convertColor( const vec4& color, float opacity ) { return osg::Vec4f( color.r, color.g, color.b, opacity ); }
+
+	static bool isWindow( const IFC4X3::IfcObjectDefinition* object )
+	{
+		return fastDynamicCast<const IFC4X3::IfcWindow>( object ) || fastDynamicCast<const IFC4X3::IfcCurtainWall>( object );
+	}
+
+	//\brief Spaces, windows and curtain walls are always transparent, so that the objects behind them are visible
+	static float getMaxOpacity( const IFC4X3::IfcObjectDefinition& object )
+	{
+		if( fastDynamicCast<const IFC4X3::IfcSpace>( &object ) )
+		{
+			return 0.1f;
+		}
+		if( isWindow( &object ) )
+		{
+			return 0.2f;
+		}
+		for( const weak_ptr<IFC4X3::IfcRelAggregates>& relation_weak : object.m_Decomposes_inverse )
+		{
+			const shared_ptr<IFC4X3::IfcRelAggregates> relation = relation_weak.lock();
+			if( relation && isWindow( relation->m_RelatingObject.get() ) )
+			{
+				return 0.4f;
+			}
+		}
+		return 1.f;
+	}
+
+	static osg::ref_ptr<osg::Vec3Array> createVec3Array( const std::vector<float>& values )
+	{
+		osg::ref_ptr<osg::Vec3Array> result = new osg::Vec3Array( static_cast<unsigned int>( values.size()/3 ) );
+		for( size_t ii = 0; ii < result->size(); ++ii )
+		{
+			( *result )[ii].set( values[3*ii], values[3*ii + 1], values[3*ii + 2] );
+		}
+		return result;
+	}
+
+	static osg::ref_ptr<osg::PrimitiveSet> createPrimitiveSet( GLenum mode, const std::vector<uint32_t>& indices, size_t num_vertices )
+	{
+		if( num_vertices <= ( std::numeric_limits<GLushort>::max )() )
+		{
+			osg::ref_ptr<osg::DrawElementsUShort> result = new osg::DrawElementsUShort( mode, static_cast<unsigned int>( indices.size() ) );
+			std::transform( indices.begin(), indices.end(), result->begin(), []( uint32_t index ) { return static_cast<GLushort>( index ); } );
+			return result;
+		}
+		return new osg::DrawElementsUInt( mode, indices.begin(), indices.end() );
+	}
+
+	void collectMeshSets( const ItemShapeData& item )
+	{
+		for( const std::vector<shared_ptr<MeshSet3> >* meshsets : { &item.m_meshsets, &item.m_meshsets_open } )
+		{
+			for( const shared_ptr<MeshSet3>& meshset : *meshsets )
+			{
+				m_mesh_arrays.try_emplace( meshset.get() );
+			}
+		}
+		for( const shared_ptr<ItemShapeData>& child : item.m_child_items )
+		{
+			collectMeshSets( *child );
+		}
+	}
+
+	//\brief Openings are not visible, they are subtracted from the elements
+	static bool isOpening( const ProductShapeData& product_shape )
+	{
+		return fastDynamicCast<IFC4X3::IfcFeatureElementSubtraction>( product_shape.m_ifc_object_definition.lock().get() ) != nullptr;
+	}
+
+	//\brief Converts each mesh set once, in several threads. Returns false if it is canceled
+	bool convertMeshSets( const std::unordered_map<std::string, shared_ptr<ProductShapeData> >& map_shape_data )
+	{
+		for( const auto& [guid, product_shape] : map_shape_data )
+		{
+			if( product_shape && !isOpening( *product_shape ) )
+			{
+				for( const shared_ptr<ItemShapeData>& item : product_shape->getGeometricItems() )
+				{
+					collectMeshSets( *item );
+				}
+			}
+		}
+		std::vector<std::pair<const MeshSet3* const, MeshArrays>*> mesh_arrays;
+		for( auto& entry : m_mesh_arrays )
+		{
+			mesh_arrays.push_back( &entry );
+		}
+
+		ParallelProgress progress( *this, "scenegraph", 0.0, 0.8, mesh_arrays.size() );
+		std::atomic<bool> is_canceled{ false };
+		parallelFor( mesh_arrays.size(), 16, [&]( size_t ii )
+		{
+			if( is_canceled || isCanceled() )
+			{
+				is_canceled = true;
+				return;
+			}
+			try
+			{
+				RenderMesh mesh;
+				MeshOps::createRenderMesh( *mesh_arrays[ii]->first, mesh, MAX_SMOOTH_ANGLE );
+				mesh_arrays[ii]->second = convertRenderMesh( mesh );
+			}
+			catch( std::exception& e )
+			{
+				messageCallback( e.what(), StatusCallback::MESSAGE_TYPE_ERROR, "ConverterOSG::convertMeshSets" );
+			}
+			progress.add( 1 );
+		} );
+		return !is_canceled;
+	}
+
+	MeshArrays convertRenderMesh( const RenderMesh& mesh ) const
+	{
+		MeshArrays arrays;
+		if( !mesh.triangles.empty() )
+		{
+			const size_t num_vertices = mesh.points.size()/3;
+			arrays.m_points = createVec3Array( mesh.points );
+			arrays.m_normals = createVec3Array( mesh.normals );
+			arrays.m_triangles = createPrimitiveSet( GL_TRIANGLES, mesh.triangles, num_vertices );
+			if( m_render_crease_edges && !mesh.edges.empty() )
+			{
+				arrays.m_edges = createPrimitiveSet( GL_LINES, mesh.edges, num_vertices );
+			}
+			arrays.m_origin = mesh.origin;
+		}
+		return arrays;
+	}
+
+	osg::ref_ptr<osg::Switch> convertProduct( const ProductShapeData& product_shape )
+	{
+		osg::ref_ptr<osg::Switch> product_switch = new osg::Switch();
+		product_switch->setName( product_shape.m_entity_guid );
+		m_map_entity_guid_to_switch.emplace( product_shape.m_entity_guid, product_switch );
+
+		const shared_ptr<IFC4X3::IfcObjectDefinition> object = product_shape.m_ifc_object_definition.lock();
+		if( object && !product_shape.getGeometricItems().empty() && !isOpening( product_shape ) )
+		{
+			osg::ref_ptr<osg::MatrixTransform> product_transform = createTransform( osg::Matrixd( product_shape.getTransform().v ) );
+			osg::ref_ptr<osg::Switch> curves = new osg::Switch();
+			curves->setName( "CurveRepresentation" );
+			ItemStyles styles;
+			styles.m_max_opacity = getMaxOpacity( *object );
+			styles.update( product_shape.getStyles() );
+			for( const shared_ptr<ItemShapeData>& item : product_shape.getGeometricItems() )
+			{
+				convertItem( *item, styles, *product_transform, *curves );
+			}
+			if( curves->getNumChildren() > 0 )
+			{
+				product_transform->addChild( curves );
+			}
+			if( product_transform->getNumChildren() > 0 )
+			{
+				product_switch->addChild( product_transform );
+			}
+		}
+		for( const shared_ptr<ProductShapeData>& child : product_shape.getChildElements() )
+		{
+			product_switch->addChild( convertProduct( *child ) );
+		}
+		return product_switch;
+	}
+
+	void convertItem( const ItemShapeData& item, ItemStyles styles, osg::Group& parent, osg::Group& curves )
+	{
+		styles.update( item.m_styles );
+		addMeshSets( item.m_meshsets, false, styles, parent );
+		addMeshSets( item.m_meshsets_open, true, styles, parent );
+		addPoints( item, styles, parent );
+		addPolylines( item, styles, curves );
+		if( m_geom_settings->isShowTextLiterals() )
+		{
+			addTexts( item, styles, parent );
+		}
+		for( const shared_ptr<ItemShapeData>& child : item.m_child_items )
+		{
+			convertItem( *child, styles, parent, curves );
+		}
+	}
+
+	void addMeshSets( const std::vector<shared_ptr<MeshSet3> >& meshsets, bool is_open, const ItemStyles& styles, osg::Group& parent )
+	{
+		for( const shared_ptr<MeshSet3>& meshset : meshsets )
+		{
+			const MeshArrays& arrays = m_mesh_arrays[meshset.get()];
+			if( !arrays.m_triangles )
+			{
+				continue;
+			}
+			osg::Group& target = getGroup( arrays.m_origin, parent );
+			target.addChild( getGeometry( arrays, arrays.m_triangles, getSurfaceStateSet( styles, is_open ) ) );
+			if( arrays.m_edges )
+			{
+				target.addChild( getGeometry( arrays, arrays.m_edges, getEdgeStateSet() ) );
+			}
+		}
+	}
+
+	//\brief Returns the same object if the same part of a mesh set is needed with the same state again
+	osg::ref_ptr<osg::Geometry> getGeometry( const MeshArrays& arrays, const osg::ref_ptr<osg::PrimitiveSet>& primitives, const osg::ref_ptr<osg::StateSet>& stateset )
+	{
+		osg::ref_ptr<osg::Geometry>& geometry = m_geometries[{ primitives.get(), stateset.get() }];
+		if( !geometry )
+		{
+			geometry = new osg::Geometry();
+			geometry->setVertexArray( arrays.m_points );
+			if( primitives == arrays.m_triangles )
+			{
+				geometry->setNormalArray( arrays.m_normals, osg::Array::BIND_PER_VERTEX );
+			}
+			geometry->addPrimitiveSet( primitives );
+			geometry->setStateSet( stateset );
+		}
+		return geometry;
+	}
+
+	static osg::ref_ptr<osg::MatrixTransform> createTransform( const osg::Matrixd& matrix )
+	{
+		osg::ref_ptr<osg::MatrixTransform> transform = new osg::MatrixTransform( matrix );
+		if( matrix.getTrans().length() > 1000.0 )
+		{
+			// osgUtil::Optimizer must not apply it to the vertices, their coordinates would not be exact with single precision
+			transform->setDataVariance( osg::Object::DYNAMIC );
+		}
+		return transform;
+	}
+
+	//\brief Returns the parent, or a new child of it that moves the geometry to the right position, see MeshOps::getRenderOrigin
+	static osg::Group& getGroup( const vec3& origin, osg::Group& parent )
+	{
+		if( origin.x == 0 && origin.y == 0 && origin.z == 0 )
+		{
+			return parent;
+		}
+		const osg::ref_ptr<osg::MatrixTransform> transform = createTransform( osg::Matrixd::translate( origin.x, origin.y, origin.z ) );
+		parent.addChild( transform );
+		return *transform;
+	}
+
+	//\brief Surfaces without style have the material of the parent nodes
+	const osg::ref_ptr<osg::StateSet>& getSurfaceStateSet( const ItemStyles& styles, bool is_open )
+	{
+		const StyleData* style = styles.m_surface;
+		const float opacity = ( std::min )( styles.m_max_opacity, style ? static_cast<float>( 1.0 - style->m_transparency ) : 1.f );
+		const bool is_transparent = opacity < 0.99f;
+		const bool has_material = style || is_transparent;
+		const vec4 default_color( 0.8f, 0.83f, 0.84f, 1.f );
+		const vec4& ambient = style ? style->m_color_ambient : default_color;
+		const vec4& diffuse = style ? style->m_color_diffuse : default_color;
+		const vec4 specular = style ? style->m_color_specular : vec4( 0, 0, 0, 1.f );
+		const float shininess = style ? static_cast<float>( style->m_shininess ) : 0.f;
+		osg::ref_ptr<osg::StateSet>& stateset = m_surface_statesets[{ is_open ? 1.f : 0.f, has_material ? 1.f : 0.f, opacity, shininess,
+			ambient.r, ambient.g, ambient.b, diffuse.r, diffuse.g, diffuse.b, specular.r, specular.g, specular.b }];
+		if( stateset )
+		{
+			return stateset;
+		}
+
+		stateset = new osg::StateSet();
+		if( m_render_crease_edges )
+		{
+			stateset->setAttributeAndModes( new osg::PolygonOffset( 1.f, 1.f ), osg::StateAttribute::ON );	// otherwise edges are partly covered by the surfaces
+		}
+		if( is_open )
+		{
+			stateset->setMode( GL_CULL_FACE, osg::StateAttribute::OFF );	// both sides are visible
+		}
+		if( has_material )
+		{
+			osg::ref_ptr<osg::Material> material = new osg::Material();
+			material->setAmbient( osg::Material::FRONT_AND_BACK, convertColor( ambient, opacity ) );
+			material->setDiffuse( osg::Material::FRONT_AND_BACK, convertColor( diffuse, opacity ) );
+			material->setSpecular( osg::Material::FRONT_AND_BACK, convertColor( specular, opacity ) );
+			material->setShininess( osg::Material::FRONT_AND_BACK, shininess );
+			stateset->setAttribute( material, osg::StateAttribute::ON );
+		}
+		if( is_transparent )
+		{
+			stateset->setMode( GL_BLEND, osg::StateAttribute::ON );
+			stateset->setRenderingHint( osg::StateSet::TRANSPARENT_BIN );
+			stateset->setAttributeAndModes( new osg::Depth( osg::Depth::LESS, 0.0, 1.0, false ), osg::StateAttribute::ON );	// everything behind remains visible
+		}
+		return stateset;
+	}
+
+	//\brief For points and lines, their color is not changed by lights
+	const osg::ref_ptr<osg::StateSet>& getUnlitStateSet()
+	{
+		if( !m_stateset_unlit )
+		{
+			m_stateset_unlit = new osg::StateSet();
+			m_stateset_unlit->setMode( GL_LIGHTING, osg::StateAttribute::OFF );
+			m_stateset_unlit->setAttribute( new osg::Point( 3.f ), osg::StateAttribute::ON );
+		}
+		return m_stateset_unlit;
+	}
+
+	const osg::ref_ptr<osg::StateSet>& getEdgeStateSet()
+	{
+		if( !m_stateset_edges )
+		{
+			m_stateset_edges = new osg::StateSet();
+			m_stateset_edges->setMode( GL_LIGHTING, osg::StateAttribute::OFF );
+			m_stateset_edges->setMode( GL_BLEND, osg::StateAttribute::ON );
+			m_stateset_edges->setMode( GL_LINE_SMOOTH, osg::StateAttribute::ON );
+			m_stateset_edges->setAttributeAndModes( new osg::LineWidth( 1.5f ), osg::StateAttribute::ON );
+			osg::ref_ptr<osg::Material> material = new osg::Material();
+			material->setDiffuse( osg::Material::FRONT_AND_BACK, osg::Vec4f( 0.3f, 0.3f, 0.35f, 0.8f ) );	// the color of geometry without lighting
+			m_stateset_edges->setAttribute( material, osg::StateAttribute::ON );
+			m_stateset_edges->setRenderBinDetails( 5, "RenderBin" );	// after opaque, before transparent surfaces
+		}
+		return m_stateset_edges;
+	}
+
+	void addPoints( const ItemShapeData& item, const ItemStyles& styles, osg::Group& parent )
+	{
+		std::vector<vec3> points;
+		for( const shared_ptr<carve::input::VertexData>& vertex_data : item.m_vertex_points )
+		{
+			points.insert( points.end(), vertex_data->points.begin(), vertex_data->points.end() );
+		}
+		addUnlitGeometry( points, new osg::DrawArrays( GL_POINTS, 0, static_cast<GLsizei>( points.size() ) ), styles, parent );
+	}
+
+	void addPolylines( const ItemShapeData& item, const ItemStyles& styles, osg::Group& parent )
+	{
+		std::vector<vec3> points;
+		std::vector<uint32_t> lines;	// two points for each line
+		for( const shared_ptr<carve::input::PolylineSetData>& polyline_data : item.m_polylines )
+		{
+			const uint32_t first_point = static_cast<uint32_t>( points.size() );
+			points.insert( points.end(), polyline_data->points.begin(), polyline_data->points.end() );
+			for( const auto& [is_closed, indices] : polyline_data->polylines )
+			{
+				for( size_t ii = is_closed ? 0 : 1; ii < indices.size(); ++ii )
+				{
+					lines.push_back( first_point + indices[ii > 0 ? ii - 1 : indices.size() - 1] );
+					lines.push_back( first_point + indices[ii] );
+				}
+			}
+		}
+		addUnlitGeometry( points, createPrimitiveSet( GL_LINES, lines, points.size() ), styles, parent );
+	}
+
+	void addUnlitGeometry( const std::vector<vec3>& points, const osg::ref_ptr<osg::PrimitiveSet>& primitives, const ItemStyles& styles, osg::Group& parent )
+	{
+		if( points.empty() || primitives->getNumIndices() == 0 )
 		{
 			return;
 		}
-		float shininess = appearence->m_shininess;
-		float transparency = appearence->m_transparency;
-		bool set_transparent = false;
-
-		const float color_ambient_r = appearence->m_color_ambient.r;
-		const float color_ambient_g = appearence->m_color_ambient.g;
-		const float color_ambient_b = appearence->m_color_ambient.b;
-		const float color_ambient_a = appearence->m_color_ambient.a;
-
-		const float color_diffuse_r = appearence->m_color_diffuse.r;
-		const float color_diffuse_g = appearence->m_color_diffuse.g;
-		const float color_diffuse_b = appearence->m_color_diffuse.b;
-		const float color_diffuse_a = appearence->m_color_diffuse.a;
-
-		const float color_specular_r = appearence->m_color_specular.r;
-		const float color_specular_g = appearence->m_color_specular.g;
-		const float color_specular_b = appearence->m_color_specular.b;
-		const float color_specular_a = appearence->m_color_specular.a;
-
-		if (transparencyOverride > 0)
+		AxisAlignedBox box;
+		for( const vec3& point : points )
 		{
-			set_transparent = true;
-			transparency = transparencyOverride;
+			box.extend( point );
 		}
-
-		float alpha = 1.f;
-		if (transparency > 0.01)	// transparency: 0 = opaque, 1 = fully transparent
+		const vec3 origin = MeshOps::getRenderOrigin( box );
+		osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array();
+		vertices->reserve( points.size() );
+		for( const vec3& point : points )
 		{
-			set_transparent = true;
-			alpha = 1.0f - transparency;
+			vertices->push_back( osg::Vec3f( point.x - origin.x, point.y - origin.y, point.z - origin.z ) );
 		}
+		osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array( 1 );
+		colors->front() = styles.m_curve ? convertColor( styles.m_curve->m_color_diffuse, 1.f ) : osg::Vec4f( 0.f, 0.f, 0.f, 1.f );
 
-		osg::Vec4f ambientColor(color_ambient_r, color_ambient_g, color_ambient_b, alpha);
-		osg::Vec4f diffuseColor(color_diffuse_r, color_diffuse_g, color_diffuse_b, alpha);
-		osg::Vec4f specularColor(color_specular_r, color_specular_g, color_specular_b, alpha);
+		osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry();
+		geometry->setVertexArray( vertices );
+		geometry->setColorArray( colors, osg::Array::BIND_OVERALL );
+		geometry->addPrimitiveSet( primitives );
+		geometry->setStateSet( getUnlitStateSet() );
+		getGroup( origin, parent ).addChild( geometry );
+	}
 
-		// TODO: material caching and re-use
-		osg::ref_ptr<osg::Material> mat = new osg::Material();
-		mat->setAmbient(osg::Material::FRONT, ambientColor);
-		mat->setDiffuse(osg::Material::FRONT, diffuseColor);
-		mat->setSpecular(osg::Material::FRONT, specularColor);
-		mat->setShininess(osg::Material::FRONT, shininess);
-		mat->setColorMode(osg::Material::SPECULAR);
-
-		if (!target_stateset.valid()) {
-			target_stateset = new osg::StateSet();
-		}
-		target_stateset->setAttribute(mat, osg::StateAttribute::ON);
-
-		if (set_transparent)
+	void addTexts( const ItemShapeData& item, const ItemStyles& styles, osg::Group& parent )
+	{
+		for( const shared_ptr<TextItemData>& text_data : item.m_text_literals )
 		{
-			mat->setTransparency(osg::Material::FRONT, transparency);
-			target_stateset->setMode(GL_BLEND, osg::StateAttribute::ON);
-			target_stateset->setRenderingHint(osg::StateSet::TRANSPARENT_BIN);
-		}
+			if( !m_font )
+			{
+				m_font = osgText::readRefFontFile( "fonts/arial.ttf" );
+			}
 
-		if (appearence->m_specular_exponent != 0.f)
-		{
-			//osg::ref_ptr<osgFX::SpecularHighlights> spec_highlights = new osgFX::SpecularHighlights();
-			//spec_highlights->setSpecularExponent( spec->m_value );
-			// todo: add to scenegraph
+			// TODO: handle rotation
+			const carve::math::Matrix& matrix = text_data->m_text_position;
+			AxisAlignedBox box;
+			box.extend( carve::geom::VECTOR( matrix._41, matrix._42, matrix._43 ) );
+			const vec3 origin = MeshOps::getRenderOrigin( box );
+			osg::ref_ptr<osgText::Text> text = new osgText::Text();
+			text->setFont( m_font );
+			text->setColor( styles.m_text ? convertColor( styles.m_text->m_color_diffuse, 1.f ) : osg::Vec4f( 0.f, 0.f, 0.f, 1.f ) );
+			text->setCharacterSize( 0.1f );
+			text->setAutoRotateToScreen( true );
+			text->setPosition( osg::Vec3f( matrix._41 - origin.x, matrix._42 - origin.y, matrix._43 - origin.z ) );
+			text->setText( text_data->m_text, osgText::String::ENCODING_UTF8 );
+			text->getOrCreateStateSet()->setMode( GL_LIGHTING, osg::StateAttribute::OFF );
+			getGroup( origin, parent ).addChild( text );
 		}
 	}
+
+	static constexpr double MAX_SMOOTH_ANGLE = 30.0/180.0*3.14159265358979323846;	// circles with more than 12 points look round
+
+	shared_ptr<GeometrySettings> m_geom_settings;
+	bool m_render_crease_edges = false;
+	std::unordered_map<std::string, osg::ref_ptr<osg::Switch> > m_map_entity_guid_to_switch;
+	osg::ref_ptr<osg::StateSet> m_stateset_unlit;
+	osg::ref_ptr<osg::StateSet> m_stateset_edges;
+	osg::ref_ptr<osgText::Font> m_font;
+
+	// only used during the conversion
+	std::unordered_map<const MeshSet3*, MeshArrays> m_mesh_arrays;
+	std::map<std::pair<const osg::PrimitiveSet*, const osg::StateSet*>, osg::ref_ptr<osg::Geometry> > m_geometries;
+	std::map<std::array<float, 13>, osg::ref_ptr<osg::StateSet> > m_surface_statesets;
 };

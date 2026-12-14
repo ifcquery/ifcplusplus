@@ -6,27 +6,23 @@
 #include "IfcBSplineSurfaceWithKnots.h"
 namespace IFC4X3
 {
-	class IFCQUERY_EXPORT IfcReal;
 	//ENTITY
 	class IFCQUERY_EXPORT IfcRationalBSplineSurfaceWithKnots : public IfcBSplineSurfaceWithKnots
 	{
 	public:
 		IfcRationalBSplineSurfaceWithKnots() = default;
-		IfcRationalBSplineSurfaceWithKnots( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 13; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 683857671; }
+		IfcRationalBSplineSurfaceWithKnots( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 683857671; }
+		const char* getStepClassName() const override { return "IFCRATIONALBSPLINESURFACEWITHKNOTS"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 13; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcRepresentationItem -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcPresentationLayerAssignment> >	m_LayerAssignment_inverse;
-		//  std::vector<weak_ptr<IfcStyledItem> >					m_StyledByItem_inverse;
+		//  WeakPtrVector<IfcPresentationLayerAssignment>				m_LayerAssignment_inverse;
+		//  WeakPtrVector<IfcStyledItem>								m_StyledByItem_inverse;
 
 		// IfcGeometricRepresentationItem -----------------------------------------------------------
 
@@ -36,24 +32,24 @@ namespace IFC4X3
 
 		// IfcBSplineSurface -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcInteger>									m_UDegree;
-		//  shared_ptr<IfcInteger>									m_VDegree;
+		//  shared_ptr<IfcInteger>										m_UDegree;
+		//  shared_ptr<IfcInteger>										m_VDegree;
 		//  std::vector<std::vector<shared_ptr<IfcCartesianPoint> > >	m_ControlPointsList;
-		//  shared_ptr<IfcBSplineSurfaceForm>						m_SurfaceForm;
-		//  shared_ptr<IfcLogical>									m_UClosed;
-		//  shared_ptr<IfcLogical>									m_VClosed;
-		//  shared_ptr<IfcLogical>									m_SelfIntersect;
+		//  shared_ptr<IfcBSplineSurfaceForm>							m_SurfaceForm;
+		//  shared_ptr<IfcLogical>										m_UClosed;
+		//  shared_ptr<IfcLogical>										m_VClosed;
+		//  shared_ptr<IfcLogical>										m_SelfIntersect;
 
 		// IfcBSplineSurfaceWithKnots -----------------------------------------------------------
 		// attributes:
-		//  std::vector<shared_ptr<IfcInteger> >					m_UMultiplicities;
-		//  std::vector<shared_ptr<IfcInteger> >					m_VMultiplicities;
-		//  std::vector<shared_ptr<IfcParameterValue> >				m_UKnots;
-		//  std::vector<shared_ptr<IfcParameterValue> >				m_VKnots;
-		//  shared_ptr<IfcKnotType>									m_KnotSpec;
+		//  std::vector<int>											m_UMultiplicities;			//IfcInteger
+		//  std::vector<int>											m_VMultiplicities;			//IfcInteger
+		//  std::vector<double>											m_UKnots;					//IfcParameterValue
+		//  std::vector<double>											m_VKnots;					//IfcParameterValue
+		//  shared_ptr<IfcKnotType>										m_KnotSpec;
 
 		// IfcRationalBSplineSurfaceWithKnots -----------------------------------------------------------
 		// attributes:
-		std::vector<std::vector<shared_ptr<IfcReal> > >			m_WeightsData;
+		List2D<double>												m_WeightsData;				//IfcReal
 	};
 }

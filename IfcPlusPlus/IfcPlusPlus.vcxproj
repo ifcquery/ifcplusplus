@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
       <Configuration>Debug</Configuration>
@@ -20,261 +20,124 @@
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+  <PropertyGroup Label="Configuration">
     <ConfigurationType>StaticLibrary</ConfigurationType>
-    <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
-    <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
-    <WholeProgramOptimization>true</WholeProgramOptimization>
-    <CharacterSet>Unicode</CharacterSet>
-    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseWithDebugInfo|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
-    <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
-    <WholeProgramOptimization>true</WholeProgramOptimization>
-    <CharacterSet>Unicode</CharacterSet>
-    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'!='Debug'">false</UseDebugLibraries>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ImportGroup Label="ExtensionSettings">
-  </ImportGroup>
-  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="PropertySheets">
+  <ImportGroup Label="PropertySheets">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="IfcPlusPlus.props" />
   </ImportGroup>
-  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="PropertySheets">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-  </ImportGroup>
-  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseWithDebugInfo|x64'" Label="PropertySheets">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-  </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+  <PropertyGroup>
     <OutDir>bin\</OutDir>
     <IntDir>bin\$(Configuration)\</IntDir>
-    <TargetName>$(ProjectName)d</TargetName>
-    <LinkIncremental>false</LinkIncremental>
+    <TargetName Condition="'$(Configuration)'=='Debug'">$(ProjectName)d</TargetName>
+    <TargetName Condition="'$(Configuration)'=='ReleaseWithDebugInfo'">$(ProjectName)rd</TargetName>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <OutDir>bin\</OutDir>
-    <IntDir>bin\$(Configuration)\</IntDir>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseWithDebugInfo|x64'">
-    <OutDir>bin\</OutDir>
-    <IntDir>bin\$(Configuration)\</IntDir>
-    <TargetName>$(ProjectName)rd</TargetName>
-  </PropertyGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+  <ItemDefinitionGroup>
     <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <Optimization>Disabled</Optimization>
-      <AdditionalIncludeDirectories>.;.\src;src\ifcpp;src\ifcpp\IFC4X3\include;.\src\external\;.\src\external\RapidJSON;.\src\external\glm;src/external/Carve;src/external/Carve/src;src/external/Carve/src/common;src/external/Carve/src/lib;src/external/Carve/src/include;src/external/Carve/src/include/carve;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>_WINDOWS;WINDOWS;UNICODE;WIN32;WIN64;_DEBUG;_CRT_SECURE_NO_WARNINGS;_MBCS;IFCQUERY_STATIC_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <MinimalRebuild>false</MinimalRebuild>
-      <EnableParallelCodeGeneration>
-      </EnableParallelCodeGeneration>
-      <TreatWChar_tAsBuiltInType>true</TreatWChar_tAsBuiltInType>
-      <DisableSpecificWarnings>
-      </DisableSpecificWarnings>
-      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
-      <ObjectFileName>$(IntDir)/%(RelativeDir)/</ObjectFileName>
-      <LanguageStandard>stdcpp20</LanguageStandard>
+      <WarningLevel>Level4</WarningLevel>
+      <DebugInformationFormat Condition="'$(Configuration)'!='Release'">ProgramDatabase</DebugInformationFormat>
+      <DebugInformationFormat Condition="'$(Configuration)'=='Release'">None</DebugInformationFormat>
     </ClCompile>
-    <Link>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>
-      </AdditionalLibraryDirectories>
-      <AdditionalDependencies>%(AdditionalDependencies)</AdditionalDependencies>
-    </Link>
-    <Lib>
-      <LinkTimeCodeGeneration>true</LinkTimeCodeGeneration>
-    </Lib>
-    <PostBuildEvent>
-      <Command>
-      </Command>
-    </PostBuildEvent>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <Optimization>MaxSpeed</Optimization>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-      <IntrinsicFunctions>false</IntrinsicFunctions>
-      <AdditionalIncludeDirectories>.;.\src;src\ifcpp;src\ifcpp\IFC4X3\include;.\src\external\;.\src\external\RapidJSON;.\src\external\glm;src/external/Carve;src/external/Carve/src;src/external/Carve/src/common;src/external/Carve/src/lib;src/external/Carve/src/include;src/external/Carve/src/include/carve;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <PreprocessorDefinitions>UNICODE;WIN32;_WINDOWS;NDEBUG;_MBCS;IFCQUERY_LIB;IFCQUERY_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <EnableParallelCodeGeneration>true</EnableParallelCodeGeneration>
-      <FloatingPointExceptions>true</FloatingPointExceptions>
-      <RuntimeTypeInfo>true</RuntimeTypeInfo>
-      <WholeProgramOptimization>true</WholeProgramOptimization>
-      <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
-      <AdditionalOptions>
-      </AdditionalOptions>
-      <DebugInformationFormat>None</DebugInformationFormat>
-      <ObjectFileName>$(IntDir)/%(RelativeDir)/</ObjectFileName>
-      <InlineFunctionExpansion>Default</InlineFunctionExpansion>
-      <EnableFiberSafeOptimizations>true</EnableFiberSafeOptimizations>
-      <LanguageStandard>stdcpp20</LanguageStandard>
-      <DisableSpecificWarnings>4267;4244</DisableSpecificWarnings>
-    </ClCompile>
-    <Link>
-      <EnableCOMDATFolding>
-      </EnableCOMDATFolding>
-      <OptimizeReferences>
-      </OptimizeReferences>
-      <AdditionalDependencies>
-      </AdditionalDependencies>
-      <AdditionalLibraryDirectories>
-      </AdditionalLibraryDirectories>
-      <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-    </Link>
-    <PostBuildEvent>
-      <Command>
-      </Command>
-    </PostBuildEvent>
-    <ProjectReference>
-      <UseLibraryDependencyInputs>
-      </UseLibraryDependencyInputs>
-      <LinkLibraryDependencies>true</LinkLibraryDependencies>
-    </ProjectReference>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseWithDebugInfo|x64'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <Optimization>MaxSpeed</Optimization>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-      <IntrinsicFunctions>false</IntrinsicFunctions>
-      <AdditionalIncludeDirectories>.;.\src;src\ifcpp;src\ifcpp\IFC4X3\include;.\src\external\;.\src\external\RapidJSON;.\src\external\glm;src/external/Carve;src/external/Carve/src;src/external/Carve/src/common;src/external/Carve/src/lib;src/external/Carve/src/include;src/external/Carve/src/include/carve;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <PreprocessorDefinitions>UNICODE;WIN32;_WINDOWS;NDEBUG;_MBCS;IFCQUERY_LIB;IFCQUERY_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <EnableParallelCodeGeneration>true</EnableParallelCodeGeneration>
-      <FloatingPointExceptions>true</FloatingPointExceptions>
-      <RuntimeTypeInfo>true</RuntimeTypeInfo>
-      <WholeProgramOptimization>true</WholeProgramOptimization>
-      <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
-      <AdditionalOptions>
-      </AdditionalOptions>
-      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
-      <ObjectFileName>$(IntDir)/%(RelativeDir)/</ObjectFileName>
-      <InlineFunctionExpansion>Default</InlineFunctionExpansion>
-      <EnableFiberSafeOptimizations>true</EnableFiberSafeOptimizations>
-      <LanguageStandard>stdcpp20</LanguageStandard>
-      <DisableSpecificWarnings>4267;4244</DisableSpecificWarnings>
-      <BrowseInformation>
-      </BrowseInformation>
-    </ClCompile>
-    <Link>
-      <EnableCOMDATFolding>
-      </EnableCOMDATFolding>
-      <OptimizeReferences>
-      </OptimizeReferences>
-      <AdditionalDependencies>
-      </AdditionalDependencies>
-      <AdditionalLibraryDirectories>
-      </AdditionalLibraryDirectories>
-      <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-    </Link>
-    <PostBuildEvent>
-      <Command>
-      </Command>
-    </PostBuildEvent>
-    <ProjectReference>
-      <UseLibraryDependencyInputs>
-      </UseLibraryDependencyInputs>
-      <LinkLibraryDependencies>true</LinkLibraryDependencies>
-    </ProjectReference>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="src\ifcpp\geometry\CSG_Adapter.cpp" />
-    <ClCompile Include="src\ifcpp\geometry\CurveConverter.cpp" />
-    <ClCompile Include="src\ifcpp\geometry\GeometryInputData.cpp" />
-    <ClCompile Include="src\ifcpp\geometry\MeshOps.cpp" />
-    <ClCompile Include="src\ifcpp\geometry\MeshSimplifier.cpp" />
-    <ClCompile Include="src\ifcpp\geometry\SolidModelConverter.cpp" />
     <ClCompile Include="src\ifcpp\IFC4X3\EntityFactory.cpp">
-      <AdditionalOptions Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">/bigobj %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <ClCompile Include="src\ifcpp\IFC4X3\TypeFactory.cpp">
-      <AdditionalOptions Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">/bigobj %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <ClCompile Include="src\ifcpp\model\AttributeObject.cpp" />
     <ClCompile Include="src\ifcpp\model\BuildingGuid.cpp" />
     <ClCompile Include="src\ifcpp\model\BuildingModel.cpp" />
+    <ClCompile Include="src\ifcpp\model\BuildingObject.cpp" />
+    <ClCompile Include="src\ifcpp\model\ParallelLoop.cpp" />
+    <ClCompile Include="src\ifcpp\model\StepObjectAllocator.cpp" />
     <ClCompile Include="src\ifcpp\model\UnitConverter.cpp" />
+    <ClCompile Include="src\ifcpp\reader\MappedFile.cpp" />
+    <ClCompile Include="src\ifcpp\reader\OlderVersions.cpp" />
     <ClCompile Include="src\ifcpp\reader\ReaderSTEP.cpp" />
     <ClCompile Include="src\ifcpp\reader\ReaderUtil.cpp" />
     <ClCompile Include="src\ifcpp\writer\WriterSTEP.cpp" />
     <ClCompile Include="src\ifcpp\writer\WriterUtil.cpp" />
-    <ClCompile Include="src\external\Carve\src\common\geometry.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\aabb.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\carve.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\convex_hull.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\csg.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\csg_collector.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\edge.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\face.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\geom.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\geom2d.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\geom3d.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\intersect.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\intersection.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\intersect_classify_edge.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\intersect_classify_group.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\intersect_face_division.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\intersect_group.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\intersect_half_classify_group.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\math.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\mesh.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\octree.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\pointset.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\polyhedron.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\polyline.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\shewchuk_predicates.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\tag.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\timing.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\triangle_intersection.cpp" />
-    <ClCompile Include="src\external\Carve\src\lib\triangulator.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\AlignmentCurve.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\BoxTree.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\CSG_Adapter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\CurveConverter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\FaceBuilder.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\FaceConverter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\GeomDebugDump.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\GeometryConverter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\GeometryInputData.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\GeomUtils.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\MeshBoolean.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\MeshOps.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\MeshRepair.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\MeshSetCache.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\PlacementConverter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\PointConverter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\PolygonMesh.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\PolygonTriangulator.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\PolyInputCache3D.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\ProfileCache.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\ProfileConverter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\RepresentationConverter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\SolidModelConverter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\SplineConverter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\StylesConverter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\SurfaceMapping.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\SurfaceTriangulator.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\Sweeper.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\TriangleOptimizer.cpp" />
+    <ClCompile Include="src\external\Carve\src\lib\mesh.cpp">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="src\external\zip-master\zip.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="src\ifcpp\geometry\AppearanceData.h" />
+    <ClInclude Include="src\ifcpp\IFC4X3\EntityFactory.h" />
+    <ClInclude Include="src\ifcpp\IFC4X3\TypeFactory.h" />
+    <ClInclude Include="src\ifcpp\geometry\AlignmentCurve.h" />
+    <ClInclude Include="src\ifcpp\geometry\BoxTree.h" />
     <ClInclude Include="src\ifcpp\geometry\ConverterOSG.h" />
     <ClInclude Include="src\ifcpp\geometry\CSG_Adapter.h" />
     <ClInclude Include="src\ifcpp\geometry\CurveConverter.h" />
+    <ClInclude Include="src\ifcpp\geometry\FaceBuilder.h" />
     <ClInclude Include="src\ifcpp\geometry\FaceConverter.h" />
     <ClInclude Include="src\ifcpp\geometry\GeomDebugDump.h" />
     <ClInclude Include="src\ifcpp\geometry\GeometryConverter.h" />
     <ClInclude Include="src\ifcpp\geometry\GeometryInputData.h" />
+    <ClInclude Include="src\ifcpp\geometry\GeometrySettings.h" />
     <ClInclude Include="src\ifcpp\geometry\GeomUtils.h" />
     <ClInclude Include="src\ifcpp\geometry\IncludeCarveHeaders.h" />
-    <ClInclude Include="src\ifcpp\geometry\MeshNormalizer.h" />
+    <ClInclude Include="src\ifcpp\geometry\MeshBoolean.h" />
     <ClInclude Include="src\ifcpp\geometry\MeshOps.h" />
-    <ClInclude Include="src\ifcpp\geometry\MeshSimplifier.h" />
+    <ClInclude Include="src\ifcpp\geometry\MeshRepair.h" />
+    <ClInclude Include="src\ifcpp\geometry\MeshSetCache.h" />
     <ClInclude Include="src\ifcpp\geometry\PlacementConverter.h" />
     <ClInclude Include="src\ifcpp\geometry\PointConverter.h" />
+    <ClInclude Include="src\ifcpp\geometry\PolygonMesh.h" />
+    <ClInclude Include="src\ifcpp\geometry\PolygonTriangulator.h" />
+    <ClInclude Include="src\ifcpp\geometry\PolyInputCache3D.h" />
     <ClInclude Include="src\ifcpp\geometry\ProfileCache.h" />
     <ClInclude Include="src\ifcpp\geometry\ProfileConverter.h" />
+    <ClInclude Include="src\ifcpp\geometry\RecursionGuard.h" />
     <ClInclude Include="src\ifcpp\geometry\RepresentationConverter.h" />
+    <ClInclude Include="src\ifcpp\geometry\SceneGraphUtils.h" />
     <ClInclude Include="src\ifcpp\geometry\SolidModelConverter.h" />
     <ClInclude Include="src\ifcpp\geometry\SplineConverter.h" />
-    <ClInclude Include="src\ifcpp\geometry\Sweeper.h" />
-    <ClInclude Include="src\ifcpp\geometry\TessellatedItemConverter.h" />
-    <ClInclude Include="src\ifcpp\geometry\GeometryException.h" />
-    <ClInclude Include="src\ifcpp\geometry\GeometrySettings.h" />
-    <ClInclude Include="src\ifcpp\geometry\SceneGraphUtils.h" />
     <ClInclude Include="src\ifcpp\geometry\StylesConverter.h" />
-    <ClInclude Include="src\ifcpp\IFC4X3\EntityFactory.h" />
-    <ClInclude Include="src\ifcpp\IFC4X3\TypeFactory.h" />
-    <ClInclude Include="src\ifcpp\IFC4\EntityFactory.h" />
-    <ClInclude Include="src\ifcpp\IFC4\TypeFactory.h" />
+    <ClInclude Include="src\ifcpp\geometry\SurfaceMapping.h" />
+    <ClInclude Include="src\ifcpp\geometry\SurfaceTriangulator.h" />
+    <ClInclude Include="src\ifcpp\geometry\Sweeper.h" />
+    <ClInclude Include="src\ifcpp\geometry\TriangleOptimizer.h" />
     <ClInclude Include="src\ifcpp\model\AttributeObject.h" />
     <ClInclude Include="src\ifcpp\model\BasicTypes.h" />
     <ClInclude Include="src\ifcpp\model\BuildingException.h" />
@@ -282,16 +145,33 @@
     <ClInclude Include="src\ifcpp\model\BuildingModel.h" />
     <ClInclude Include="src\ifcpp\model\BuildingObject.h" />
     <ClInclude Include="src\ifcpp\model\GlobalDefines.h" />
+    <ClInclude Include="src\ifcpp\model\IdMap.h" />
+    <ClInclude Include="src\ifcpp\model\InverseAttributes.h" />
+    <ClInclude Include="src\ifcpp\model\List2D.h" />
+    <ClInclude Include="src\ifcpp\model\ParallelLoop.h" />
+    <ClInclude Include="src\ifcpp\model\ParallelProgress.h" />
     <ClInclude Include="src\ifcpp\model\StatusCallback.h" />
+    <ClInclude Include="src\ifcpp\model\StepObjectAllocator.h" />
     <ClInclude Include="src\ifcpp\model\UnitConverter.h" />
-    <ClInclude Include="src\ifcpp\model\UnknownEntityException.h" />
-    <ClInclude Include="src\ifcpp\reader\AbstractReader.h" />
+    <ClInclude Include="src\ifcpp\model\WeakPtrVector.h" />
+    <ClInclude Include="src\ifcpp\reader\MappedFile.h" />
+    <ClInclude Include="src\ifcpp\reader\OlderVersions.h" />
     <ClInclude Include="src\ifcpp\reader\ReaderSTEP.h" />
     <ClInclude Include="src\ifcpp\reader\ReaderUtil.h" />
+    <ClInclude Include="src\ifcpp\writer\StepStream.h" />
     <ClInclude Include="src\ifcpp\writer\WriterSTEP.h" />
     <ClInclude Include="src\ifcpp\writer\WriterUtil.h" />
+    <ClInclude Include="src\external\Carve\src\include\carve\aabb.hpp" />
+    <ClInclude Include="src\external\Carve\src\include\carve\carve.hpp" />
+    <ClInclude Include="src\external\Carve\src\include\carve\geom.hpp" />
+    <ClInclude Include="src\external\Carve\src\include\carve\geom3d.hpp" />
+    <ClInclude Include="src\external\Carve\src\include\carve\input.hpp" />
+    <ClInclude Include="src\external\Carve\src\include\carve\math_constants.hpp" />
+    <ClInclude Include="src\external\Carve\src\include\carve\matrix.hpp" />
+    <ClInclude Include="src\external\Carve\src\include\carve\mesh.hpp" />
+    <ClInclude Include="src\external\utf8.h" />
+    <ClInclude Include="src\external\zip-master\miniz.h" />
+    <ClInclude Include="src\external\zip-master\zip.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets">
-  </ImportGroup>
 </Project>

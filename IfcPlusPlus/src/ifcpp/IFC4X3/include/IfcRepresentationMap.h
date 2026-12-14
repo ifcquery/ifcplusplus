@@ -3,35 +3,36 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "IfcProductRepresentationSelect.h"
+#include "IfcAxis2Placement.h"
 namespace IFC4X3
 {
-	class IFCQUERY_EXPORT IfcAxis2Placement;
 	class IFCQUERY_EXPORT IfcRepresentation;
 	class IFCQUERY_EXPORT IfcShapeAspect;
 	class IFCQUERY_EXPORT IfcMappedItem;
 	//ENTITY
-	class IFCQUERY_EXPORT IfcRepresentationMap : virtual public IfcProductRepresentationSelect, public BuildingEntity
+	class IFCQUERY_EXPORT IfcRepresentationMap : public BuildingEntity
 	{
 	public:
 		IfcRepresentationMap() = default;
-		IfcRepresentationMap( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 2; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 1660063152; }
+		IfcRepresentationMap( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 1660063152; }
+		const char* getStepClassName() const override { return "IFCREPRESENTATIONMAP"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 2; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void clearInverseAttributes() override;
+		void collectInverseReferences( const shared_ptr<BuildingEntity>& ptr_self, InverseReferences& references ) const override;
+		void unlinkFromInverseCounterparts() override;
+		void removeReferencesTo( const BuildingEntity* entity ) override;
 
 		// IfcRepresentationMap -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcAxis2Placement>			m_MappingOrigin;
-		shared_ptr<IfcRepresentation>			m_MappedRepresentation;
+		shared_ptr<IfcAxis2Placement>	m_MappingOrigin;
+		shared_ptr<IfcRepresentation>	m_MappedRepresentation;
 		// inverse attributes:
-		std::vector<weak_ptr<IfcShapeAspect> >	m_HasShapeAspects_inverse;
-		std::vector<weak_ptr<IfcMappedItem> >	m_MapUsage_inverse;
+		WeakPtrVector<IfcShapeAspect>	m_HasShapeAspects_inverse;
+		WeakPtrVector<IfcMappedItem>	m_MapUsage_inverse;
 	};
 }

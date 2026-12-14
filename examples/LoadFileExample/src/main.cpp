@@ -1,22 +1,33 @@
+#include <iostream>
+#include <string>
 #include <unordered_set>
-#include <ifcpp/IFC4X3/include/IfcBuildingStorey.h>
-#include <ifcpp/IFC4X3/include/IfcGloballyUniqueId.h>
-#include <ifcpp/IFC4X3/include/IfcLabel.h>
-#include <ifcpp/IFC4X3/include/IfcObjectDefinition.h>
-#include <ifcpp/IFC4X3/include/IfcProject.h>
-#include <ifcpp/IFC4X3/include/IfcRelAggregates.h>
-#include <ifcpp/IFC4X3/include/IfcRelContainedInSpatialStructure.h>
-#include <ifcpp/IFC4X3/include/IfcText.h>
+#include <vector>
+
+#include <ifcpp/IFC4X3/EntityFactory.h>
+#include <ifcpp/geometry/GeometryConverter.h>
+#include <ifcpp/geometry/GeometryInputData.h>
+#include <ifcpp/geometry/MeshOps.h>
 #include <ifcpp/model/BuildingModel.h>
 #include <ifcpp/reader/ReaderSTEP.h>
-#include <ifcpp/geometry/GeometryConverter.h>
+#include <IfcFeatureElementSubtraction.h>
+#include <IfcGloballyUniqueId.h>
+#include <IfcLabel.h>
+#include <IfcObjectDefinition.h>
+#include <IfcProduct.h>
+#include <IfcProject.h>
+#include <IfcRelAggregates.h>
+#include <IfcRelContainedInSpatialStructure.h>
+#include <IfcSpatialElement.h>
+#include <IfcText.h>
 
 using namespace IFC4X3;
 
-class MyIfcTreeItem
+// Deeper levels of the tree are ignored, because a file with errors can contain an endless chain of objects
+constexpr size_t MAX_TREE_LEVELS = 200;
+
+// Item in the tree structure of the model: project - site - building - storey - elements
+struct MyIfcTreeItem
 {
-public:
-	MyIfcTreeItem() {}
 	std::string m_name;
 	std::string m_description;
 	std::string m_entity_guid;
@@ -24,276 +35,204 @@ public:
 	std::vector<shared_ptr<MyIfcTreeItem> > m_children;
 };
 
-static std::map<std::string, int> mapProgressChars;
-class MessageHandler
+// Writes messages and the progress to the console. Log file etc. can be implemented here
+void showMessage(const shared_ptr<StatusCallback::Message>& m)
 {
-public:
-	MessageHandler()
+	if (m->m_message_type == StatusCallback::MESSAGE_TYPE_PROGRESS_VALUE)
 	{
-
+		std::cout << '\r' << m->m_progress_type << ": " << int(m->m_progress_value * 100) << "%   " << std::flush;
 	}
-
-	void slotMessageWrapper(shared_ptr<StatusCallback::Message> m)
+	else if (!m->m_message_text.empty())
 	{
-		{
-			// log file etc can be implemented here
-			std::lock_guard<std::mutex> lock(m_mutex_messages);
-
-			StatusCallback::MessageType mType = m->m_message_type;
-			if( mType == StatusCallback::MESSAGE_TYPE_PROGRESS_VALUE )
-			{
-				std::string progressType = m->m_progress_type;
-
-#ifdef _MSC_VER
-				int progressChars = 0;
-				if( mapProgressChars.find(progressType) == mapProgressChars.end() )
-				{
-					mapProgressChars[progressType] = 0;
-				}
-				else
-				{
-					progressChars = mapProgressChars[progressType];
-				}
-
-				int progressPercent = int(m->m_progress_value * 100);
-				for( int ii = 0; ii < progressChars; ++ii )
-				{
-					std::cout << '\b';
-				}
-
-				std::stringstream strs;
-				strs << progressPercent << "%";
-
-				mapProgressChars[progressType] = strs.str().size();
-				std::cout << strs.str();
-#endif
-			}
-		}
+		const char* type = m->m_message_type == StatusCallback::MESSAGE_TYPE_ERROR ? "Error: " : "";
+		std::cout << '\r' << type << m->m_message_text << std::endl;
 	}
+}
 
-	std::mutex m_mutex_messages;
-};
-
-shared_ptr<MyIfcTreeItem> resolveTreeItems(shared_ptr<BuildingObject> obj, std::unordered_set<int>& set_visited)
+shared_ptr<MyIfcTreeItem> resolveTreeItems(const shared_ptr<IfcObjectDefinition>& obj_def, size_t level, std::unordered_set<int>& set_visited)
 {
-	shared_ptr<MyIfcTreeItem> item;
-	
-	shared_ptr<IfcObjectDefinition> obj_def = dynamic_pointer_cast<IfcObjectDefinition>(obj);
-	if (obj_def)
+	if (!obj_def || level > MAX_TREE_LEVELS || !set_visited.insert(obj_def->m_tag).second)
 	{
-		if (set_visited.find(obj_def->m_tag) != set_visited.end())
-		{
-			return nullptr;
-		}
-		set_visited.insert(obj_def->m_tag);
+		return nullptr;
+	}
 
-		item = std::shared_ptr<MyIfcTreeItem>(new MyIfcTreeItem());
-		item->m_ifc_class_name = EntityFactory::getStringForClassID(obj_def->classID());
+	shared_ptr<MyIfcTreeItem> item = std::make_shared<MyIfcTreeItem>();
+	item->m_ifc_class_name = EntityFactory::getStringForClassID(obj_def->classID());
 
-		// access some attributes of IfcObjectDefinition
-		if (obj_def->m_GlobalId)
-		{
-			item->m_entity_guid = obj_def->m_GlobalId->m_value;
-		}
+	// access some attributes of IfcObjectDefinition
+	if (obj_def->m_GlobalId)
+	{
+		item->m_entity_guid = obj_def->m_GlobalId->m_value;
+	}
+	if (obj_def->m_Name)
+	{
+		item->m_name = obj_def->m_Name->m_value;
+	}
+	if (obj_def->m_Description)
+	{
+		item->m_description = obj_def->m_Description->m_value;
+	}
 
-		if (obj_def->m_Name)
+	const auto addChild = [&](const shared_ptr<IfcObjectDefinition>& child)
+	{
+		if (shared_ptr<MyIfcTreeItem> child_tree_item = resolveTreeItems(child, level + 1, set_visited))
 		{
-			item->m_name = obj_def->m_Name->m_value;
+			item->m_children.push_back(child_tree_item);
 		}
+	};
 
-		if (obj_def->m_Description)
+	// child elements can be related to the current IfcObjectDefinition either by IfcRelAggregates, or IfcRelContainedInSpatialStructure, see IFC doc.
+	// Use inverse attributes to navigate to the child elements:
+	for (const weak_ptr<IfcRelAggregates>& rel : obj_def->m_IsDecomposedBy_inverse)
+	{
+		if (shared_ptr<IfcRelAggregates> rel_aggregates = rel.lock())
 		{
-			item->m_description = obj_def->m_Description->m_value;
-		}
-		
-		// check if there are child elements of current IfcObjectDefinition
-		// child elements can be related to current IfcObjectDefinition either by IfcRelAggregates, or IfcRelContainedInSpatialStructure, see IFC doc
-		if (obj_def->m_IsDecomposedBy_inverse.size() > 0)
-		{
-			// use inverse attribute to navigate to child elements:
-			std::vector<weak_ptr<IfcRelAggregates> >& vec_IsDecomposedBy = obj_def->m_IsDecomposedBy_inverse;
-			for ( auto it = vec_IsDecomposedBy.begin(); it != vec_IsDecomposedBy.end(); ++it)
+			for (const shared_ptr<IfcObjectDefinition>& child : rel_aggregates->m_RelatedObjects)
 			{
-				shared_ptr<IfcRelAggregates> rel_agg(*it);
-				std::vector<shared_ptr<IfcObjectDefinition> >& vec_related_objects = rel_agg->m_RelatedObjects;
-				for (shared_ptr<IfcObjectDefinition> child_obj_def : vec_related_objects)
-				{
-					shared_ptr<MyIfcTreeItem> child_tree_item = resolveTreeItems(child_obj_def, set_visited);
-					if (child_tree_item)
-					{
-						item->m_children.push_back(child_tree_item);
-					}
-				}
-			}
-		}
-		
-		shared_ptr<IfcSpatialStructureElement> spatial_ele = dynamic_pointer_cast<IfcSpatialStructureElement>(obj_def);
-		if (spatial_ele)
-		{
-			// use inverse attribute to navigate to child elements:
-			std::vector<weak_ptr<IfcRelContainedInSpatialStructure> >& vec_contained = spatial_ele->m_ContainsElements_inverse;
-			if (vec_contained.size() > 0)
-			{
-				for (auto it_rel_contained = vec_contained.begin(); it_rel_contained != vec_contained.end(); ++it_rel_contained)
-				{
-					shared_ptr<IfcRelContainedInSpatialStructure> rel_contained(*it_rel_contained);
-					std::vector<shared_ptr<IfcProduct> >& vec_related_elements = rel_contained->m_RelatedElements;
-
-					for (shared_ptr<IfcProduct> related_product : vec_related_elements)
-					{
-						shared_ptr<MyIfcTreeItem> child_tree_item = resolveTreeItems(related_product, set_visited);
-						if (child_tree_item)
-						{
-							item->m_children.push_back(child_tree_item);
-						}
-					}
-				}
+				addChild(child);
 			}
 		}
 	}
 
+	if (shared_ptr<IfcSpatialElement> spatial_element = dynamic_pointer_cast<IfcSpatialElement>(obj_def))
+	{
+		for (const weak_ptr<IfcRelContainedInSpatialStructure>& rel : spatial_element->m_ContainsElements_inverse)
+		{
+			if (shared_ptr<IfcRelContainedInSpatialStructure> rel_contained = rel.lock())
+			{
+				for (const shared_ptr<IfcProduct>& child : rel_contained->m_RelatedElements)
+				{
+					addChild(child);
+				}
+			}
+		}
+	}
 	return item;
 }
 
-void resolveGeometricItems(shared_ptr<ItemShapeData>& geometricItem, carve::math::Matrix& localTransform)
+void printTreeItem(const MyIfcTreeItem& item, size_t level)
 {
-	// closed meshes
-	for (auto meshset : geometricItem->m_meshsets)
+	std::cout << std::string(2 * level, ' ') << item.m_ifc_class_name << " '" << item.m_name << "' " << item.m_entity_guid << '\n';
+	for (const shared_ptr<MyIfcTreeItem>& child : item.m_children)
 	{
-		std::vector<carve::mesh::Vertex<3> >& vertexData = meshset->vertex_storage;
-		for (auto mesh : meshset->meshes)
-		{
-			for (auto face : mesh->faces)
-			{
-				carve::mesh::Edge<3>* edge = face->edge;
-				for (size_t ii = 0; ii < face->n_edges; ++ii)
-				{
-					carve::mesh::Vertex<3>* vertex = edge->vert;
-					carve::geom::vector<3> pointLocal = vertex->v;
-					carve::geom::vector<3> pointGlobal = localTransform * pointLocal;
-					double x = pointGlobal.x;
-					double y = pointGlobal.y;
-					double z = pointGlobal.z;
-					std::cout << "point in mesh: (" << x << "/" << y << "/" << z << ")" << std::endl;
-				}
-			}
-		}
-	}
-
-	// open meshes
-	for (auto meshset : geometricItem->m_meshsets_open)
-	{
-		std::vector<carve::mesh::Vertex<3> >& vertexData = meshset->vertex_storage;
-		for (auto mesh : meshset->meshes)
-		{
-			for (auto face : mesh->faces)
-			{
-				carve::mesh::Edge<3>* edge = face->edge;
-				for (size_t ii = 0; ii < face->n_edges; ++ii)
-				{
-					carve::mesh::Vertex<3>* vertex = edge->vert;
-					carve::geom::vector<3> pointLocal = vertex->v;
-					carve::geom::vector<3> pointGlobal = localTransform * pointLocal;
-					double x = pointGlobal.x;
-					double y = pointGlobal.y;
-					double z = pointGlobal.z;
-					std::cout << "point in mesh: (" << x << "/" << y << "/" << z << ")" << std::endl;
-				}
-			}
-		}
-	}
-
-	// traverse geometry
-	for (auto childItem : geometricItem->m_child_items)
-	{
-		resolveGeometricItems(childItem, localTransform);
+		printTreeItem(*child, level + 1);
 	}
 }
 
-void resolveShapeData(shared_ptr<ProductShapeData>& shapeData)
+// Triangles in global coordinates, each point has three coordinates, and each triangle three point indices
+struct TriangleMesh
 {
-	carve::math::Matrix localTransform = shapeData->getTransform();
+	std::vector<double> m_coordinates;
+	std::vector<uint32_t> m_triangles;
+};
 
-	// traverse geometry
-	for (auto geometricItem : shapeData->getGeometricItems())
+void addMeshSet(const carve::mesh::MeshSet<3>& meshset, const carve::math::Matrix& transform, TriangleMesh& target)
+{
+	const uint32_t firstIndex = static_cast<uint32_t>(target.m_coordinates.size() / 3);
+	for (const carve::mesh::Vertex<3>& vertex : meshset.vertex_storage)
 	{
-		// geometric items can have child items too
-		resolveGeometricItems(geometricItem, localTransform);
+		const vec3 point = transform * vertex.v;
+		target.m_coordinates.insert(target.m_coordinates.end(), { point.x, point.y, point.z });
 	}
-	
-	for (auto child_object : shapeData->getChildElements())
+
+	// Faces are polygons with three or more corners. They can be used directly:
+	// for (const carve::mesh::Mesh<3>* mesh : meshset.meshes)
+	// {
+	// 	for (const carve::mesh::Face<3>* face : mesh->faces)
+	// 	{
+	// 		const carve::mesh::Edge<3>* edge = face->edge;
+	// 		for (size_t ii = 0; ii < face->n_edges; ++ii, edge = edge->next)
+	// 		{
+	// 			const vec3 point = transform * edge->vert->v;
+	// 		}
+	// 	}
+	// }
+
+	// or converted to triangles:
+	std::vector<uint32_t> triangles;
+	MeshOps::triangulateMeshSet(meshset, triangles);
+	for (uint32_t index : triangles)
 	{
-		// child elements in case of IfcBuildingStorey, IfcElementAssembly etc.
-		resolveShapeData(child_object);
+		target.m_triangles.push_back(firstIndex + index);
 	}
 }
-	
 
-int main()
+void resolveGeometricItems(const ItemShapeData& geometricItem, const carve::math::Matrix& transform, TriangleMesh& target)
 {
-	// 1: create an IFC model and a reader for IFC files in STEP format:
-	shared_ptr<BuildingModel> ifc_model(new BuildingModel());
-	MessageHandler mh;
-
-	shared_ptr<ReaderSTEP> step_reader(new ReaderSTEP());
-	step_reader->setMessageCallBack(std::bind(&MessageHandler::slotMessageWrapper, &mh, std::placeholders::_1));
-	
-	// 2: load the model:
-	std::cout << "Loading IFC model: ";
-	step_reader->loadModelFromFile( "example.ifc", ifc_model);
-	shared_ptr<GeometrySettings> geom_settings(new GeometrySettings());
-	shared_ptr<GeometryConverter> geometry_converter(new GeometryConverter(ifc_model, geom_settings));
-	geometry_converter->setMessageCallBack(std::bind(&MessageHandler::slotMessageWrapper, &mh, std::placeholders::_1));
-	
-	// the number of vertices per circle can be changed here: (default is 14)
-	int numVerticesPerCircle = geom_settings->getNumVerticesPerCircle();
-	std::cout << std::endl << "numVerticesPerCircle: " << numVerticesPerCircle << std::endl;
-	geom_settings->setNumVerticesPerCircle(numVerticesPerCircle);
-
-	// adjust epsilon for boolean operations
-	geometry_converter->setCsgEps(1.5e-9);
-
-	// convert IFC geometry representations to Carve meshes
-#ifdef _DEBUG
-	GeomDebugDump::clearMeshsetDump();
-#endif
-	std::cout << "Converting IFC geometry: ";
-	geometry_converter->convertGeometry();
-
-	// 3: get a flat map of all loaded IFC entities with geometry:
-	const std::unordered_map<std::string, shared_ptr<ProductShapeData> >& map_entities = geometry_converter->getShapeInputData();
-	shared_ptr<ProductShapeData> shapeDataIfcProject;
-
-	for (auto it : map_entities)
+	for (const auto& meshset : geometricItem.m_meshsets)
 	{
-		shared_ptr<ProductShapeData> shapeData = it.second;
+		// closed meshes
+		addMeshSet(*meshset, transform, target);
+	}
+	for (const auto& meshset : geometricItem.m_meshsets_open)
+	{
+		// open meshes, for example surfaces
+		addMeshSet(*meshset, transform, target);
+	}
 
-		if (shapeData->m_ifc_object_definition.expired())
+	// geometric items can have child items too
+	for (const shared_ptr<ItemShapeData>& childItem : geometricItem.m_child_items)
+	{
+		resolveGeometricItems(*childItem, transform, target);
+	}
+}
+
+void printShapeData(const ProductShapeData& shapeData)
+{
+	const carve::math::Matrix transform = shapeData.getTransform();
+	TriangleMesh mesh;
+	for (const shared_ptr<ItemShapeData>& geometricItem : shapeData.getGeometricItems())
+	{
+		resolveGeometricItems(*geometricItem, transform, mesh);
+	}
+
+	const shared_ptr<IfcObjectDefinition> object = shapeData.m_ifc_object_definition.lock();
+	if (object && !mesh.m_triangles.empty())
+	{
+		std::cout << EntityFactory::getStringForClassID(object->classID()) << " #" << object->m_tag << ": " << mesh.m_coordinates.size() / 3 << " points, " << mesh.m_triangles.size() / 3 << " triangles\n";
+	}
+}
+
+int main(int argc, char** argv)
+{
+	const std::string filePath = argc > 1 ? argv[1] : "example.ifc";
+
+	// 1: create an IFC model and a reader for IFC files in STEP format, and load the model:
+	shared_ptr<BuildingModel> ifc_model = std::make_shared<BuildingModel>();
+	ReaderSTEP step_reader;
+	step_reader.setMessageCallBack(showMessage);
+	step_reader.loadModelFromFile(filePath, ifc_model);
+	std::cout << "\nNumber of entities: " << ifc_model->getMapIfcEntities().size() << std::endl;
+	if (ifc_model->getMapIfcEntities().empty())
+	{
+		return 1;
+	}
+
+	// 2: convert IFC geometry representations to meshes
+	shared_ptr<GeometrySettings> geom_settings = std::make_shared<GeometrySettings>();
+	geom_settings->setNumVerticesPerCircle(14);		// 14 is the default value
+	GeometryConverter geometry_converter(ifc_model, geom_settings);
+	geometry_converter.setMessageCallBack(showMessage);
+	geometry_converter.convertGeometry();
+	std::cout << std::endl;
+
+	// 3: getShapeInputData returns a flat map of all objects with their geometry, the key is the GlobalId of the object.
+	// The objects are also connected with their parent and child elements (ProductShapeData::getChildElements)
+	for (const auto& [guid, shapeData] : geometry_converter.getShapeInputData())
+	{
+		// openings have geometry too, but they are already subtracted from the walls, slabs etc.
+		if (!dynamic_pointer_cast<IfcFeatureElementSubtraction>(shapeData->m_ifc_object_definition.lock()))
 		{
-			continue;
-		}
-
-		shared_ptr<IfcObjectDefinition> ifcObject = shared_ptr<IfcObjectDefinition>(shapeData->m_ifc_object_definition);
-
-		// check for certain type of the entity:
-		shared_ptr<IfcProject> ifc_project = dynamic_pointer_cast<IfcProject>(ifcObject);
-		if (ifc_project)
-		{
-			shapeDataIfcProject = shapeData;
-			break;
+			printShapeData(*shapeData);
 		}
 	}
 
-	if (shapeDataIfcProject)
-	{
-		resolveShapeData(shapeDataIfcProject);
-	}
-
-
-	// 4: traverse tree structure of model, starting at root object (IfcProject)
-	shared_ptr<IfcProject> ifc_project = ifc_model->getIfcProject();
+	// 4: traverse the tree structure of the model, starting at the root object (IfcProject)
+	const shared_ptr<IfcProject> ifc_project = ifc_model->getIfcProject();
 	std::unordered_set<int> set_visited;
-	shared_ptr<MyIfcTreeItem> root_item = resolveTreeItems(ifc_project, set_visited);
-
-	// you can access the model as a flat map (step 3), or a tree (step 4), depending on your requirements
+	if (const shared_ptr<MyIfcTreeItem> root_item = resolveTreeItems(ifc_project, 0, set_visited))
+	{
+		printTreeItem(*root_item, 0);
+	}
+	return 0;
 }

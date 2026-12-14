@@ -17,14 +17,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #define _USE_MATH_DEFINES
 #include <cmath>
-#include <cstring>
 #include <IfcConversionBasedUnit.h>
 #include <IfcLabel.h>
 #include <IfcLengthMeasure.h>
 #include <IfcMeasureWithUnit.h>
+#include <IfcNumericMeasure.h>
 #include <IfcPlaneAngleMeasure.h>
 #include <IfcProject.h>
 #include <IfcRatioMeasure.h>
+#include <IfcReal.h>
 #include <IfcUnit.h>
 #include <IfcSIUnit.h>
 #include <IfcSIUnitName.h>
@@ -38,458 +39,249 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 using namespace IFC4X3;
 
+struct SIPrefix
+{
+	IfcSIPrefix::IfcSIPrefixEnum m_prefix;
+	double m_factor;
+	const char* m_label;
+};
+
+static const SIPrefix si_prefixes[] = {
+	{ IfcSIPrefix::ENUM_EXA, 1E18, "exa_" },
+	{ IfcSIPrefix::ENUM_PETA, 1E15, "peta_" },
+	{ IfcSIPrefix::ENUM_TERA, 1E12, "tera_" },
+	{ IfcSIPrefix::ENUM_GIGA, 1E9, "giga_" },
+	{ IfcSIPrefix::ENUM_MEGA, 1E6, "mega_" },
+	{ IfcSIPrefix::ENUM_KILO, 1E3, "kilo_" },
+	{ IfcSIPrefix::ENUM_HECTO, 1E2, "hecto_" },
+	{ IfcSIPrefix::ENUM_DECA, 1E1, "deca_" },
+	{ IfcSIPrefix::ENUM_DECI, 1E-1, "deci_" },
+	{ IfcSIPrefix::ENUM_CENTI, 1E-2, "centi_" },
+	{ IfcSIPrefix::ENUM_MILLI, 1E-3, "milli_" },
+	{ IfcSIPrefix::ENUM_MICRO, 1E-6, "micro_" },
+	{ IfcSIPrefix::ENUM_NANO, 1E-9, "nano_" },
+	{ IfcSIPrefix::ENUM_PICO, 1E-12, "pico_" },
+	{ IfcSIPrefix::ENUM_FEMTO, 1E-15, "femto_" },
+	{ IfcSIPrefix::ENUM_ATTO, 1E-18, "atto_" } };
+
+//\brief Returns factor and label of the prefix, for example 0.001 and milli_
+static SIPrefix getPrefix( const IfcSIUnit& unit )
+{
+	for( const SIPrefix& prefix : si_prefixes )
+	{
+		if( unit.m_Prefix && unit.m_Prefix->m_enum == prefix.m_prefix )
+		{
+			return prefix;
+		}
+	}
+	return { IfcSIPrefix::ENUM_EXA, 1.0, "" };
+}
+
+template<typename T>
+static bool getNumber( const shared_ptr<IfcValue>& value, double& number )
+{
+	const T* measure = dynamic_cast<const T*>( value.get() );
+	if( measure )
+	{
+		number = measure->m_value;
+	}
+	return measure != nullptr;
+}
+
+//\brief Returns how many SI units (meter, radian ...) are one unit, for example 0.0254 for inch. The return value is 0 if it is not defined.
+static double getFactorToSI( const shared_ptr<IfcUnit>& unit, int recursion_depth = 0 )
+{
+	if( const shared_ptr<IfcSIUnit> si_unit = dynamic_pointer_cast<IfcSIUnit>( unit ) )
+	{
+		return getPrefix( *si_unit ).m_factor;
+	}
+
+	const shared_ptr<IfcConversionBasedUnit> conversion_based_unit = dynamic_pointer_cast<IfcConversionBasedUnit>( unit );
+	if( !conversion_based_unit || !conversion_based_unit->m_ConversionFactor || recursion_depth > 10 )
+	{
+		return 0;
+	}
+	const IfcMeasureWithUnit& conversion_factor = *conversion_based_unit->m_ConversionFactor;
+	const shared_ptr<IfcValue>& value = conversion_factor.m_ValueComponent;
+	double number = 0;
+	if( getNumber<IfcRatioMeasure>( value, number ) || getNumber<IfcLengthMeasure>( value, number ) || getNumber<IfcPlaneAngleMeasure>( value, number )
+		|| getNumber<IfcReal>( value, number ) || getNumber<IfcNumericMeasure>( value, number ) )
+	{
+		return number*getFactorToSI( conversion_factor.m_UnitComponent, recursion_depth + 1 );
+	}
+	return 0;
+}
+
+//\brief Returns the factor of units with a well known name, or 0
+static double getFactorOfKnownUnit( const shared_ptr<IfcLabel>& name )
+{
+	static const std::pair<const char*, double> known_units[] = { { "INCH", 0.0254 }, { "FOOT", 0.3048 }, { "YARD", 0.9144 }, { "MILE", 1609.344 }, { "DEGREE", M_PI/180.0 } };
+	for( const auto& [unit_name, factor] : known_units )
+	{
+		if( name && std_iequal( name->m_value, unit_name ) )
+		{
+			return factor;
+		}
+	}
+	return 0;
+}
+
+static double getAngleFactor( UnitConverter::AngularUnit unit )
+{
+	switch( unit )
+	{
+	case UnitConverter::RADIANT: return 1.0;
+	case UnitConverter::GON: return M_PI/200.0;		// 400 gon
+	default: return M_PI/180.0;						// 360 degrees
+	}
+}
+
 UnitConverter::UnitConverter()
 {
 	resetComplete();
-	m_plane_angle_factor = M_PI/180.0;
 }
 
 void UnitConverter::resetUnitFactors()
 {
 	m_loaded_prefix.reset();
 	m_length_unit_factor = 1.0;
-	m_plane_angle_factor = M_PI / 180.0;
-	if( m_angular_unit == RADIANT )
-	{
-		m_plane_angle_factor = 1.0; // radian
-	}
-	else if( m_angular_unit == DEGREE )
-	{
-		m_plane_angle_factor = M_PI/180.0; // 360 degrees
-	}
-	else if( m_angular_unit == GON )
-	{
-		m_plane_angle_factor = M_PI/200.0; // 400 gon
-	}
+	m_plane_angle_factor = getAngleFactor( m_angular_unit );
 }
 void UnitConverter::resetComplete()
 {
 	m_angular_unit = UNDEFINED;
 	m_length_unit_found = false;
+	m_length_warning_sent = false;
+	m_angle_warning_sent = false;
 	m_loaded_units.clear();
 	resetUnitFactors();
 }
 
+double UnitConverter::getAngleInRadiantFactor( double angle, double max_angle )
+{
+	const double factor = getAngleInRadiantFactor();
+	if( m_angular_unit != UNDEFINED )
+	{
+		return factor;
+	}
+	return std::abs( angle ) > max_angle*( 1.0 + 1e-6 ) ? getAngleFactor( DEGREE ) : 1.0;
+}
+
 void UnitConverter::setAngleUnit(AngularUnit unit)
 {
-	m_angular_unit = unit;
-	if( m_angular_unit == RADIANT )
-	{
-		m_plane_angle_factor = 1.0; // radian
-	}
-	else if( m_angular_unit == DEGREE )
-	{
-		m_plane_angle_factor = M_PI / 180.0; // 360 degrees
-	}
-	else if( m_angular_unit == GON )
-	{
-		m_plane_angle_factor = M_PI / 200.0; // 400 gon
-	}
-	else
+	if( unit != RADIANT && unit != DEGREE && unit != GON )
 	{
 		messageCallback("Could not set angular unit", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__);
+		return;
 	}
+	m_angular_unit = unit;
+	m_plane_angle_factor = getAngleFactor( unit );
 }
 
 std::string UnitConverter::getUnitLabel(IFC4X3::IfcUnitEnum::IfcUnitEnumEnum unitEnum)
 {
-	double unit_factor = 1.0;
-	std::string unit_label = "";
-
 	auto itFind = m_loaded_units.find(unitEnum);
-	if( itFind != m_loaded_units.end() )
+	if( itFind == m_loaded_units.end() || !itFind->second )
 	{
-		shared_ptr<IfcSIUnit> si_unit = itFind->second;
-		if( si_unit )
+		return "";
+	}
+
+	const IfcSIUnit& si_unit = *itFind->second;
+	const std::string prefix = getPrefix( si_unit ).m_label;
+	switch( unitEnum )
+	{
+	case IfcUnitEnum::ENUM_LENGTHUNIT: return prefix == "milli_" ? "mm" : prefix + "m";
+	case IfcUnitEnum::ENUM_AREAUNIT: return prefix + "m2";
+	case IfcUnitEnum::ENUM_VOLUMEUNIT: return prefix + "m3";
+	case IfcUnitEnum::ENUM_MASSUNIT: return prefix + "gram";
+	default: return prefix;
+	}
+}
+
+//  example: #10 = IFCSIUNIT( *, .LENGTHUNIT., $, .METRE. );
+void UnitConverter::setUnit( const shared_ptr<IfcSIUnit>& unit )
+{
+	if( !unit->m_UnitType )
+	{
+		return;
+	}
+	m_loaded_units[unit->m_UnitType->m_enum] = unit;
+	if( unit->m_UnitType->m_enum == IfcUnitEnum::ENUM_LENGTHUNIT )
+	{
+		if( unit->m_Prefix || ( unit->m_Name && unit->m_Name->m_enum == IfcSIUnitName::ENUM_METRE ) )
 		{
-			if( si_unit->m_Prefix )
-			{
-				switch( si_unit->m_Prefix->m_enum )
-				{
-				case IfcSIPrefix::ENUM_EXA:
-				{
-					unit_factor = 1E18;
-					unit_label = "exa_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_PETA:
-				{
-					unit_factor = 1E15;
-					unit_label = "peta_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_TERA:
-				{
-					unit_factor = 1E12;
-					unit_label = "tera_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_GIGA:
-				{
-					unit_factor = 1E9;
-					unit_label = "giga_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_MEGA:
-				{
-					unit_factor = 1E6;
-					unit_label = "mega_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_KILO:
-				{
-					unit_factor = 1E3;
-					unit_label = "kilo_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_HECTO:
-				{
-					unit_factor = 1E2;
-					unit_label = "hecto_m";
-					break;
-				}
-				case IfcSIPrefix::ENUM_DECA:
-				{
-					unit_factor = 1E1;
-					unit_label = "";
-					break;
-				}
-				case IfcSIPrefix::ENUM_DECI:
-				{
-					unit_factor = 1E-1;
-					unit_label = "deci_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_CENTI:
-				{
-					unit_factor = 1E-2;
-					unit_label = "centi_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_MILLI:
-				{
-					unit_factor = 1E-3;
-					unit_label = "milli_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_MICRO:
-				{
-					unit_factor = 1E-6;
-					unit_label = "micro_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_NANO:
-				{
-					unit_factor = 1E-9;
-					unit_label = "nano_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_PICO:
-				{
-					unit_factor = 1E-12;
-					unit_label = "pico_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_FEMTO:
-				{
-					unit_factor = 1E-15;
-					unit_label = "femto_";
-					break;
-				}
-				case IfcSIPrefix::ENUM_ATTO:
-				{
-					unit_factor = 1E-18;
-					unit_label = "atto_";
-					break;
-				}
-				}
-			}
-
-			shared_ptr<IfcUnitEnum> unit_type = si_unit->m_UnitType;
-			if( unit_type )
-			{
-				if( unit_type->m_enum == IfcUnitEnum::ENUM_LENGTHUNIT )
-				{
-					unit_label += "m";
-
-					if( si_unit->m_Prefix )
-					{
-						if( si_unit->m_Prefix->m_enum == IfcSIPrefix::ENUM_MILLI )
-						{
-							unit_label = "mm";
-						}
-					}
-				}
-				else if( unit_type->m_enum == IfcUnitEnum::ENUM_AREAUNIT )
-				{
-					unit_label += "m2";
-				}
-				else if( unit_type->m_enum == IfcUnitEnum::ENUM_VOLUMEUNIT )
-				{
-					unit_label += "m3";
-				}
-				else if( unit_type->m_enum == IfcUnitEnum::ENUM_MASSUNIT )
-				{
-					unit_label += "gram";
-				}
-			}
+			m_loaded_prefix = unit->m_Prefix;
+			setLengthInMeterFactor( getPrefix( *unit ).m_factor );
 		}
 	}
-	return unit_label;
+	else if( unit->m_UnitType->m_enum == IfcUnitEnum::ENUM_PLANEANGLEUNIT )
+	{
+		if( unit->m_Name && unit->m_Name->m_enum == IfcSIUnitName::ENUM_RADIAN )
+		{
+			m_angular_unit = RADIANT;
+			m_plane_angle_factor = getPrefix( *unit ).m_factor;
+		}
+	}
+	// TODO: implement ENUM_AREAUNIT and ENUM_VOLUMEUNIT
+}
+
+//  example: #11 = IFCCONVERSIONBASEDUNIT( #12, .LENGTHUNIT., 'INCH', #13 );  #13 = IFCMEASUREWITHUNIT( IFCRATIOMEASURE( 25.4 ), #10 );
+void UnitConverter::setUnit( const shared_ptr<IfcConversionBasedUnit>& unit )
+{
+	shared_ptr<IfcUnitEnum> unit_type = unit->m_UnitType;
+	if( !unit_type && unit->m_ConversionFactor )
+	{
+		const shared_ptr<IfcSIUnit> unit_component = dynamic_pointer_cast<IfcSIUnit>( unit->m_ConversionFactor->m_UnitComponent );
+		unit_type = unit_component ? unit_component->m_UnitType : unit_type;
+	}
+	if( !unit_type || ( unit_type->m_enum != IfcUnitEnum::ENUM_LENGTHUNIT && unit_type->m_enum != IfcUnitEnum::ENUM_PLANEANGLEUNIT ) )
+	{
+		return;
+	}
+
+	// Some files have a wrong conversion factor, which does not match to the name of the unit
+	double factor = getFactorToSI( unit );
+	const double factor_expected = getFactorOfKnownUnit( unit->m_Name );
+	if( std::abs( factor - factor_expected ) > 0.01*factor_expected && factor_expected > 0 )
+	{
+		factor = factor_expected;
+	}
+	if( factor <= 0 )
+	{
+		messageCallback( "Unit conversion factor not defined", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, unit.get() );
+		return;
+	}
+
+	if( unit_type->m_enum == IfcUnitEnum::ENUM_LENGTHUNIT )
+	{
+		setLengthInMeterFactor( factor );
+	}
+	else
+	{
+		m_angular_unit = CONVERSION_BASED;
+		m_plane_angle_factor = factor;
+	}
 }
 
 void UnitConverter::setIfcProject( shared_ptr<IfcProject> project )
 {
 	resetComplete();
 
-	if( !project->m_UnitsInContext )
+	if( !project || !project->m_UnitsInContext )
 	{
-		messageCallback( "IfcProject.UnitsInContext not defined", StatusCallback::MESSAGE_TYPE_WARNING, "" );
+		messageCallback( "IfcProject.UnitsInContext not defined", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__ );
 		return;
 	}
 
-	shared_ptr<IfcUnitAssignment> unit_assignment = project->m_UnitsInContext;
-	std::vector<shared_ptr<IfcUnit> >& vec_units = unit_assignment->m_Units;
-	for(auto unit : vec_units)
+	for( const shared_ptr<IfcUnit>& unit : project->m_UnitsInContext->m_Units )
 	{
-		if( !unit )
+		if( const shared_ptr<IfcSIUnit> si_unit = dynamic_pointer_cast<IfcSIUnit>( unit ) )
 		{
-			continue;
+			setUnit( si_unit );
 		}
-		shared_ptr<IfcSIUnit> si_unit = dynamic_pointer_cast<IfcSIUnit>( unit );
-		if( si_unit )
+		else if( const shared_ptr<IfcConversionBasedUnit> conversion_based_unit = dynamic_pointer_cast<IfcConversionBasedUnit>( unit ) )
 		{
-			//	example: #10 = IFCSIUNIT( *, .LENGTHUNIT., $, .METRE. );
-			//  shared_ptr<IfcDimensionalExponents>	m_Dimensions;
-			//  shared_ptr<IfcUnitEnum>				m_UnitType;
-			//	shared_ptr<IfcSIPrefix>				m_Prefix;					//optional
-			//	shared_ptr<IfcSIUnitName>			m_Name;
-
-			shared_ptr<IfcUnitEnum> unit_type = si_unit->m_UnitType;
-			shared_ptr<IfcSIUnitName> unit_name = si_unit->m_Name;
-
-			if( unit_type )
-			{
-				m_loaded_units[unit_type->m_enum] = si_unit;
-				if( unit_type->m_enum == IfcUnitEnum::ENUM_LENGTHUNIT )
-				{
-					if( unit_name )
-					{
-						if( unit_name->m_enum == IfcSIUnitName::ENUM_METRE )
-						{
-							m_length_unit_factor = 1.0;
-							m_length_unit_found = true;
-							//unit_label = "m";
-						}
-					}
-
-					if( si_unit->m_Prefix )
-					{
-						m_loaded_prefix = si_unit->m_Prefix;
-						m_length_unit_found = true;
-
-						switch( m_loaded_prefix->m_enum )
-						{
-						case IfcSIPrefix::ENUM_EXA:
-						{
-							m_length_unit_factor = 1E18;
-							break;
-						}
-						case IfcSIPrefix::ENUM_PETA:
-						{
-							m_length_unit_factor = 1E15;
-							break;
-						}
-						case IfcSIPrefix::ENUM_TERA:
-						{
-							m_length_unit_factor = 1E12;
-							break;
-						}
-						case IfcSIPrefix::ENUM_GIGA:
-						{
-							m_length_unit_factor = 1E9;
-							break;
-						}
-						case IfcSIPrefix::ENUM_MEGA:
-						{
-							m_length_unit_factor = 1E6;
-							break;
-						}
-						case IfcSIPrefix::ENUM_KILO:
-						{
-							m_length_unit_factor = 1E3;
-							break;
-						}
-						case IfcSIPrefix::ENUM_HECTO:
-						{
-							m_length_unit_factor = 1E2;
-							break;
-						}
-						case IfcSIPrefix::ENUM_DECA:
-						{
-							m_length_unit_factor = 1E1;
-							break;
-						}
-						case IfcSIPrefix::ENUM_DECI:
-						{
-							m_length_unit_factor = 1E-1;
-							break;
-						}
-						case IfcSIPrefix::ENUM_CENTI:
-						{
-							m_length_unit_factor = 1E-2;
-							break;
-						}
-						case IfcSIPrefix::ENUM_MILLI:
-						{
-							m_length_unit_factor = 1E-3;
-							break;
-						}
-						case IfcSIPrefix::ENUM_MICRO:
-						{
-							m_length_unit_factor = 1E-6;
-							break;
-						}
-						case IfcSIPrefix::ENUM_NANO:
-						{
-							m_length_unit_factor = 1E-9;
-							break;
-						}
-						case IfcSIPrefix::ENUM_PICO:
-						{
-							m_length_unit_factor = 1E-12;
-							break;
-						}
-						case IfcSIPrefix::ENUM_FEMTO:
-						{
-							m_length_unit_factor = 1E-15;
-							break;
-						}
-						case IfcSIPrefix::ENUM_ATTO:
-						{
-							m_length_unit_factor = 1E-18;
-							break;
-						}
-						
-						default:
-							m_length_unit_found = false;
-						}
-
-					}
-				}
-				else if( unit_type->m_enum == IfcUnitEnum::ENUM_AREAUNIT )
-				{
-					// TODO: implement
-				}
-				else if( unit_type->m_enum == IfcUnitEnum::ENUM_VOLUMEUNIT )
-				{
-					// TODO: implement
-				}
-				else if( unit_type->m_enum == IfcUnitEnum::ENUM_PLANEANGLEUNIT )
-				{
-					if( unit_name )
-					{
-						if( unit_name->m_enum == IfcSIUnitName::ENUM_RADIAN )
-						{
-							m_angular_unit = RADIANT;
-							m_plane_angle_factor = 1.0;
-						}
-					}
-				}
-			}
-			continue;
-		}
-
-		shared_ptr<IfcConversionBasedUnit> conversion_based_unit = dynamic_pointer_cast<IfcConversionBasedUnit>( unit );
-		if( conversion_based_unit )
-		{
-			shared_ptr<IfcMeasureWithUnit> conversion_factor = conversion_based_unit->m_ConversionFactor;
-			if( conversion_factor )
-			{
-				
-				shared_ptr<IfcUnit> unit_component = conversion_factor->m_UnitComponent;
-				if( unit_component )
-				{
-					shared_ptr<IfcSIUnit> unit_component_si = dynamic_pointer_cast<IfcSIUnit>( unit_component );
-					if( unit_component_si )
-					{
-						shared_ptr<IfcUnitEnum> type = unit_component_si->m_UnitType;
-						if( type )
-						{
-							if( type->m_enum == IfcUnitEnum::ENUM_LENGTHUNIT )
-							{
-								shared_ptr<IfcValue> length_value_select = conversion_factor->m_ValueComponent;
-								if( length_value_select )
-								{
-									shared_ptr<IfcRatioMeasure> ratio_measure = dynamic_pointer_cast<IfcRatioMeasure>( length_value_select );
-									if( ratio_measure )
-									{
-										//typedef double IfcRatioMeasure;
-
-										m_length_unit_factor = ratio_measure->m_value;
-										m_length_unit_found = true;
-									}
-									shared_ptr<IfcLengthMeasure> length_measure = dynamic_pointer_cast<IfcLengthMeasure>( length_value_select );
-									if( length_measure )
-									{
-										m_length_unit_factor = length_measure->m_value;
-										m_length_unit_found = true;
-									}
-								}
-
-								if( std_iequal( conversion_based_unit->m_Name->m_value.c_str(), "INCH" ) )
-								{
-									m_length_unit_factor = 25.4*0.001; // 1 unit is 25.4 mm
-									m_length_unit_found = true;
-								}
-								else if( std_iequal( conversion_based_unit->m_Name->m_value.c_str(), "FOOT" ) )
-								{
-									m_length_unit_factor = 304.8*0.001; // 1 unit is 304.8 mm
-									m_length_unit_found = true;
-								}
-								else if( std_iequal( conversion_based_unit->m_Name->m_value.c_str(), "YARD" ) )
-								{
-									m_length_unit_factor = 914*0.001; // 1 unit is 914 mm
-									m_length_unit_found = true;
-								}
-								else if( std_iequal( conversion_based_unit->m_Name->m_value.c_str(), "MILE" ) )
-								{
-									m_length_unit_factor = 1609*0.001; // 1 unit is 1609 mm
-									m_length_unit_found = true;
-								}
-								
-							}
-							else if( type->m_enum == IfcUnitEnum::ENUM_PLANEANGLEUNIT )
-							{
-								shared_ptr<IfcValue> plane_angle_value = conversion_factor->m_ValueComponent;
-								if( plane_angle_value )
-								{
-									if( dynamic_pointer_cast<IfcPlaneAngleMeasure>( plane_angle_value ) )
-									{
-										shared_ptr<IfcPlaneAngleMeasure> plane_angle_measure = dynamic_pointer_cast<IfcPlaneAngleMeasure>( plane_angle_value );
-										m_plane_angle_factor = plane_angle_measure->m_value;
-										m_angular_unit = CONVERSION_BASED;
-									}
-									else if( dynamic_pointer_cast<IfcRatioMeasure>( plane_angle_value ) )
-									{
-										shared_ptr<IfcRatioMeasure> plane_angle_measure = dynamic_pointer_cast<IfcRatioMeasure>( plane_angle_value );
-										m_plane_angle_factor = plane_angle_measure->m_value;
-										m_angular_unit = CONVERSION_BASED;
-									}
-									else if( conversion_based_unit->m_Name )
-									{
-										if( std_iequal( conversion_based_unit->m_Name->m_value.c_str(), "DEGREE" ) )
-										{
-											m_angular_unit = DEGREE;
-											m_plane_angle_factor = M_PI / 180.0;
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
+			setUnit( conversion_based_unit );
 		}
 	}
 }

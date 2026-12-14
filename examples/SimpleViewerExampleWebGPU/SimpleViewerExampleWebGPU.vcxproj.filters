@@ -1,0 +1,124 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="cmd">
+      <UniqueIdentifier>{efd111ec-ef14-5b58-8331-7e0bfd09af87}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="gui">
+      <UniqueIdentifier>{b9600b6a-3997-559b-9a6c-3049a29b8d0a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resources">
+      <UniqueIdentifier>{d3946199-5905-5f57-bd10-3c2acb2653fb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="viewer">
+      <UniqueIdentifier>{dc37c585-7f2f-5ae4-9b57-94680643e0a6}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\IfcPlusPlusSystem.cpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\ModelLoader.cpp" />
+    <ClCompile Include="src\ModelWriter.cpp" />
+    <ClCompile Include="src\cmd\CmdRemoveSelectedObjects.cpp">
+      <Filter>cmd</Filter>
+    </ClCompile>
+    <ClCompile Include="..\SimpleViewerExampleQt\src\gui\EntityAttributeWidget.cpp">
+      <Filter>gui</Filter>
+    </ClCompile>
+    <ClCompile Include="..\SimpleViewerExampleQt\src\gui\IfcTreeWidget.cpp">
+      <Filter>gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\gui\MainWindow.cpp">
+      <Filter>gui</Filter>
+    </ClCompile>
+    <ClCompile Include="..\SimpleViewerExampleQt\src\gui\OpenFileWidget.cpp">
+      <Filter>gui</Filter>
+    </ClCompile>
+    <ClCompile Include="..\SimpleViewerExampleQt\src\gui\SettingsWidget.cpp">
+      <Filter>gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\Camera.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\IntersectionHandler.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\Renderer.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\SceneBuilder.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\ViewController.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\ViewerWidget.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <QtMoc Include="src\IfcPlusPlusSystem.h" />
+    <QtMoc Include="src\ModelLoader.h" />
+    <ClInclude Include="src\ModelWriter.h" />
+    <ClInclude Include="src\ViewerModel.h" />
+    <ClInclude Include="src\cmd\CmdRemoveSelectedObjects.h">
+      <Filter>cmd</Filter>
+    </ClInclude>
+    <QtMoc Include="..\SimpleViewerExampleQt\src\gui\EntityAttributeWidget.h">
+      <Filter>gui</Filter>
+    </QtMoc>
+    <QtMoc Include="..\SimpleViewerExampleQt\src\gui\IfcTreeWidget.h">
+      <Filter>gui</Filter>
+    </QtMoc>
+    <QtMoc Include="src\gui\MainWindow.h">
+      <Filter>gui</Filter>
+    </QtMoc>
+    <QtMoc Include="..\SimpleViewerExampleQt\src\gui\OpenFileWidget.h">
+      <Filter>gui</Filter>
+    </QtMoc>
+    <QtMoc Include="..\SimpleViewerExampleQt\src\gui\SettingsWidget.h">
+      <Filter>gui</Filter>
+    </QtMoc>
+    <ClInclude Include="src\viewer\Camera.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\IntersectionHandler.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\Renderer.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\SceneBuilder.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\SceneData.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <QtMoc Include="src\viewer\ViewController.h">
+      <Filter>viewer</Filter>
+    </QtMoc>
+    <QtMoc Include="src\viewer\ViewerWidget.h">
+      <Filter>viewer</Filter>
+    </QtMoc>
+  </ItemGroup>
+  <ItemGroup>
+    <QtRcc Include="..\SimpleViewerExampleQt\Resources\ifcplusplus.qrc">
+      <Filter>Resources</Filter>
+    </QtRcc>
+    <QtRcc Include="Resources\viewer.qrc">
+      <Filter>Resources</Filter>
+    </QtRcc>
+    <None Include="Resources\shaders.wgsl">
+      <Filter>Resources</Filter>
+    </None>
+    <None Include="..\SimpleViewerExampleQt\Resources\styles.css">
+      <Filter>Resources</Filter>
+    </None>
+    <ResourceCompile Include="..\SimpleViewerExampleQt\Resources\appicon.rc">
+      <Filter>Resources</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="wgpu-native\lib\wgpu_native.dll" />
+  </ItemGroup>
+</Project>

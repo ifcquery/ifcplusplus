@@ -3,48 +3,44 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "IfcMetricValueSelect.h"
-#include "IfcObjectReferenceSelect.h"
-#include "IfcResourceObjectSelect.h"
+#include "IfcAppliedValueSelect.h"
 namespace IFC4X3
 {
 	class IFCQUERY_EXPORT IfcLabel;
 	class IFCQUERY_EXPORT IfcText;
-	class IFCQUERY_EXPORT IfcAppliedValueSelect;
 	class IFCQUERY_EXPORT IfcMeasureWithUnit;
 	class IFCQUERY_EXPORT IfcDate;
 	class IFCQUERY_EXPORT IfcArithmeticOperatorEnum;
 	class IFCQUERY_EXPORT IfcAppliedValue;
 	class IFCQUERY_EXPORT IfcExternalReferenceRelationship;
 	//ENTITY
-	class IFCQUERY_EXPORT IfcAppliedValue : virtual public IfcMetricValueSelect, virtual public IfcObjectReferenceSelect, virtual public IfcResourceObjectSelect, public BuildingEntity
+	class IFCQUERY_EXPORT IfcAppliedValue : public BuildingEntity
 	{
 	public:
 		IfcAppliedValue() = default;
-		IfcAppliedValue( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 10; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 411424972; }
+		IfcAppliedValue( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 411424972; }
+		const char* getStepClassName() const override { return "IFCAPPLIEDVALUE"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 10; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void clearInverseAttributes() override;
 
 		// IfcAppliedValue -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcLabel>										m_Name;						//optional
-		shared_ptr<IfcText>											m_Description;				//optional
-		shared_ptr<IfcAppliedValueSelect>							m_AppliedValue;				//optional
-		shared_ptr<IfcMeasureWithUnit>								m_UnitBasis;				//optional
-		shared_ptr<IfcDate>											m_ApplicableDate;			//optional
-		shared_ptr<IfcDate>											m_FixedUntilDate;			//optional
-		shared_ptr<IfcLabel>										m_Category;					//optional
-		shared_ptr<IfcLabel>										m_Condition;				//optional
-		shared_ptr<IfcArithmeticOperatorEnum>						m_ArithmeticOperator;		//optional
-		std::vector<shared_ptr<IfcAppliedValue> >					m_Components;				//optional
+		shared_ptr<IfcLabel>							m_Name;						//optional
+		shared_ptr<IfcText>								m_Description;				//optional
+		shared_ptr<IfcAppliedValueSelect>				m_AppliedValue;				//optional
+		shared_ptr<IfcMeasureWithUnit>					m_UnitBasis;				//optional
+		shared_ptr<IfcDate>								m_ApplicableDate;			//optional
+		shared_ptr<IfcDate>								m_FixedUntilDate;			//optional
+		shared_ptr<IfcLabel>							m_Category;					//optional
+		shared_ptr<IfcLabel>							m_Condition;				//optional
+		shared_ptr<IfcArithmeticOperatorEnum>			m_ArithmeticOperator;		//optional
+		std::vector<shared_ptr<IfcAppliedValue> >		m_Components;				//optional
 		// inverse attributes:
-		std::vector<weak_ptr<IfcExternalReferenceRelationship> >	m_HasExternalReference_inverse;
+		WeakPtrVector<IfcExternalReferenceRelationship>	m_HasExternalReference_inverse;
 	};
 }

@@ -17,58 +17,49 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
+#include <memory>
+#include <vector>
 #include <QObject>
-#include <osg/Material>
-#include <osgGA/GUIEventHandler>
-#include "ifcpp/model/BasicTypes.h"
+#include <QUndoStack>
+#include <ifcpp/geometry/GeometrySettings.h>
+#include "ViewerModel.h"
 
-class BuildingModel;
-class BuildingEntity;
-class GeometryConverter;
-class GeometrySettings;
-class CommandManager;
 class ViewController;
-struct SelectedEntity;
 
-class IfcPlusPlusSystem : public QObject, public osgGA::GUIEventHandler
+/*\brief Class IfcPlusPlusSystem: holds the loaded model, the selected objects, and the actions that can be undone.
+  The widgets don't know each other, they only change the data of this class and react to its signals.
+*/
+class IfcPlusPlusSystem : public QObject
 {
 	Q_OBJECT
 
 public:
 	IfcPlusPlusSystem();
-	~IfcPlusPlusSystem();
+	~IfcPlusPlusSystem() override;
 
-	bool handle(const osgGA::GUIEventAdapter& ea, osgGA::GUIActionAdapter& aa);
-	shared_ptr<BuildingModel>&		getIfcModel()			{ return m_ifc_model; }
-	void setIfcModel( shared_ptr<BuildingModel>& model );
-	shared_ptr<GeometrySettings>&	getGeometrySettings() { return m_geom_settings; }
-	shared_ptr<GeometryConverter>&	getGeometryConverter() { return m_geometry_converter; }
-	shared_ptr<CommandManager>&		getCommandManager()		{ return m_command_manager; }
-	shared_ptr<ViewController>& getViewController() { return m_view_controller; }
-	void setCtrlKeyDown(bool ctrl_key_down);
-	bool isCtrlKeyDown() { return m_control_key_down; }
-	
-	void setObjectSelected( shared_ptr<BuildingEntity> object, bool selected, osg::Group* node = 0 );
-	const std::unordered_map<std::string, shared_ptr<SelectedEntity> >& getSelectedObjects() { return m_map_selected; }
-	void clearSelection();
-	void notifyModelCleared();
-	void notifyModelLoadingStart();
-	void notifyModelLoadingDone();
-	void notifyCursorCoordinates(double, double, double);
+	ViewController* getViewController() { return m_view_controller.get(); }
+	QUndoStack* getUndoStack() { return &m_undo_stack; }
 
-	shared_ptr<GeometrySettings>				m_geom_settings;
-	shared_ptr<GeometryConverter>				m_geometry_converter;
-	shared_ptr<CommandManager>					m_command_manager;
-	shared_ptr<ViewController>					m_view_controller;
-	std::unordered_map<std::string, shared_ptr<SelectedEntity> >	m_map_selected;
-	shared_ptr<BuildingModel>					m_ifc_model;
-	bool										m_control_key_down = false;
+	//\brief Settings for the next model that is loaded
+	const shared_ptr<GeometrySettings>& getGeometrySettings() const { return m_geom_settings; }
+
+	//\brief The loaded model, can be null
+	ViewerModel* getModel() { return m_model.get(); }
+	void setModel( std::unique_ptr<ViewerModel> model );
+	std::unique_ptr<ViewerModel> takeModel();
+
+	//\brief The object that has been selected last is at the end of the list
+	const std::vector<ViewerObject*>& getSelectedObjects() const { return m_selected_objects; }
+	void setSelectedObjects( const std::vector<ViewerObject*>& objects );
 
 signals:
-	void signalObjectsSelected( std::unordered_map<std::string, shared_ptr<BuildingEntity> >& map_objects );
-	void signalObjectsUnselected( std::unordered_map<std::string, shared_ptr<BuildingEntity> >& map_objects );
-	void signalModelCleared();
-	void signalModelLoadingStart();
-	void signalModelLoadingDone();
-	void signalCursorCoordinates(double, double, double);
+	void signalModelChanged();
+	void signalSelectionChanged();
+
+private:
+	std::unique_ptr<ViewController>		m_view_controller;
+	shared_ptr<GeometrySettings>		m_geom_settings;
+	std::unique_ptr<ViewerModel>		m_model;
+	std::vector<ViewerObject*>			m_selected_objects;
+	QUndoStack							m_undo_stack;
 };

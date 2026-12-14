@@ -3,6 +3,7 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
+#include "IfcLightDistributionDataSourceSelect.h"
 #include "IfcLightSource.h"
 namespace IFC4X3
 {
@@ -11,44 +12,40 @@ namespace IFC4X3
 	class IFCQUERY_EXPORT IfcThermodynamicTemperatureMeasure;
 	class IFCQUERY_EXPORT IfcLuminousFluxMeasure;
 	class IFCQUERY_EXPORT IfcLightEmissionSourceEnum;
-	class IFCQUERY_EXPORT IfcLightDistributionDataSourceSelect;
 	//ENTITY
 	class IFCQUERY_EXPORT IfcLightSourceGoniometric : public IfcLightSource
 	{
 	public:
 		IfcLightSourceGoniometric() = default;
-		IfcLightSourceGoniometric( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 10; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 4266656042; }
+		IfcLightSourceGoniometric( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 4266656042; }
+		const char* getStepClassName() const override { return "IFCLIGHTSOURCEGONIOMETRIC"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 10; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcRepresentationItem -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcPresentationLayerAssignment> >	m_LayerAssignment_inverse;
-		//  std::vector<weak_ptr<IfcStyledItem> >					m_StyledByItem_inverse;
+		//  WeakPtrVector<IfcPresentationLayerAssignment>		m_LayerAssignment_inverse;
+		//  WeakPtrVector<IfcStyledItem>						m_StyledByItem_inverse;
 
 		// IfcGeometricRepresentationItem -----------------------------------------------------------
 
 		// IfcLightSource -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcLabel>									m_Name;						//optional
-		//  shared_ptr<IfcColourRgb>								m_LightColour;
-		//  shared_ptr<IfcNormalisedRatioMeasure>					m_AmbientIntensity;			//optional
-		//  shared_ptr<IfcNormalisedRatioMeasure>					m_Intensity;				//optional
+		//  shared_ptr<IfcLabel>								m_Name;						//optional
+		//  shared_ptr<IfcColourRgb>							m_LightColour;
+		//  shared_ptr<IfcNormalisedRatioMeasure>				m_AmbientIntensity;			//optional
+		//  shared_ptr<IfcNormalisedRatioMeasure>				m_Intensity;				//optional
 
 		// IfcLightSourceGoniometric -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcAxis2Placement3D>							m_Position;
-		shared_ptr<IfcColourRgb>								m_ColourAppearance;			//optional
-		shared_ptr<IfcThermodynamicTemperatureMeasure>			m_ColourTemperature;
-		shared_ptr<IfcLuminousFluxMeasure>						m_LuminousFlux;
-		shared_ptr<IfcLightEmissionSourceEnum>					m_LightEmissionSource;
-		shared_ptr<IfcLightDistributionDataSourceSelect>		m_LightDistributionDataSource;
+		shared_ptr<IfcAxis2Placement3D>						m_Position;
+		shared_ptr<IfcColourRgb>							m_ColourAppearance;			//optional
+		shared_ptr<IfcThermodynamicTemperatureMeasure>		m_ColourTemperature;
+		shared_ptr<IfcLuminousFluxMeasure>					m_LuminousFlux;
+		shared_ptr<IfcLightEmissionSourceEnum>				m_LightEmissionSource;
+		shared_ptr<IfcLightDistributionDataSourceSelect>	m_LightDistributionDataSource;
 	};
 }

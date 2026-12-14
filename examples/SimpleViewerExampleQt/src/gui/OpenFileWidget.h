@@ -17,70 +17,58 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <map>
-#include <ifcpp/model/BasicTypes.h>
+#include <functional>
+#include <QElapsedTimer>
+#include <QSettings>
+#include <QStringList>
+#include <QWidget>
 #include <ifcpp/model/StatusCallback.h>
 
-#include <QtCore/qglobal.h>
-#include <QtWidgets/QVBoxLayout>
-#include <QtWidgets/QTreeWidget>
-#include <QtWidgets/QLabel>
-#include <QtWidgets/QComboBox>
-#include <QtWidgets/QPushButton>
-#include <QtWidgets/QProgressBar>
-#include <QtWidgets/QLineEdit>
-#include <QtWidgets/QSplitter>
-#include <QtWidgets/QApplication>
-#include <QtWidgets/QTextEdit>
-
-class ViewerWidget;
-class BuildingEntity;
 class IfcPlusPlusSystem;
+class ModelLoader;
+class QComboBox;
+class QPlainTextEdit;
+class QPushButton;
+class QSplitter;
 
+//\brief Class OpenFileWidget: selects and loads IFC files, and shows the messages
 class OpenFileWidget : public QWidget
 {
 	Q_OBJECT
+
 public:
-	OpenFileWidget( IfcPlusPlusSystem* sys, QWidget* parent = 0 );
-	~OpenFileWidget();
+	explicit OpenFileWidget( IfcPlusPlusSystem* system, QWidget* parent = nullptr );
+	~OpenFileWidget() override;
 
-	static void messageTarget( void* obj_ptr, shared_ptr<StatusCallback::Message> t );
-	void closeEvent( QCloseEvent *event );
-	void paintEvent(QPaintEvent *event);
+	//\brief Starts to load a file. If there is no error, signalFileLoaded is emitted at the end
+	void loadIfcFile( const QString& path );
 
-	void txtOut( QString txt );
-	void txtOutWarning( QString txt );
-	void txtOutError( QString txt );
-	void progressValue( double progress_value, const std::string& progress_type );
-	void clearTxtOut();
-	void loadIfcFile( QString& path );
-	void updateRecentFilesCombo();
-
-protected:
-	void keyPressEvent( QKeyEvent* event );
-	
-	IfcPlusPlusSystem*	m_system;
-	QTextEdit*		m_txt_out;
-	
-	QComboBox*		m_combo_recent_files;
-	QStringList		m_recent_files;
-	QPushButton*	m_btn_load;
-	QWidget*		m_io_widget;
-
-	QLineEdit*		m_le_path_write;
-	QSplitter*		m_io_splitter;
-	std::mutex m_mutex_messages;
-	bool m_stopSignals = false;
+	//\brief This function is called before the current model is replaced by another one. Nothing is loaded if it returns false
+	void setCheckBeforeLoading( const std::function<bool()>& check ) { m_check_before_loading = check; }
 
 signals:
-	void signalProgressValue(double progress_value, const std::string& progress_type);
-	void signalClearSignalQueue();
+	void signalProgressValue( double progress );		// 0...1
+	void signalFileLoaded();
 
-private slots:
-	void slotAddOtherIfcFileClicked();
-	void slotLoadRecentIfcFileClicked();
-	void slotSetWritePathClicked();
-	void slotWriteFileClicked();
-	void slotClearRecentIfcFiles();
-	void slotRecentFilesIndexChanged(int);
+protected:
+	void paintEvent( QPaintEvent* event ) override;
+
+private:
+	void slotChooseFile();
+	void slotLoadButtonClicked();
+	void slotLoadingFinished();
+	void showMessage( StatusCallback::MessageType type, const QString& text );
+	void setRecentFiles( const QStringList& files );
+
+	IfcPlusPlusSystem*	m_system;
+	QSettings			m_settings;
+	QStringList			m_recent_files;
+	QComboBox*			m_combo_recent_files;
+	QPushButton*		m_button_choose_file;
+	QPushButton*		m_button_load;
+	QPlainTextEdit*		m_text_messages;
+	QSplitter*			m_splitter;
+	ModelLoader*		m_loader = nullptr;		// null if no file is loaded at the moment
+	QElapsedTimer		m_loading_time;
+	std::function<bool()>	m_check_before_loading;
 };

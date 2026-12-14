@@ -24,131 +24,163 @@
 
 #pragma once
 
-#include <carve/carve.hpp>
-
 #include <carve/geom.hpp>
 
-#include <vector>
+#include <algorithm>
+#include <cmath>
+#include <ostream>
 
 namespace carve {
-namespace geom {
+	namespace geom {
 
-// n-dimensional AABB
-template <unsigned ndim>
-struct aabb {
-  typedef vector<ndim> vector_t;
-  typedef aabb<ndim> aabb_t;
+		// Box that is parallel to the axes
+		// (std::min) with parentheses: windows.h defines macros with the names min and max
+		template <unsigned ndim>
+		struct aabb {
+			typedef vector<ndim> vector_t;
 
-  vector_t pos;     // the centre of the AABB
-  vector_t extent;  // the extent of the AABB - the vector from the centre to
-                    // the maximal vertex.
+			vector_t pos;     // the centre of the box
+			vector_t extent;  // the vector from the centre to the corner with the highest coordinates
 
-  void empty();
+			aabb(const vector_t& _pos = vector_t::ZERO(), const vector_t& _extent = vector_t::ZERO()) : pos(_pos), extent(_extent) {}
 
-  bool isEmpty() const;
+			// box around points
+			template <typename iter_t>
+			aabb(iter_t begin, iter_t end) {
+				fit(begin, end);
+			}
 
-  void fit(const vector_t& v1);
-  void fit(const vector_t& v1, const vector_t& v2);
-  void fit(const vector_t& v1, const vector_t& v2, const vector_t& v3);
+			void empty() {
+				pos.setZero();
+				extent.setZero();
+			}
 
-  template <typename iter_t, typename value_type>
-  void _fit(iter_t begin, iter_t end, value_type);
+			bool isEmpty() const { return extent.exactlyZero(); }
 
-  template <typename iter_t>
-  void _fit(iter_t begin, iter_t end, vector_t);
+			void fit(const vector_t& v1, const vector_t& v2) {
+				for (unsigned i = 0; i < ndim; ++i) {
+					setRange(i, (std::min)(v1[i], v2[i]), (std::max)(v1[i], v2[i]));
+				}
+			}
 
-  template <typename iter_t>
-  void _fit(iter_t begin, iter_t end, aabb_t);
+			template <typename iter_t>
+			void fit(iter_t begin, iter_t end) {
+				if (begin == end) {
+					empty();
+					return;
+				}
+				vector_t min = *begin;
+				vector_t max = min;
+				for (++begin; begin != end; ++begin) {
+					const vector_t& v = *begin;
+					for (unsigned i = 0; i < ndim; ++i) {
+						min[i] = (std::min)(min[i], v[i]);
+						max[i] = (std::max)(max[i], v[i]);
+					}
+				}
+				fit(min, max);
+			}
 
-  template <typename iter_t>
-  void fit(iter_t begin, iter_t end);
+			void unionAABB(const aabb& other) {
+				for (unsigned i = 0; i < ndim; ++i) {
+					setRange(i, (std::min)(pos[i] - extent[i], other.pos[i] - other.extent[i]), (std::max)(pos[i] + extent[i], other.pos[i] + other.extent[i]));
+				}
+			}
 
-  template <typename iter_t, typename adapt_t>
-  void fit(iter_t begin, iter_t end, adapt_t adapt);
+			void expand(double pad) {
+				for (unsigned i = 0; i < ndim; ++i) {
+					extent[i] += pad;
+				}
+			}
 
-  void unionAABB(const aabb<ndim>& a);
+			// if eps is positive, the other box can be slightly bigger than this one. If it is negative, the other box has to be smaller
+			bool completelyContains(const aabb& other, double eps = 0.0) const {
+				for (unsigned i = 0; i < ndim; ++i) {
+					if (std::fabs(other.pos[i] - pos[i]) + other.extent[i] > extent[i] + eps) {
+						return false;
+					}
+				}
+				return true;
+			}
 
-  void expand(double pad);
+			bool containsPoint(const vector_t& v) const {
+				for (unsigned i = 0; i < ndim; ++i) {
+					if (std::fabs(v[i] - pos[i]) > extent[i]) {
+						return false;
+					}
+				}
+				return true;
+			}
 
-  bool completelyContains(const aabb<ndim>& other) const;
-  bool completelyContains(const aabb<ndim>& other, double eps) const;
+			bool intersects(const aabb& other, double eps) const {
+				for (unsigned i = 0; i < ndim; ++i) {
+					if (std::fabs(other.pos[i] - pos[i]) > extent[i] + other.extent[i] + eps) {
+						return false;
+					}
+				}
+				return true;
+			}
 
-  bool containsPoint(const vector_t& v) const;
+			bool intersectsLineSegment(const vector_t& v1, const vector_t& v2) const {
+				// range of the line segment that is inside of the box, between 0 (v1) and 1 (v2)
+				double first = 0.0;
+				double last = 1.0;
+				for (unsigned i = 0; i < ndim; ++i) {
+					const double direction = v2[i] - v1[i];
+					const double distance = pos[i] - v1[i];
+					if (direction == 0.0) {
+						if (std::fabs(distance) > extent[i]) {
+							return false;
+						}
+						continue;
+					}
+					const double t1 = (distance - extent[i]) / direction;
+					const double t2 = (distance + extent[i]) / direction;
+					first = (std::max)(first, (std::min)(t1, t2));
+					last = (std::min)(last, (std::max)(t1, t2));
+				}
+				return first <= last;
+			}
 
-  bool intersectsLineSegment(const vector_t& v1, const vector_t& v2) const;
+			// not min() and max(), because these can be defined as macros
+			vector_t minPoint() const { return pos - extent; }
+			vector_t midPoint() const { return pos; }
+			vector_t maxPoint() const { return pos + extent; }
 
-  double axisSeparation(const aabb<ndim>& other, unsigned axis) const;
+			double volume() const {
+				double v = 1.0;
+				for (unsigned i = 0; i < ndim; ++i) {
+					v *= 2.0 * extent[i];
+				}
+				return v;
+			}
 
-  double maxAxisSeparation(const aabb<ndim>& other) const;
+		private:
+			void setRange(unsigned axis, double min, double max) {
+				pos[axis] = (min + max) / 2.0;
+				extent[axis] = (std::max)(max - pos[axis], pos[axis] - min);
+			}
+		};
 
-  bool intersects(const aabb<ndim>& other, double eps) const;
-  bool intersects(const sphere<ndim>& s, double eps) const;
-  bool intersects(const plane<ndim>& plane, double eps) const;
-  bool intersects(const ray<ndim>& ray, double eps) const;
-  bool intersects(tri<ndim> tri, double eps) const;
-  bool intersects(const linesegment<ndim>& ls, double eps) const;
+		template <unsigned ndim>
+		bool operator==(const aabb<ndim>& a, const aabb<ndim>& b) {
+			return a.pos == b.pos && a.extent == b.extent;
+		}
 
-  std::pair<double, double> rangeInDirection( const carve::geom::vector<ndim>& v) const;
+		template <unsigned ndim>
+		bool operator!=(const aabb<ndim>& a, const aabb<ndim>& b) {
+			return !(a == b);
+		}
 
-  vector_t minPoint() const;  // renamed from min() to minPoint() because it can create compiler problems in projects where min is defined as a macro
-  vector_t midPoint() const;
-  vector_t maxPoint() const;
-
-  double minCoordinateInDimension(size_t dim) const;
-  double midCoordinateInDimension(size_t dim) const;
-  double maxDimension(size_t dim) const;
-
-  double volume() const;
-
-  int compareAxis(const axis_pos& ap) const;
-
-  void constrainMax(const axis_pos& ap);
-  void constrainMin(const axis_pos& ap);
-
-  aabb getAABB() const;
-
-  aabb(const vector_t& _pos = vector_t::ZERO(), const vector_t& _extent = vector_t::ZERO());
-
-  template <typename iter_t, typename adapt_t>
-  aabb(iter_t begin, iter_t end, adapt_t adapt);
-
-  template <typename iter_t>
-  aabb(iter_t begin, iter_t end);
-
-  aabb(const aabb<ndim>& a, const aabb<ndim>& b);
-};
-
-template <unsigned ndim>
-bool operator==(const aabb<ndim>& a, const aabb<ndim>& b);
-
-template <unsigned ndim>
-bool operator!=(const aabb<ndim>& a, const aabb<ndim>& b);
-
-template <unsigned ndim>
-std::ostream& operator<<(std::ostream& o, const aabb<ndim>& a);
-
-template <unsigned ndim>
-double distance2(const aabb<3>& a, const vector<ndim>& v);
-
-template <unsigned ndim>
-double distance(const aabb<3>& a, const vector<ndim>& v);
-
-template <unsigned ndim, typename obj_t>
-struct get_aabb {
-  aabb<ndim> operator()(const obj_t& obj) const { return obj.getAABB(); }
-};
-
-template <unsigned ndim, typename obj_t>
-struct get_aabb<ndim, obj_t*> {
-  aabb<ndim> operator()(const obj_t* obj) const { return obj->getAABB(); }
-};
-}  // namespace geom
+		template <unsigned ndim>
+		std::ostream& operator<<(std::ostream& o, const aabb<ndim>& a) {
+			return o << a.minPoint() << "--" << a.maxPoint();
+		}
+	}  // namespace geom
 }  // namespace carve
 
 namespace carve {
-namespace geom3d {
-typedef carve::geom::aabb<3> AABB;
+	namespace geom3d {
+		typedef carve::geom::aabb<3> AABB;
+	}
 }
-}
-
-#include <carve/aabb_impl.hpp>

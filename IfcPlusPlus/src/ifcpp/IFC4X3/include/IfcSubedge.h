@@ -12,31 +12,28 @@ namespace IFC4X3
 	{
 	public:
 		IfcSubedge() = default;
-		IfcSubedge( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 3; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 2233826070; }
+		IfcSubedge( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 2233826070; }
+		const char* getStepClassName() const override { return "IFCSUBEDGE"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 3; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcRepresentationItem -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcPresentationLayerAssignment> >	m_LayerAssignment_inverse;
-		//  std::vector<weak_ptr<IfcStyledItem> >					m_StyledByItem_inverse;
+		//  WeakPtrVector<IfcPresentationLayerAssignment>	m_LayerAssignment_inverse;
+		//  WeakPtrVector<IfcStyledItem>					m_StyledByItem_inverse;
 
 		// IfcTopologicalRepresentationItem -----------------------------------------------------------
 
 		// IfcEdge -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcVertex>									m_EdgeStart;
-		//  shared_ptr<IfcVertex>									m_EdgeEnd;
+		//  shared_ptr<IfcVertex>							m_EdgeStart;
+		//  shared_ptr<IfcVertex>							m_EdgeEnd;
 
 		// IfcSubedge -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcEdge>										m_ParentEdge;
+		shared_ptr<IfcEdge>								m_ParentEdge;
 	};
 }

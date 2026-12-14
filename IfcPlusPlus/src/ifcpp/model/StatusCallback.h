@@ -85,6 +85,17 @@ public:
 		m_redirect_target = other;
 	}
 
+	StatusCallback* getMessageTarget() const
+	{
+		return m_redirect_target;
+	}
+
+	//\brief false if messages of this object are lost, because there is neither a callback function nor another object that receives them
+	bool hasMessageReceiver() const
+	{
+		return m_func_call_on_message || m_redirect_target;
+	}
+
 	virtual void unsetMessageCallBack()
 	{
 		m_func_call_on_message = nullptr;
@@ -103,6 +114,11 @@ public:
 	//\brief trigger the callback to pass a message, warning, or error, for example to store in a logfile
 	virtual void messageCallback(shared_ptr<Message> m)
 	{
+		if (!m)
+		{
+			return;
+		}
+
 		if (m_redirect_target)
 		{
 			m_redirect_target->messageCallback(m);
@@ -110,32 +126,15 @@ public:
 		}
 
 #ifdef _DEBUG
-		if (!m_func_call_on_message )
+		if (!m_func_call_on_message && !m->m_message_text.empty())
 		{
-			if (m)
-			{
-				switch (m->m_message_type)
-				{
-				case MESSAGE_TYPE_UNDEFINED:
-				case MESSAGE_TYPE_GENERAL_MESSAGE:
-				case MESSAGE_TYPE_MINOR_WARNING:
-				case MESSAGE_TYPE_WARNING:
-				case MESSAGE_TYPE_ERROR:
-					std::wcout << L"messageCallback not set. Lost message: " << m->m_message_text.c_str() << std::endl;
-					break;
-				}
-			}
-		}
-
-		if (m->m_message_type == MESSAGE_TYPE_ERROR)
-		{
-			std::wcout << L"error: " << m->m_message_text.c_str() << std::endl;
+			std::cerr << "messageCallback not set. Lost message: " << m->m_message_text << std::endl;
 		}
 #endif
 
 		if (m_func_call_on_message)
 		{
-			std::lock_guard<std::mutex> lock(m_writelock);
+			std::lock_guard<std::recursive_mutex> lock(m_writelock);
 			m_func_call_on_message(m);
 		}
 	}
@@ -150,7 +149,7 @@ public:
 
 		if (m_func_check_cancel)
 		{
-			std::lock_guard<std::mutex> lock(m_writelock);
+			std::lock_guard<std::recursive_mutex> lock(m_writelock);
 			return m_func_check_cancel();
 		}
 
@@ -160,7 +159,7 @@ public:
 	virtual void messageCallback(const std::string& message_text, MessageType type, const char* reporting_function, BuildingObject* entity = nullptr)
 	{
 		shared_ptr<Message> message(new Message());
-		message->m_message_text.assign(message_text.begin(), message_text.end());
+		message->m_message_text = message_text;
 		message->m_message_type = type;
 		message->m_reporting_function = reporting_function;
 		message->m_entity = entity;
@@ -204,5 +203,6 @@ protected:
 
 	StatusCallback* m_redirect_target = nullptr;
 
-	std::mutex m_writelock;
+	// Both callback functions are called by one thread at a time. A callback function can send another message, or check for cancellation
+	std::recursive_mutex m_writelock;
 };

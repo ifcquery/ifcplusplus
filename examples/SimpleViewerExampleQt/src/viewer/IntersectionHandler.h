@@ -17,26 +17,23 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <osgViewer/Viewer>
-#include <ifcpp/model/BasicTypes.h>
-#include <ifcpp/geometry/IncludeCarveHeaders.h>
-#include <ifcpp/geometry/GeomUtils.h>
+#include <osg/Node>
+#include <osg/Vec3d>
 
-class IfcPlusPlusSystem;
-
+//\brief Class IntersectionHandler: finds the part of the model at the mouse pointer
 class IntersectionHandler
 {
 public:
-	IntersectionHandler(IfcPlusPlusSystem* s );
-	~IntersectionHandler();
+	struct Intersection
+	{
+		osg::Vec3d		m_point;		// point on the surface
+		osg::NodePath	m_node_path;	// nodes from the root to the geometry
+		osg::Vec3d		m_vertex;		// next corner of the triangle with the point
+	};
 
-	void intersectGroup( osg::Group* group, const carve::geom::vector<3> ray_point, const carve::geom::vector<3> ray_direction, double& smallest_d, osg::Vec3f& closest_point );
-	bool intersectSceneSelect( const osgGA::GUIEventAdapter& ea, osgViewer::View* view );
-	bool intersectSceneSimple( const osgGA::GUIEventAdapter& ea, osgViewer::View* view, osg::Vec3d& intersect_point );
-
-	osg::ref_ptr<osg::Group>			m_group_selected;
-	osg::Vec3d							m_pointer_intersection;
-	osg::Vec3f							m_snapped_point;
-	bool								m_has_snapped_point;
-	IfcPlusPlusSystem*					m_system;
+	/*\brief Finds the first visible surface in the direction of the ray
+	  \param[in] node Only this node and its child nodes are tested
+	  \return false if the ray does not hit a surface
+	*/
+	static bool intersect( osg::Node* node, const osg::Vec3d& ray_start, const osg::Vec3d& ray_direction, Intersection& result );
 };

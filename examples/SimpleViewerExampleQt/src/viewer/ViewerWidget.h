@@ -17,61 +17,65 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
+#include <QOpenGLWidget>
+#include <QTimer>
+#include <osgViewer/GraphicsWindow>
 #include <osgViewer/Viewer>
-#include <osgViewer/CompositeViewer>
-#include <osgGA/StandardManipulator>
-#include <osg/Material>
-#include <QtCore/qglobal.h>
-#include <QtCore/QTimer>
-#include <QtWidgets/QWidget>
+#include "IntersectionHandler.h"
+#include "Orbit3DManipulator.h"
 
-#include "GraphicsWindowQt.h"
 class IfcPlusPlusSystem;
 
-//\brief class to combine OSG Viewer and Qt widget
-class ViewerWidget : public QWidget
+/*\brief Class ViewerWidget: shows the 3D scene of class ViewController, and handles the mouse:
+  left button: rotate around the point at the mouse pointer, or select an object with a click (with the Ctrl key: several objects)
+  middle and right button: move
+  wheel: zoom to the point at the mouse pointer
+*/
+class ViewerWidget : public QOpenGLWidget
 {
 	Q_OBJECT
 
 public:
-    ViewerWidget(IfcPlusPlusSystem* sys, QWidget* parent = nullptr );
-	~ViewerWidget();
+	explicit ViewerWidget( IfcPlusPlusSystem* system, QWidget* parent = nullptr );
+	~ViewerWidget() override;
 
-	QtOSGWidget*				getOpenGLWidget();
-	GraphicsWindowQt*			getGraphicsWindowQt();
-	osgViewer::View*			getMainView();
-	osgViewer::CompositeViewer* getCompositeViewer();
-	osg::Camera*				getHeadUpCamera() { return m_hud_camera.get(); }
-	osgGA::StandardManipulator*	getCameraManipulator() { return m_camera_manipulator.get(); }
-	void updateCamera();
-	void stopTimer();
-	void startTimer();
-		
-	virtual QSize minimumSizeHint() const { return QSize( 100, 100 ); }
-	virtual QSize sizeHint() const { return QSize( 800, 600 ); }
-	virtual void paintEvent( QPaintEvent* event );
-	virtual void resizeEvent( QResizeEvent * );
-	
-public slots:
-	void slotAnimationFrame();
+	//\brief Zoom to the complete model, or to a part of it
+	void zoomToModel();
+	void zoomToNode( const osg::Node* node );
+
+signals:
+	//\brief Point of the model at the mouse pointer. If a corner is close to the pointer, it is exactly the position of the corner
+	void signalCursorCoordinates( double x, double y, double z );
 
 protected:
-	IfcPlusPlusSystem*							m_system;
-	QWidget*									m_parent = nullptr;
-	std::string									m_window_name;
-	QTimer										m_timer;
-	double										m_shinyness = 35;
-	double										m_near_plane = 0.001;
-	double										m_far_plane = 1000.0;
-	osg::ref_ptr<osgViewer::View>				m_main_view;
-	osg::ref_ptr<osgViewer::CompositeViewer>	m_composite_viewer;
-	osg::ref_ptr<osg::Camera>					m_hud_camera;
-	osg::ref_ptr<GraphicsWindowQt>				m_graphics_window;
-	osg::ref_ptr<osgGA::StandardManipulator>	m_camera_manipulator;
-	osg::ref_ptr<osg::Material>					m_material_default;
-	osg::ref_ptr<osg::StateSet>					m_stateset_selected;
-	osg::ref_ptr<osg::StateSet>					m_stateset_default;
-	osg::ref_ptr<osg::StateSet>					m_stateset_transparent;
+	void paintGL() override;
+	void mousePressEvent( QMouseEvent* event ) override;
+	void mouseMoveEvent( QMouseEvent* event ) override;
+	void mouseReleaseEvent( QMouseEvent* event ) override;
+	void wheelEvent( QWheelEvent* event ) override;
+	void leaveEvent( QEvent* event ) override;
 
-	void initGLWidgetAndViewer();
+private:
+	double getAspectRatio() const;
+	osg::Vec3d getRayDirection( const QPointF& position ) const;
+	bool intersectModel( const QPointF& position, IntersectionHandler::Intersection& result );
+	void selectObject( bool add_to_selection );
+	void updateSnapPoint();
+
+	IfcPlusPlusSystem*							m_system;
+	osg::ref_ptr<osgViewer::Viewer>				m_viewer;
+	osg::ref_ptr<osgViewer::GraphicsWindow>		m_graphics_window;
+	Orbit3DManipulator							m_camera;
+	osg::Vec3d									m_center;				// point of the model where the mouse has been used last
+
+	// while a mouse button is pressed
+	Qt::MouseButton								m_pressed_button = Qt::NoButton;
+	QPointF										m_pressed_position;
+	QPointF										m_last_position;
+	osg::NodePath								m_pressed_node_path;	// empty if there is no surface
+	bool										m_is_dragging = false;
+
+	// the mouse is moved, and no button is pressed
+	QTimer										m_snap_timer;
+	QPointF										m_snap_position;
 };

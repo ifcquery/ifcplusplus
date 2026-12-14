@@ -17,8 +17,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <locale>
-#include <codecvt>
 #include <exception>
 #include <string>
 #include "GlobalDefines.h"
@@ -26,44 +24,26 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #define __FUNC__ __FUNCTION__
 #define _func_ __FUNCTION__
 
+// see ifcpp/reader/ReaderUtil.h
+IFCQUERY_EXPORT std::string wstring2string( const std::wstring& str );
+
 class BuildingException : public std::exception
 {
 public:
-	BuildingException( std::string reason )
-	{
-		m_reason_str = reason;
-	}
+	BuildingException( const std::string& reason ) : m_reason_str( reason ) {}
 
-	BuildingException( std::string reason, const char* function_name )
+	BuildingException( const std::string& reason, const char* function_name )
 	{
 		m_reason_str.append(function_name);
 		if( !reason.empty() )
 		{
 			m_reason_str.append( ": " );
-			m_reason_str.append( reason.c_str() );
+			m_reason_str.append( reason );
 		}
 	}
 
-	BuildingException(std::wstring reason)
-	{
-		std::wstring_convert<std::codecvt_utf8<wchar_t>, wchar_t> StringConverter;
-		std::string reason_str = StringConverter.to_bytes(reason);
-		m_reason_str.assign(reason_str.begin(), reason_str.end());
-	}
-
-	BuildingException(std::wstring reason, const char* function_name)
-	{
-		m_reason_str.append(function_name);
-		if( !reason.empty() )
-		{
-			m_reason_str.append( ": " );
-
-			std::wstring_convert<std::codecvt_utf8<wchar_t>, wchar_t> StringConverter;
-			std::string reason_str = StringConverter.to_bytes(reason);
-
-			m_reason_str.append( reason_str );
-		}
-	}
+	BuildingException( const std::wstring& reason ) : BuildingException( wstring2string( reason ) ) {}
+	BuildingException( const std::wstring& reason, const char* function_name ) : BuildingException( wstring2string( reason ), function_name ) {}
 
 	~BuildingException() noexcept override = default;
 

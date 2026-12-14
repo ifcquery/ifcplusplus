@@ -16,24 +16,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 */
 
 #pragma once
-#pragma warning( disable: 4305 )
 
-#if __has_include(<version>)
-#include <version>
-#endif
+#include <algorithm>
+#include <memory>
+#include <unordered_map>
+#include "IdMap.h"
 
-#ifdef __cpp_lib_execution
-	#include <execution>
-	#if defined(_DEBUG_LOOP_SEQENTIAL) || defined(_DEBUG)
-		#define FOR_EACH_LOOP std::for_each( std::execution::seq,
-	#else
-		#define FOR_EACH_LOOP std::for_each( std::execution::par,
-	#endif
-#else
-	#define FOR_EACH_LOOP std::for_each(
-#endif
-
-// don't use glm::vec4, because it's x,y,z,w members depend on some defines, which can lead to lost colors
+//\brief Color with red, green, blue and alpha, each 0...1
 struct vec4
 {
 	vec4() : r(0), g(0), b(0), a(0) {}
@@ -41,73 +30,11 @@ struct vec4
 	float r, g, b, a;
 };
 
-#define BuildingModelMapType std::unordered_map
-
-#if _MSC_VER >= 1600
-
-#include <memory>
-#if _MSC_VER < 1900
-using std::tr1::shared_ptr;
-using std::tr1::weak_ptr;
-using std::tr1::dynamic_pointer_cast;
-using std::tr1::make_shared;
-#else
-using std::shared_ptr;
-using std::weak_ptr;
-using std::dynamic_pointer_cast;
-using std::make_shared;
-#endif
-
-#elif defined __clang__
-#include <memory>
-using std::shared_ptr;
-using std::weak_ptr;
-using std::dynamic_pointer_cast;
-using std::make_shared;
-
-#elif defined __GNUC__ && !defined(__FreeBSD__)
-#if __GNUC__ < 5
-#include <tr1/memory>
-using std::tr1::shared_ptr;
-using std::tr1::weak_ptr;
-using std::tr1::dynamic_pointer_cast;
-using std::tr1::make_shared;
-#else
-#include <memory>
-using std::shared_ptr;
-using std::weak_ptr;
-using std::dynamic_pointer_cast;
-using std::make_shared;
-#endif
-
-#define _stricmp strcasecmp
-
-#elif defined(__FreeBSD__)
-
-// Requires clang++ and libc++
-#include <memory>
+//\brief Map for the entities of a model: BuildingModelMapType<int, shared_ptr<BuildingEntity> >. The key is always int.
+template<typename Key, typename Value>
+using BuildingModelMapType = IdMap<Value>;
 
 using std::shared_ptr;
 using std::weak_ptr;
 using std::dynamic_pointer_cast;
 using std::make_shared;
-
-#define _stricmp strcasecmp
-
-#else
-
-#ifndef BOOST_SP_USE_QUICK_ALLOCATOR
-#define BOOST_SP_USE_QUICK_ALLOCATOR
-#endif
-#ifndef BOOST_SP_NO_ATOMIC_ACCESS
-#define BOOST_SP_NO_ATOMIC_ACCESS
-#endif
-
-#include <boost/shared_ptr.hpp>
-#include <boost/weak_ptr.hpp>
-using boost::shared_ptr;
-using boost::weak_ptr;
-using boost::dynamic_pointer_cast;
-using boost::make_shared;
-
-#endif

@@ -17,66 +17,53 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
+#include <cstdint>
+#include <vector>
 #include <ifcpp/model/BasicTypes.h>
-#include "GeomUtils.h"
-#include <ifcpp/model/StatusCallback.h>
+#include <ifcpp/model/GlobalDefines.h>
+#include "BoxTree.h"
 #include "GeometryInputData.h"
+#include "IncludeCarveHeaders.h"
 
+/// Triangles with normals for rendering. A vertex at a sharp edge is stored several times, once for each normal
+struct RenderMesh
+{
+	vec3 origin;						// all points are relative to this point, see MeshOps::getRenderOrigin
+	std::vector<float> points;			// x, y and z of each vertex
+	std::vector<float> normals;			// x, y and z for each vertex, with the length 1
+	std::vector<uint32_t> triangles;	// three vertices of each triangle
+	std::vector<uint32_t> edges;		// two vertices of each sharp edge, and of each edge at the boundary of an open mesh
+};
+
+/// \brief MeshOps: measures and triangulates mesh sets
 class IFCQUERY_EXPORT MeshOps
 {
 public:
 	static double computeFaceArea(const carve::mesh::Face<3>* face);
-	static double computeFaceArea(const carve::mesh::Face<3>* face, double& longestEdge);
-	static double computeMeshsetVolume(const carve::mesh::MeshSet<3>* meshset);
 	static double computeMeshSetSurface(const shared_ptr<carve::mesh::MeshSet<3> >& meshset);
-	static double computeShapeSurfaceArea(const shared_ptr<ItemShapeData>& shape_input_data);
-	static double computeShapeSurfaceArea(const shared_ptr<ProductShapeData>& shape_input_data);
-	static size_t getNumFaces(const carve::mesh::MeshSet<3>* meshset);
-	static void recalcMeshSet(shared_ptr<carve::mesh::MeshSet<3> >& meshset, double eps);
-	static void checkFaceIntegrity(const carve::mesh::Face<3>* face, bool checkForDegenerateEdges, MeshSetInfo& info, double eps);
-	static size_t countFaces(carve::mesh::MeshSet<3>* mesh);
-	static size_t countDegeneratedFaces(carve::mesh::MeshSet<3>* mesh);
-	
-	static void simplifyMeshSet(shared_ptr<carve::mesh::MeshSet<3> >& meshset, MeshSetInfo& infoMeshOut, const GeomProcessingParams& params);
 
-	static void retriangulateMeshSetForBoolOp(shared_ptr<carve::mesh::MeshSet<3> >& meshset, bool ignoreResultOpenEdges, const GeomProcessingParams& params, size_t retryCount);
-	
-	/// \brief retriangulateMeshSetForExport: triangulate mesh, with priority of not skipping triangles, mesh does not need to be closed and valid for boolean operations
-	static void retriangulateMeshSetForExport(const shared_ptr<carve::mesh::MeshSet<3> >& meshset, PolyInputCache3D& polyOut, const GeomProcessingParams& params);
+	/// Surface area of all mesh sets, including child items
+	static double computeShapeSurfaceArea(const shared_ptr<ItemShapeData>& item_data);
 
-	static void intersectOpenEdgesWithPoints(shared_ptr<carve::mesh::MeshSet<3> >& meshset, const GeomProcessingParams& params);
+	/// Surface area of all mesh sets, including child products
+	static double computeShapeSurfaceArea(const shared_ptr<ProductShapeData>& product_data);
 
-	static void intersectOpenEdgesWithEdges(shared_ptr<carve::mesh::MeshSet<3> >& meshset, const GeomProcessingParams& params);
+	/// Volume of all closed meshes, without the voids inside of them
+	static double computeMeshsetVolume(const carve::mesh::MeshSet<3>* meshset);
 
-	static bool isBetterForBoolOp(const MeshSetInfo& infoNew, const MeshSetInfo& infoBefore, bool considerTriangulation);
+	/// Returns 1 if the face is above the point and its normal vector points upwards, -1 if it points downwards, and 0 if the face is not above the point.
+	/// The sum of all faces of a closed mesh is 1 if the point is inside (-1 if the normal vectors point to the inside), and 0 if it is outside
+	static int countCrossings(const carve::mesh::Face<3>& face, const vec3& point);
 
-	static bool checkMeshSetValidAndClosed(const shared_ptr<carve::mesh::MeshSet<3>>& meshset, MeshSetInfo& info, const GeomProcessingParams& params );
+	/// Triangulates all faces, for rendering or export. All points of a face are used, so there are no gaps between adjacent faces.
+	/// \param triangles: three indices into meshset.vertex_storage for each triangle
+	static void triangulateMeshSet(const carve::mesh::MeshSet<3>& meshset, std::vector<uint32_t>& triangles);
 
-	static bool checkMeshSetNonNegativeAndClosed(const shared_ptr<carve::mesh::MeshSet<3>> mesh_set, const GeomProcessingParams& params);
+	/// Creates the triangles and normals for rendering
+	/// \param maxSmoothAngle: the surface looks smooth if the angle between the normals of two adjacent faces is smaller [rad]
+	static void createRenderMesh(const carve::mesh::MeshSet<3>& meshset, RenderMesh& renderMesh, double maxSmoothAngle);
 
-	static void checkMeshIntegrity(const carve::mesh::Mesh<3>* mesh, bool checkForDegenerateEdges, const GeomProcessingParams& params, MeshSetInfo& info);
-
-	static void checkMeshSetIntegrity(const shared_ptr<carve::mesh::MeshSet<3> >& meshset, bool checkForDegenerateEdges, const GeomProcessingParams& params, MeshSetInfo& info);
-
-	static void resolveOpenEdges(shared_ptr<carve::mesh::MeshSet<3>>& meshset, const GeomProcessingParams& params);
-	static void resolveOpenEdges(shared_ptr<carve::mesh::MeshSet<3>>& meshset, MeshSetInfo& info, const GeomProcessingParams& params);
-
-	static void removeDegenerateMeshes(shared_ptr<carve::mesh::MeshSet<3> >& meshsetInput, const GeomProcessingParams& params, bool ensureValidMesh);
-
-	static bool assignIfBetterForBoolOp(shared_ptr<carve::mesh::MeshSet<3> >& meshsetNew, shared_ptr<carve::mesh::MeshSet<3> >& meshsetBefore, MeshSetInfo& infoNew, MeshSetInfo& infoBefore, bool considerTriangulation, const GeomProcessingParams& params, bool deepCopyMesh);
-
-	static void checkAndFixMeshsetInverted( shared_ptr<carve::mesh::MeshSet<3>>& meshset, MeshSetInfo& info, const GeomProcessingParams& params);
-
-	static void classifyMeshesInside(std::vector<carve::mesh::Mesh<3>*>& meshes, shared_ptr<carve::mesh::MeshSet<3> >& result, GeomProcessingParams& params);
-
-	static std::shared_ptr<carve::mesh::MeshSet<3> > createPlaneMesh(vec3& p0, vec3& p1, vec3& p2, double eps);
-	static std::shared_ptr<carve::mesh::MeshSet<3> > createPlaneMesh(vec3& p0, vec3& p1, vec3& p2, vec3& p3, double eps);
-	static std::shared_ptr<carve::mesh::MeshSet<3> > createBoxMesh(vec3& pos, vec3& extent, carve::math::Matrix& transform, double eps);
-	static void boundingBox2Mesh(const carve::geom::aabb<3>& bbox, shared_ptr<carve::mesh::MeshSet<3> >& meshset, double eps);
-	
-	static void polyhedronFromMesh(const carve::mesh::Mesh<3>* mesh, PolyInputCache3D& polyInput);
-	static void polyhedronFromMeshSet(const shared_ptr<carve::mesh::MeshSet<3>>& meshset, PolyInputCache3D& polyInput, int minNumFacesPerMesh = -1);
-	static void polyhedronFromMeshSet(const shared_ptr<carve::mesh::MeshSet<3>>& meshset, const std::unordered_set<const carve::mesh::Face<3>* >& setSkipFaces, PolyInputCache3D& polyInput);
-	static void polyhedronFromMeshSet(const shared_ptr<carve::mesh::MeshSet<3>>& meshset, const std::unordered_set<const carve::mesh::Face<3>* >& setSkipFaces, const std::unordered_set<const carve::mesh::Face<3>* >& setFlipFaces, PolyInputCache3D& polyInput);
-	static void MeshSet2Polyhedron2MeshSet(const shared_ptr<carve::mesh::MeshSet<3> >& meshsetIn, shared_ptr<carve::mesh::MeshSet<3> >& meshsetOut, const GeomProcessingParams& params, int minNumFacesPerMesh);
+	/// Float values are not exact enough for coordinates far away from the origin, for example map coordinates.
+	/// \return (0, 0, 0) if the box is near the origin, otherwise its center. It needs to be subtracted from all points before they are converted to float values
+	static vec3 getRenderOrigin(const AxisAlignedBox& box);
 };

@@ -15,50 +15,36 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
-#include <osg/Vec3f>
-#include <osg/Group>
-
-#include <ifcpp/model/BasicTypes.h>
-#include <ifcpp/model/BuildingObject.h>
-
-#include "IncludeGeometryHeaders.h"
-#include "Command.h"
 #include "IfcPlusPlusSystem.h"
-#include "viewer/ViewerUtil.h"
+#include "viewer/ViewController.h"
 #include "CmdRemoveSelectedObjects.h"
 
-CmdRemoveSelectedObjects::CmdRemoveSelectedObjects( IfcPlusPlusSystem* system ): Command(system)
+CmdRemoveSelectedObjects::CmdRemoveSelectedObjects( IfcPlusPlusSystem* system ) : QUndoCommand( "Remove selected objects" ), m_system( system )
 {
-}
-CmdRemoveSelectedObjects::~CmdRemoveSelectedObjects(){}
-
-bool CmdRemoveSelectedObjects::doCmd()
-{
-	const std::unordered_map<std::string, shared_ptr<SelectedEntity> >& selected_objects = m_system->getSelectedObjects();
-	for( auto it_selected : selected_objects )
+	for( ViewerObject* object : system->getSelectedObjects() )
 	{
-		const shared_ptr<SelectedEntity>& selected_entity = it_selected.second;
-		shared_ptr<BuildingEntity> entity = selected_entity->m_entity;
-		osg::Group* grp = selected_entity->m_osg_group.get();
-	
-		SceneGraphUtils::removeChildren( grp );
-
-		// TODO: remove also from ifc model
-		m_removed_objects[entity->m_tag] = entity;
+		// objects that are hidden already must not become visible with undo
+		if( ViewController::isVisible( object->m_node ) )
+		{
+			m_objects.push_back( object );
+		}
 	}
-	m_system->clearSelection();
-
-	return true;
 }
 
-bool CmdRemoveSelectedObjects::undo()
+void CmdRemoveSelectedObjects::redo()
 {
-	// TODO: implement
-	return true;
+	m_system->setSelectedObjects( {} );
+	for( const ViewerObject* object : m_objects )
+	{
+		m_system->getViewController()->setVisible( object->m_node, false );
+	}
 }
 
-bool CmdRemoveSelectedObjects::redo()
+void CmdRemoveSelectedObjects::undo()
 {
-	// TODO: implement
-	return true;
+	for( const ViewerObject* object : m_objects )
+	{
+		m_system->getViewController()->setVisible( object->m_node, true );
+	}
+	m_system->setSelectedObjects( m_objects );
 }

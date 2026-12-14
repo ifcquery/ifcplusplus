@@ -3,8 +3,6 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "IfcClassificationReferenceSelect.h"
-#include "IfcClassificationSelect.h"
 #include "IfcExternalInformation.h"
 namespace IFC4X3
 {
@@ -16,34 +14,33 @@ namespace IFC4X3
 	class IFCQUERY_EXPORT IfcRelAssociatesClassification;
 	class IFCQUERY_EXPORT IfcClassificationReference;
 	//ENTITY
-	class IFCQUERY_EXPORT IfcClassification : virtual public IfcClassificationReferenceSelect, virtual public IfcClassificationSelect, public IfcExternalInformation
+	class IFCQUERY_EXPORT IfcClassification : public IfcExternalInformation
 	{
 	public:
 		IfcClassification() = default;
-		IfcClassification( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 7; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 747523909; }
+		IfcClassification( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 747523909; }
+		const char* getStepClassName() const override { return "IFCCLASSIFICATION"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 7; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void clearInverseAttributes() override;
 
 		// IfcExternalInformation -----------------------------------------------------------
 
 		// IfcClassification -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcLabel>									m_Source;					//optional
-		shared_ptr<IfcLabel>									m_Edition;					//optional
-		shared_ptr<IfcDate>										m_EditionDate;				//optional
-		shared_ptr<IfcLabel>									m_Name;
-		shared_ptr<IfcText>										m_Description;				//optional
-		shared_ptr<IfcURIReference>								m_Specification;			//optional
-		std::vector<shared_ptr<IfcIdentifier> >					m_ReferenceTokens;			//optional
+		shared_ptr<IfcLabel>							m_Source;					//optional
+		shared_ptr<IfcLabel>							m_Edition;					//optional
+		shared_ptr<IfcDate>								m_EditionDate;				//optional
+		shared_ptr<IfcLabel>							m_Name;
+		shared_ptr<IfcText>								m_Description;				//optional
+		shared_ptr<IfcURIReference>						m_Specification;			//optional
+		std::vector<shared_ptr<IfcIdentifier> >			m_ReferenceTokens;			//optional
 		// inverse attributes:
-		std::vector<weak_ptr<IfcRelAssociatesClassification> >	m_ClassificationForObjects_inverse;
-		std::vector<weak_ptr<IfcClassificationReference> >		m_HasReferences_inverse;
+		WeakPtrVector<IfcRelAssociatesClassification>	m_ClassificationForObjects_inverse;
+		WeakPtrVector<IfcClassificationReference>		m_HasReferences_inverse;
 	};
 }

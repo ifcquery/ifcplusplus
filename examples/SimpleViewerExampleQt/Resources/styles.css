@@ -8,7 +8,7 @@ QWidget#SettingsWidget { background-color: rgba(240,240,240,0.7); border: 1px so
 
 QStatusBar { height:20px;max-height: 24px;}
 
-QTextEdit
+QPlainTextEdit
 {
 	border: 1px solid #cecece;
 	background-color: #fdfdfd; 
@@ -183,7 +183,7 @@ QComboBox::drop-down {
 }
 
 QComboBox::down-arrow {
-	image: url(:img/DropDownArrow.png);
+	image: url(:img/dropDownArrow.png);
 	width: 16px;
 }
 

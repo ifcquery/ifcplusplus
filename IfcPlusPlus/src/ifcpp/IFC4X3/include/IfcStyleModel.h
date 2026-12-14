@@ -11,27 +11,20 @@ namespace IFC4X3
 	{
 	public:
 		IfcStyleModel() = default;
-		IfcStyleModel( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 4; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 2830218821; }
+		IfcStyleModel( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 2830218821; }
+		const char* getStepClassName() const override { return "IFCSTYLEMODEL"; }
 
 		// IfcRepresentation -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcRepresentationContext>					m_ContextOfItems;
-		//  shared_ptr<IfcLabel>									m_RepresentationIdentifier;	//optional
-		//  shared_ptr<IfcLabel>									m_RepresentationType;		//optional
-		//  std::vector<shared_ptr<IfcRepresentationItem> >			m_Items;
+		//  shared_ptr<IfcRepresentationContext>			m_ContextOfItems;
+		//  shared_ptr<IfcLabel>							m_RepresentationIdentifier;	//optional
+		//  shared_ptr<IfcLabel>							m_RepresentationType;		//optional
+		//  std::vector<shared_ptr<IfcRepresentationItem> >	m_Items;
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcRepresentationMap> >			m_RepresentationMap_inverse;
-		//  std::vector<weak_ptr<IfcPresentationLayerAssignment> >	m_LayerAssignments_inverse;
-		//  std::vector<weak_ptr<IfcProductRepresentation> >		m_OfProductRepresentation_inverse;
+		//  WeakPtrVector<IfcRepresentationMap>				m_RepresentationMap_inverse;
+		//  WeakPtrVector<IfcPresentationLayerAssignment>	m_LayerAssignments_inverse;
+		//  WeakPtrVector<IfcProductRepresentation>			m_OfProductRepresentation_inverse;
 
 		// IfcStyleModel -----------------------------------------------------------
 	};

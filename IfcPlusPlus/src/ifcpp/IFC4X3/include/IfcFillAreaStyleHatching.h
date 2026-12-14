@@ -3,43 +3,39 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "IfcFillStyleSelect.h"
+#include "IfcHatchLineDistanceSelect.h"
 #include "IfcGeometricRepresentationItem.h"
 namespace IFC4X3
 {
 	class IFCQUERY_EXPORT IfcCurveStyle;
-	class IFCQUERY_EXPORT IfcHatchLineDistanceSelect;
 	class IFCQUERY_EXPORT IfcCartesianPoint;
 	class IFCQUERY_EXPORT IfcPlaneAngleMeasure;
 	//ENTITY
-	class IFCQUERY_EXPORT IfcFillAreaStyleHatching : virtual public IfcFillStyleSelect, public IfcGeometricRepresentationItem
+	class IFCQUERY_EXPORT IfcFillAreaStyleHatching : public IfcGeometricRepresentationItem
 	{
 	public:
 		IfcFillAreaStyleHatching() = default;
-		IfcFillAreaStyleHatching( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 5; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 374418227; }
+		IfcFillAreaStyleHatching( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 374418227; }
+		const char* getStepClassName() const override { return "IFCFILLAREASTYLEHATCHING"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 5; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcRepresentationItem -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcPresentationLayerAssignment> >	m_LayerAssignment_inverse;
-		//  std::vector<weak_ptr<IfcStyledItem> >					m_StyledByItem_inverse;
+		//  WeakPtrVector<IfcPresentationLayerAssignment>	m_LayerAssignment_inverse;
+		//  WeakPtrVector<IfcStyledItem>					m_StyledByItem_inverse;
 
 		// IfcGeometricRepresentationItem -----------------------------------------------------------
 
 		// IfcFillAreaStyleHatching -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcCurveStyle>								m_HatchLineAppearance;
-		shared_ptr<IfcHatchLineDistanceSelect>					m_StartOfNextHatchLine;
-		shared_ptr<IfcCartesianPoint>							m_PointOfReferenceHatchLine;	//optional
-		shared_ptr<IfcCartesianPoint>							m_PatternStart;				//optional
-		shared_ptr<IfcPlaneAngleMeasure>						m_HatchLineAngle;
+		shared_ptr<IfcCurveStyle>						m_HatchLineAppearance;
+		shared_ptr<IfcHatchLineDistanceSelect>			m_StartOfNextHatchLine;
+		shared_ptr<IfcCartesianPoint>					m_PointOfReferenceHatchLine;	//optional
+		shared_ptr<IfcCartesianPoint>					m_PatternStart;				//optional
+		shared_ptr<IfcPlaneAngleMeasure>				m_HatchLineAngle;
 	};
 }

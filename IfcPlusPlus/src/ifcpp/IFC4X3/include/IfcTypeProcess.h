@@ -3,7 +3,6 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "IfcProcessSelect.h"
 #include "IfcTypeObject.h"
 namespace IFC4X3
 {
@@ -12,20 +11,19 @@ namespace IFC4X3
 	class IFCQUERY_EXPORT IfcLabel;
 	class IFCQUERY_EXPORT IfcRelAssignsToProcess;
 	//ENTITY
-	class IFCQUERY_EXPORT IfcTypeProcess : virtual public IfcProcessSelect, public IfcTypeObject
+	class IFCQUERY_EXPORT IfcTypeProcess : public IfcTypeObject
 	{
 	public:
 		IfcTypeProcess() = default;
-		IfcTypeProcess( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 9; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 3736923433; }
+		IfcTypeProcess( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 3736923433; }
+		const char* getStepClassName() const override { return "IFCTYPEPROCESS"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 9; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void clearInverseAttributes() override;
 
 		// IfcRoot -----------------------------------------------------------
 		// attributes:
@@ -36,20 +34,20 @@ namespace IFC4X3
 
 		// IfcObjectDefinition -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcRelAssigns> >				m_HasAssignments_inverse;
-		//  std::vector<weak_ptr<IfcRelNests> >					m_Nests_inverse;
-		//  std::vector<weak_ptr<IfcRelNests> >					m_IsNestedBy_inverse;
-		//  std::vector<weak_ptr<IfcRelDeclares> >				m_HasContext_inverse;
-		//  std::vector<weak_ptr<IfcRelAggregates> >			m_IsDecomposedBy_inverse;
-		//  std::vector<weak_ptr<IfcRelAggregates> >			m_Decomposes_inverse;
-		//  std::vector<weak_ptr<IfcRelAssociates> >			m_HasAssociations_inverse;
+		//  WeakPtrVector<IfcRelAssigns>						m_HasAssignments_inverse;
+		//  WeakPtrVector<IfcRelNests>							m_Nests_inverse;
+		//  WeakPtrVector<IfcRelNests>							m_IsNestedBy_inverse;
+		//  WeakPtrVector<IfcRelDeclares>						m_HasContext_inverse;
+		//  WeakPtrVector<IfcRelAggregates>						m_IsDecomposedBy_inverse;
+		//  WeakPtrVector<IfcRelAggregates>						m_Decomposes_inverse;
+		//  WeakPtrVector<IfcRelAssociates>						m_HasAssociations_inverse;
 
 		// IfcTypeObject -----------------------------------------------------------
 		// attributes:
 		//  shared_ptr<IfcIdentifier>							m_ApplicableOccurrence;		//optional
 		//  std::vector<shared_ptr<IfcPropertySetDefinition> >	m_HasPropertySets;			//optional
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcRelDefinesByType> >			m_Types_inverse;
+		//  WeakPtrVector<IfcRelDefinesByType>					m_Types_inverse;
 
 		// IfcTypeProcess -----------------------------------------------------------
 		// attributes:
@@ -57,6 +55,6 @@ namespace IFC4X3
 		shared_ptr<IfcText>									m_LongDescription;			//optional
 		shared_ptr<IfcLabel>								m_ProcessType;				//optional
 		// inverse attributes:
-		std::vector<weak_ptr<IfcRelAssignsToProcess> >		m_OperatesOn_inverse;
+		WeakPtrVector<IfcRelAssignsToProcess>				m_OperatesOn_inverse;
 	};
 }

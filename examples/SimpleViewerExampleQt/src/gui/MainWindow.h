@@ -17,62 +17,44 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <ifcpp/model/BuildingObject.h>
-#include <QLabel>
 #include <QMainWindow>
-#include <QProgressBar>
-#include <QPushButton>
-#include <QSplitter>
-#include <QToolBar>
-#include <osg/Group>
+#include <QSettings>
 
 class IfcPlusPlusSystem;
-class SettingsWidget;
 class OpenFileWidget;
+class SettingsWidget;
 class ViewerWidget;
+class QLabel;
+class QPushButton;
+class QToolButton;
 
+//\brief Class MainWindow: contains the 3D view, the tree with all objects, and the attributes of the selected object
 class MainWindow : public QMainWindow
 {
 	Q_OBJECT
 
 public:
-	MainWindow( IfcPlusPlusSystem* sys, QWidget *parent = 0 );
-	~MainWindow();
+	explicit MainWindow( IfcPlusPlusSystem* system, QWidget* parent = nullptr );
 
-	OpenFileWidget* getOpenFileWidget() { return m_openFileWidget; }
-	void updateOpenFileWidget();
+	OpenFileWidget* getOpenFileWidget() { return m_open_file_widget; }
 
 protected:
-	void closeEvent( QCloseEvent *event );
-	void resizeEvent(QResizeEvent* event);
-	void showEvent(QShowEvent* e);
-	void keyPressEvent(QKeyEvent* e);
-	void keyReleaseEvent(QKeyEvent* e);
+	void closeEvent( QCloseEvent* event ) override;
 
 private:
-	IfcPlusPlusSystem* m_system;
-	ViewerWidget*	m_viewerWidget;
-	SettingsWidget*	m_settingsWidget;
-	OpenFileWidget* m_openFileWidget;
-	QPushButton*	m_buttonToggleOpenFileWidget;
-	QLabel*			m_labelAbout;
-	QLabel*			m_labelStatusCursor;
-	QToolBar*		m_editToolbar;
-	QProgressBar*	m_progressBar;
-	double			m_currentProgressValue = 0;
-	bool			m_autoHideFileWidget = true;
+	QWidget* createSideWidgets();
+	void createViewerOverlays();
+	void createActions();
+	void createStatusBar();
+	QToolButton* createToolButton( const QString& object_name, const QString& icon_path, const QString& status_tip );
+	void setOpenFileWidgetVisible( bool visible );
+	void slotFileLoaded();
 
-signals:
-	void signalMainWindowClosed();
-
-private slots:
-	void slotBtnZoomBoundingsClicked();
-	void slotSettingsClicked();
-	void slotBtnRemoveSelectedObjectsClicked();
-	void slotProgressValue(double progress_value, const std::string& progress_type);
-	void slotClearSignalQueue();
-	void slotZoomToObject(shared_ptr<BuildingEntity> object, osg::Group* node = 0);
-	void slotToggleOpenFileWidget();
-	void slotFileLoadingDone();
-	void slotCursorCoordinates(double x, double y, double z);
+	IfcPlusPlusSystem*	m_system;
+	QSettings			m_settings;
+	ViewerWidget*		m_viewer_widget;
+	SettingsWidget*		m_settings_widget;
+	OpenFileWidget*		m_open_file_widget;
+	QPushButton*		m_button_toggle_open_file;
+	QLabel*				m_label_about;
 };

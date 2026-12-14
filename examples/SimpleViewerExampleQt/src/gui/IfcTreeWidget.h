@@ -17,37 +17,32 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <QtWidgets/QTreeWidget>
-#include <osg/Group>
-#include "ifcpp/model/BasicTypes.h"
+#include <QTreeView>
 
-class BuildingEntity;
 class IfcPlusPlusSystem;
+class IfcTreeModel;
+struct ViewerObject;
 
-class IfcTreeWidget : public QTreeWidget
+//\brief Class IfcTreeWidget: shows the objects of the model as tree: project - site - building - storey - elements
+class IfcTreeWidget : public QTreeView
 {
 	Q_OBJECT
 
 public:
-	IfcTreeWidget( IfcPlusPlusSystem* sys, QWidget* parent = 0 );
-	~IfcTreeWidget();
-
-	QModelIndex	indexFromItem( QTreeWidgetItem * item, int column = 0 ) const { return QTreeWidget::indexFromItem( item, column ); }
-	QTreeWidgetItem* itemFromIndex( const QModelIndex & index ) const { return QTreeWidget::itemFromIndex( index ); }
-
-public slots:
-	void slotObjectsSelected( std::unordered_map<std::string, shared_ptr<BuildingEntity> >& map );
-	void slotTreewidgetSelectionChanged( QTreeWidgetItem* current, QTreeWidgetItem* previous );
-	void slotTreeWidgetItemDoubleClick( QTreeWidgetItem* item, int column );
-
-	void slotModelCleared();
-	void slotModelLoadingStart();
-	void slotModelLoadingDone();
+	explicit IfcTreeWidget( IfcPlusPlusSystem* system, QWidget* parent = nullptr );
+	~IfcTreeWidget() override;
 
 signals:
-	void signalZoomToObject(shared_ptr<BuildingEntity> object, osg::Group* node = 0);
+	void signalZoomToObject( const ViewerObject* object );
 
 protected:
+	void selectionChanged( const QItemSelection& selected, const QItemSelection& deselected ) override;
+
+private:
+	void slotModelChanged();
+	void slotObjectsSelected();
+
 	IfcPlusPlusSystem*	m_system;
-	bool				m_block_selection_signals = false;
+	IfcTreeModel*		m_tree_model;
+	bool				m_is_updating = false;
 };

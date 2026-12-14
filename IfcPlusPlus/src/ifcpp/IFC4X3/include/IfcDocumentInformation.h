@@ -3,7 +3,7 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "IfcDocumentSelect.h"
+#include "IfcActorSelect.h"
 #include "IfcExternalInformation.h"
 namespace IFC4X3
 {
@@ -11,7 +11,6 @@ namespace IFC4X3
 	class IFCQUERY_EXPORT IfcLabel;
 	class IFCQUERY_EXPORT IfcText;
 	class IFCQUERY_EXPORT IfcURIReference;
-	class IFCQUERY_EXPORT IfcActorSelect;
 	class IFCQUERY_EXPORT IfcDateTime;
 	class IFCQUERY_EXPORT IfcDate;
 	class IFCQUERY_EXPORT IfcDocumentConfidentialityEnum;
@@ -20,46 +19,45 @@ namespace IFC4X3
 	class IFCQUERY_EXPORT IfcDocumentReference;
 	class IFCQUERY_EXPORT IfcDocumentInformationRelationship;
 	//ENTITY
-	class IFCQUERY_EXPORT IfcDocumentInformation : virtual public IfcDocumentSelect, public IfcExternalInformation
+	class IFCQUERY_EXPORT IfcDocumentInformation : public IfcExternalInformation
 	{
 	public:
 		IfcDocumentInformation() = default;
-		IfcDocumentInformation( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 17; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 1154170062; }
+		IfcDocumentInformation( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 1154170062; }
+		const char* getStepClassName() const override { return "IFCDOCUMENTINFORMATION"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 17; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void clearInverseAttributes() override;
 
 		// IfcExternalInformation -----------------------------------------------------------
 
 		// IfcDocumentInformation -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcIdentifier>									m_Identification;
-		shared_ptr<IfcLabel>										m_Name;
-		shared_ptr<IfcText>											m_Description;				//optional
-		shared_ptr<IfcURIReference>									m_Location;					//optional
-		shared_ptr<IfcText>											m_Purpose;					//optional
-		shared_ptr<IfcText>											m_IntendedUse;				//optional
-		shared_ptr<IfcText>											m_Scope;					//optional
-		shared_ptr<IfcLabel>										m_Revision;					//optional
-		shared_ptr<IfcActorSelect>									m_DocumentOwner;			//optional
-		std::vector<shared_ptr<IfcActorSelect> >					m_Editors;					//optional
-		shared_ptr<IfcDateTime>										m_CreationTime;				//optional
-		shared_ptr<IfcDateTime>										m_LastRevisionTime;			//optional
-		shared_ptr<IfcIdentifier>									m_ElectronicFormat;			//optional
-		shared_ptr<IfcDate>											m_ValidFrom;				//optional
-		shared_ptr<IfcDate>											m_ValidUntil;				//optional
-		shared_ptr<IfcDocumentConfidentialityEnum>					m_Confidentiality;			//optional
-		shared_ptr<IfcDocumentStatusEnum>							m_Status;					//optional
+		shared_ptr<IfcIdentifier>							m_Identification;
+		shared_ptr<IfcLabel>								m_Name;
+		shared_ptr<IfcText>									m_Description;				//optional
+		shared_ptr<IfcURIReference>							m_Location;					//optional
+		shared_ptr<IfcText>									m_Purpose;					//optional
+		shared_ptr<IfcText>									m_IntendedUse;				//optional
+		shared_ptr<IfcText>									m_Scope;					//optional
+		shared_ptr<IfcLabel>								m_Revision;					//optional
+		shared_ptr<IfcActorSelect>							m_DocumentOwner;			//optional
+		std::vector<shared_ptr<IfcActorSelect> >			m_Editors;					//optional
+		shared_ptr<IfcDateTime>								m_CreationTime;				//optional
+		shared_ptr<IfcDateTime>								m_LastRevisionTime;			//optional
+		shared_ptr<IfcIdentifier>							m_ElectronicFormat;			//optional
+		shared_ptr<IfcDate>									m_ValidFrom;				//optional
+		shared_ptr<IfcDate>									m_ValidUntil;				//optional
+		shared_ptr<IfcDocumentConfidentialityEnum>			m_Confidentiality;			//optional
+		shared_ptr<IfcDocumentStatusEnum>					m_Status;					//optional
 		// inverse attributes:
-		std::vector<weak_ptr<IfcRelAssociatesDocument> >			m_DocumentInfoForObjects_inverse;
-		std::vector<weak_ptr<IfcDocumentReference> >				m_HasDocumentReferences_inverse;
-		std::vector<weak_ptr<IfcDocumentInformationRelationship> >	m_IsPointedTo_inverse;
-		std::vector<weak_ptr<IfcDocumentInformationRelationship> >	m_IsPointer_inverse;
+		WeakPtrVector<IfcRelAssociatesDocument>				m_DocumentInfoForObjects_inverse;
+		WeakPtrVector<IfcDocumentReference>					m_HasDocumentReferences_inverse;
+		WeakPtrVector<IfcDocumentInformationRelationship>	m_IsPointedTo_inverse;
+		WeakPtrVector<IfcDocumentInformationRelationship>	m_IsPointer_inverse;
 	};
 }

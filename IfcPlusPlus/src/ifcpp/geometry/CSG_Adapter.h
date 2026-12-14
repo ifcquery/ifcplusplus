@@ -17,42 +17,28 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
+#include <vector>
 #include <ifcpp/geometry/GeometrySettings.h>
 #include <ifcpp/model/BasicTypes.h>
-#include <ifcpp/model/BuildingException.h>
-
+#include <ifcpp/model/GlobalDefines.h>
 #include "IncludeCarveHeaders.h"
+#include "MeshBoolean.h"
 
-class CSG_Adapter
+class ItemShapeData;
+
+/// \brief CSG_Adapter: boolean operations with mesh sets
+class IFCQUERY_EXPORT CSG_Adapter
 {
 public:
-	static void computeCSG(shared_ptr<carve::mesh::MeshSet<3> >& op1, const std::vector<shared_ptr<carve::mesh::MeshSet<3> > >& operands2,
-		const carve::csg::CSG::OP operation, GeomProcessingParams& params);
+	/// Computes the boolean operation of op1 with each of the second operands. The mesh sets are not modified, op1 is replaced by a new mesh set, or by null if nothing is left.
+	/// An operand that is null or without meshes is an empty volume. The meshes of one operand form a common volume. The boundary of a void inside of a mesh has its normal vectors on the side of the void.
+	///
+	/// Operands that are not closed are repaired with MeshRepair::createClosedMeshSet. If a mesh is still open afterwards:
+	/// - first operand: its faces are cut, without new faces in the openings
+	/// - second operand: it is ignored with a warning. In case of an intersection, the other meshes of the operand are ignored too
+	/// - UNION: the mesh is added to the result unchanged, with a warning
+	static void computeCSG(shared_ptr<carve::mesh::MeshSet<3> >& op1, const std::vector<shared_ptr<carve::mesh::MeshSet<3> > >& operands2, MeshBoolean::Operation operation, const GeomProcessingParams& params);
 
-
-	static void mergeMeshesToMeshset(std::vector<carve::mesh::Mesh<3>*>& meshes, shared_ptr<carve::mesh::MeshSet<3> >& result, GeomProcessingParams& params);
-
-	static void assignResultOnFail(const shared_ptr<carve::mesh::MeshSet<3> >& op1, const shared_ptr<carve::mesh::MeshSet<3> >& op2, const carve::csg::CSG::OP operation, shared_ptr<carve::mesh::MeshSet<3> >& result);
-
-	static bool checkBoundingBoxIntersection(const carve::geom::aabb<3>& bbox1, const carve::geom::aabb<3>& bbox2, const carve::csg::CSG::OP operation, double eps);
-
-	struct CsgOperationParams
-	{
-		double epsilonFactor = 1.0;
-		bool normalizeCoords = true;
-		bool allowDegenerateEdges = false;
-		bool allowFinFacesInResult = false;
-		bool allowFinEdgesInResult = false;
-		bool flattenFacePlanes = false;
-		std::string errorMessage;	// set by computeCSG_Carve when the operation fails or is skipped
-	};
-	static bool computeCSG_Carve(const shared_ptr<carve::mesh::MeshSet<3> >& inputA, const shared_ptr<carve::mesh::MeshSet<3> >& inputB, const carve::csg::CSG::OP operation, shared_ptr<carve::mesh::MeshSet<3> >& result,
-		GeomProcessingParams& params, CsgOperationParams& csgParams);
-
-	
-	static bool computeCSG_OCC(const shared_ptr<carve::mesh::MeshSet<3> >& inputA, const shared_ptr<carve::mesh::MeshSet<3> >& inputB, const carve::csg::CSG::OP operation, shared_ptr<carve::mesh::MeshSet<3> >& result,
-		GeomProcessingParams& params, CsgOperationParams& csgParams);
-
-	static void handleInnerOuterMeshesInOperands(shared_ptr<carve::mesh::MeshSet<3> >& op1, shared_ptr<carve::mesh::MeshSet<3> >& op2, shared_ptr<carve::mesh::MeshSet<3> >& result, 
-		GeomProcessingParams& params, bool& boolOpDone, double eps);
+	/// Computes the boolean operation A_MINUS_B or INTERSECTION for each mesh set of an item, without its child items. Mesh sets are removed if nothing is left
+	static void computeCSG(ItemShapeData& item, const std::vector<shared_ptr<carve::mesh::MeshSet<3> > >& operands2, MeshBoolean::Operation operation, const GeomProcessingParams& params);
 };

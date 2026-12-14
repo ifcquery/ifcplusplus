@@ -18,218 +18,106 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #pragma once
 
 #include <string>
-#include <sstream>
+#include <string_view>
 #include <vector>
-#include <map>
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BuildingObject.h"
 #include "ifcpp/model/BasicTypes.h"
+#include "ifcpp/writer/StepStream.h"
 
-IFCQUERY_EXPORT std::string encodeStepString(const std::string& str);
+//\brief Encodes a UTF-8 string for STEP files. The result contains only ASCII characters, everything else is written as \X2\....\X0\.
+IFCQUERY_EXPORT std::string encodeStepString( const std::string& str );
 
-IFCQUERY_EXPORT void appendRealWithoutTrailingZeros(std::stringstream& stream, const double number, size_t precision);
-void writeRealList(std::stringstream& stream, const std::vector<double>& vec, bool optionalAttribute, size_t precision);
-void writeRealArray3(std::stringstream& stream, const double(&vec)[3], bool optionalAttribute, size_t precision);
-void writeRealList2D(std::stringstream& stream, const std::vector<std::vector<double> >& vec, bool optionalAttribute, size_t precision);
-void writeRealList3D(std::stringstream& stream, const std::vector<std::vector<std::vector<double> > >& vec, size_t precision);
-void writeIntList(std::stringstream& stream, const std::vector<int>& vec);
-void writeIntList2D(std::stringstream& stream, const std::vector<std::vector<int> >& vec);
-void writeIntList3D(std::stringstream& stream, const std::vector<std::vector<std::vector<int> > >& vec);
-void writeStepParameterDouble(double value, std::stringstream& stream, const std::string& classIDstr, bool is_select_type, size_t precision);
+/*\brief Appends a number in STEP format, for example 1.5 or 2. or 1.2E-07
+  \param[in] precision Maximum number of digits after the decimal point. Less digits are written if they already represent the exact number.
+*/
+IFCQUERY_EXPORT void writeReal( StepStream& stream, double value, size_t precision );
 
+void writeBool( StepStream& stream, bool value );
+void writeLogical( StepStream& stream, LogicalEnum value );
+void writeString( StepStream& stream, const std::string& value );
+void writeBinary( StepStream& stream, const std::string& value );
+void writeEnum( StepStream& stream, const std::string_view* enum_names, size_t num_enum_names, int value );
 
-template<typename T>
-void writeTypeOfIntList( std::stringstream& stream, const std::vector<shared_ptr<T> >& vec, bool optionalAttribute )
+template<size_t N>
+void writeEnum( StepStream& stream, const std::string_view( &enum_names )[N], int value )
 {
-	// example: (38,12,4)
-	if( vec.size() == 0 )
+	writeEnum( stream, enum_names, N, value );
+}
+
+//\brief Writes a reference like #12, or undefined_arg if there is no entity
+void writeReference( StepStream& stream, const BuildingEntity* entity, char undefined_arg = '$' );
+
+// Empty lists are written as $ if the attribute is optional, otherwise as ()
+void writeEmptyList( StepStream& stream, bool optional_attribute );
+void writeNumberList( StepStream& stream, const std::vector<int>& vec, bool optional_attribute, size_t precision );
+void writeNumberList( StepStream& stream, const std::vector<double>& vec, bool optional_attribute, size_t precision );
+void writeNumberList( StepStream& stream, const List2D<int>& vec, bool optional_attribute, size_t precision );
+void writeNumberList( StepStream& stream, const List2D<double>& vec, bool optional_attribute, size_t precision );
+//\brief Writes the numbers in front of the first NaN, for example (1.,2.) for a 2D point
+void writeNumberList( StepStream& stream, const double( &vec )[3], bool optional_attribute, size_t precision );
+
+//\brief Writes a TYPE object, or undefined_arg if there is no object
+template<typename T>
+void writeAttribute( StepStream& stream, const shared_ptr<T>& object, bool is_select_type, size_t precision, char undefined_arg = '$' )
+{
+	if( object )
 	{
-		if (optionalAttribute)
-		{
-			stream << "$";
-		}
-		else
-		{
-			stream << "()";
-		}
+		object->writeStepParameter( stream, is_select_type, precision );
+	}
+	else
+	{
+		stream << undefined_arg;
+	}
+}
+
+//\brief Writes a list of TYPE objects or select types, for example ('a','b') or (IFCPARAMETERVALUE(0.5),#299)
+template<typename T>
+void writeTypeList( StepStream& stream, const std::vector<shared_ptr<T> >& vec, bool is_select_type, bool optional_attribute, size_t precision )
+{
+	if( vec.empty() )
+	{
+		writeEmptyList( stream, optional_attribute );
 		return;
 	}
-	stream << "(";
 	for( size_t ii = 0; ii < vec.size(); ++ii )
 	{
-		if( ii > 0 )
-		{
-			stream << ",";
-		}
-
-		stream << vec[ii]->m_value;
+		stream << ( ii == 0 ? '(' : ',' );
+		writeAttribute( stream, vec[ii], is_select_type, precision );
 	}
-	stream << ")";
-}
-template<typename T>
-void writeTypeOfRealList(std::stringstream& stream, const std::vector<shared_ptr<T> >& vec, bool optionalAttribute, size_t precision)
-{
-	// example: (38.5, -1.2, 4.0)
-	if (vec.size() == 0)
-	{
-		if (optionalAttribute)
-		{
-			stream << "$";
-		}
-		else
-		{
-			stream << "()";
-		}
-		return;
-	}
-	stream << "(";
-	for (size_t ii = 0; ii < vec.size(); ++ii)
-	{
-		if (ii > 0)
-		{
-			stream << ",";
-		}
-
-		appendRealWithoutTrailingZeros(stream, vec[ii]->m_value, precision);
-	}
-	stream << ")";
+	stream << ')';
 }
 
+//\brief Writes a list of references, for example (#287,#291,#299)
 template<typename T>
-void writeTypeOfIntList2D( std::stringstream& stream, const std::vector<std::vector<shared_ptr<T> > >& vec, bool optionalAttribute, size_t precision)
+void writeEntityList( StepStream& stream, const std::vector<shared_ptr<T> >& vec, bool optional_attribute )
 {
-	// example: ((38,12,4),(38,1,346),(1,1,0))
-	if( vec.size() == 0 )
+	if( vec.empty() )
 	{
-		stream << "$";
+		writeEmptyList( stream, optional_attribute );
 		return;
 	}
-	stream << "(";
 	for( size_t ii = 0; ii < vec.size(); ++ii )
 	{
-		const std::vector<shared_ptr<T> >& inner_vec = vec[ii];
-
-		if( ii > 0 )
-		{
-			stream << ",";
-		}
-		writeTypeOfIntList( stream, inner_vec, optionalAttribute );
+		stream << ( ii == 0 ? '(' : ',' );
+		writeReference( stream, vec[ii].get() );
 	}
-	stream << ")";
+	stream << ')';
 }
 
+//\brief Writes a list of lists of references, for example ((#287,#291),(#295,#299))
 template<typename T>
-void writeTypeOfRealList2D(std::stringstream& stream, const std::vector<std::vector<shared_ptr<T> > >& vec, bool optionalAttribute, size_t precision)
+void writeEntityList( StepStream& stream, const std::vector<std::vector<shared_ptr<T> > >& vec, bool optional_attribute )
 {
-	// example: ((.38,12.0,.04),(.38,1.0,346.0),(1.8,1.0,.04))
-	if (vec.size() == 0)
+	if( vec.empty() )
 	{
-		stream << "$";
+		writeEmptyList( stream, optional_attribute );
 		return;
 	}
-	stream << "(";
-	for (size_t ii = 0; ii < vec.size(); ++ii)
-	{
-		const std::vector<shared_ptr<T> >& inner_vec = vec[ii];
-
-		if (ii > 0)
-		{
-			stream << ",";
-		}
-		writeTypeOfRealList(stream, inner_vec, optionalAttribute, precision);
-	}
-	stream << ")";
-}
-
-template<typename T>
-void writeEntityList( std::stringstream& stream, const std::vector<shared_ptr<T> >& vec )
-{
-	// example: (#287,#291,$,#299)
-	if( vec.size() == 0 )
-	{
-		stream << "$";
-		return;
-	}
-	stream << "(";
 	for( size_t ii = 0; ii < vec.size(); ++ii )
 	{
-		if( ii > 0 )
-		{
-			stream << ",";
-		}
-
-		const shared_ptr<T>& entity = vec[ii];
-		if( entity )
-		{
-			stream << "#" << entity->m_tag;
-		}
-		else
-		{
-			stream << "$";
-		}
+		stream << ( ii == 0 ? '(' : ',' );
+		writeEntityList( stream, vec[ii], false );
 	}
-	stream << ")";
-}
-
-template<typename T>
-void writeEntityList2D( std::stringstream& stream, const std::vector<std::vector<shared_ptr<T> > >& vec )
-{
-	// example: ((#287,#291,$,#299),(#287,#291,$,#299))
-	if( vec.size() == 0 )
-	{
-		stream << "$";
-		return;
-	}
-
-	stream << "(";
-	for( size_t ii = 0; ii < vec.size(); ++ii )
-	{
-		const std::vector<shared_ptr<T> >& inner_vec = vec[ii];
-		if( ii > 0 )
-		{
-			stream << ",";
-		}
-		writeEntityList( stream, inner_vec );
-	}
-	stream << ")";
-}
-
-template<typename T>
-void writeEntityList3D( std::stringstream& stream, const std::vector<std::vector<std::vector<shared_ptr<T> > > >& vec )
-{
-	// example: (((#287,#291,$,#299),(#287,#291,$,#299)),((#287,#291,$,#299),(#287,#291,$,#299)))
-	if( vec.size() == 0 )
-	{
-		stream << "$";
-		return;
-	}
-
-	stream << "(";
-	for( size_t ii = 0; ii < vec.size(); ++ii )
-	{
-		const std::vector<std::vector<shared_ptr<T> > >& inner_vec = vec[ii];
-
-		if( ii > 0 )
-		{
-			stream << ",";
-		}
-		writeEntityList2D( stream, inner_vec );
-	}
-	stream << ")";
-}
-
-inline void writeStringList( std::wstringstream& stream, const std::vector<std::wstring >& vec_strings )
-{
-	// example: ("str1","str2","str3")
-	stream << "(";
-	for( size_t ii = 0; ii < vec_strings.size(); ++ii )
-	{
-		const std::wstring& str = vec_strings[ii];
-		if( ii > 0 )
-		{
-			stream << ",";
-		}
-		stream << str.c_str();
-	}
-	stream << ")";
+	stream << ')';
 }

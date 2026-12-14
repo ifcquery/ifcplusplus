@@ -10,25 +10,22 @@ namespace IFC4X3
 	{
 	public:
 		IfcDimensionalExponents() = default;
-		IfcDimensionalExponents( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 7; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 2949456006; }
+		IfcDimensionalExponents( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 2949456006; }
+		const char* getStepClassName() const override { return "IFCDIMENSIONALEXPONENTS"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 7; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcDimensionalExponents -----------------------------------------------------------
 		// attributes:
-		int	m_LengthExponent;
-		int	m_MassExponent;
-		int	m_TimeExponent;
-		int	m_ElectricCurrentExponent;
-		int	m_ThermodynamicTemperatureExponent;
-		int	m_AmountOfSubstanceExponent;
-		int	m_LuminousIntensityExponent;
+		int	m_LengthExponent = 0;
+		int	m_MassExponent = 0;
+		int	m_TimeExponent = 0;
+		int	m_ElectricCurrentExponent = 0;
+		int	m_ThermodynamicTemperatureExponent = 0;
+		int	m_AmountOfSubstanceExponent = 0;
+		int	m_LuminousIntensityExponent = 0;
 	};
 }

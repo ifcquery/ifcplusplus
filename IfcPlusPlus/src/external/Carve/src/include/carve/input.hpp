@@ -24,142 +24,61 @@
 
 #pragma once
 
-#include <map>
-#include <string>
+#include <iterator>
+#include <utility>
+#include <vector>
 
-#include <carve/carve.hpp>
+#include <carve/geom3d.hpp>
+#include <carve/matrix.hpp>
 #include <carve/mesh.hpp>
-#include <carve/pointset.hpp>
-#include <carve/poly.hpp>
-#include <carve/polyline.hpp>
 
 namespace carve {
 	namespace input {
 
-		typedef std::map<std::string, std::string> Options;
-
-		static inline Options opts() {
-			return Options();
-		}
-
-		static inline Options opts(const char** kv) {
-			Options r;
-			for( size_t i = 0; kv[i] != nullptr; i += 2 ) {
-				r[kv[i]] = kv[i + 1];
-			}
-			return r;
-		}
-
-		static inline Options opts(const std::string& k1, const std::string& v1) {
-			Options r;
-			r[k1] = v1;
-			return r;
-		}
-
-		static inline Options opts(const std::string& k1, const std::string& v1,
-			const std::string& k2, const std::string& v2) {
-			Options r;
-			r[k1] = v1;
-			r[k2] = v2;
-			return r;
-		}
-
-		static inline Options opts(const std::string& k1, const std::string& v1,
-			const std::string& k2, const std::string& v2,
-			const std::string& k3, const std::string& v3) {
-			Options r;
-			r[k1] = v1;
-			r[k2] = v2;
-			r[k3] = v3;
-			return r;
-		}
-
-		static inline bool _bool(const std::string& str, bool _default = false) {
-			if( str == "true" ) {
-				return true;
-			}
-			if( str == "false" ) {
-				return false;
-			}
-			return _default;
-		}
-
-		struct Data {
-			Data() {}
-
-			virtual ~Data() {}
-
-			virtual void transform(const carve::math::Matrix& /* transform */) {}
-		};
-
-		struct VertexData : public Data {
+		struct VertexData {
 			std::vector<carve::geom3d::Vector> points;
 
-			VertexData() : Data() {}
-
-			~VertexData() override {}
-
-			void transform(const carve::math::Matrix& transform) override {
-				for( size_t i = 0; i < points.size(); ++i ) {
-					points[i] *= transform;
+			void transform(const carve::math::Matrix& matrix) {
+				for (carve::geom3d::Vector& point : points) {
+					point *= matrix;
 				}
 			}
 
-			size_t addVertex(carve::geom3d::Vector point) {
-				size_t index = points.size();
+			// returns the index of the point
+			size_t addVertex(const carve::geom3d::Vector& point) {
 				points.push_back(point);
-				return index;
+				return points.size() - 1;
 			}
 
-			inline void reserveVertices(int count) { points.reserve(count); }
+			void reserveVertices(size_t count) { points.reserve(count); }
 
 			size_t getVertexCount() const { return points.size(); }
 
-			const carve::geom3d::Vector& getVertex(int index) const {
-				return points[index];
-			}
+			const carve::geom3d::Vector& getVertex(size_t index) const { return points[index]; }
 		};
 
 		struct PolyhedronData : public VertexData {
-			std::vector<int> faceIndices;
-			int faceCount;
+			std::vector<int> faceIndices;  // for each face, the number of vertices, followed by the indices of the vertices
+			int faceCount = 0;
 
-			PolyhedronData() : VertexData(), faceIndices(), faceCount(0) {}
-
-			~PolyhedronData() override {}
-
-			void reserveFaces(int count, int avgFaceSize) {
-				faceIndices.reserve(faceIndices.size() + count * (1 + avgFaceSize));
-			}
+			void reserveFaces(size_t count, size_t avgFaceSize) { faceIndices.reserve(faceIndices.size() + count * (1 + avgFaceSize)); }
 
 			int getFaceCount() const { return faceCount; }
 
 			template <typename Iter>
-			void addFace(Iter begin, Iter end)
-			{
-				size_t n = std::distance(begin, end);
-				faceIndices.reserve(faceIndices.size() + n + 1);
-				faceIndices.push_back(n);
-				std::copy(begin, end, std::back_inserter(faceIndices));
+			void addFace(Iter begin, Iter end) {
+				faceIndices.push_back((int)std::distance(begin, end));
+				faceIndices.insert(faceIndices.end(), begin, end);
 				++faceCount;
 			}
 
-			void addFace(int a, int b, int c)
-			{
-				faceIndices.push_back(3);
-				faceIndices.push_back(a);
-				faceIndices.push_back(b);
-				faceIndices.push_back(c);
+			void addFace(int a, int b, int c) {
+				faceIndices.insert(faceIndices.end(), { 3, a, b, c });
 				++faceCount;
 			}
 
-			void addFace(int a, int b, int c, int d)
-			{
-				faceIndices.push_back(4);
-				faceIndices.push_back(a);
-				faceIndices.push_back(b);
-				faceIndices.push_back(c);
-				faceIndices.push_back(d);
+			void addFace(int a, int b, int c, int d) {
+				faceIndices.insert(faceIndices.end(), { 4, a, b, c, d });
 				++faceCount;
 			}
 
@@ -168,123 +87,20 @@ namespace carve {
 				faceCount = 0;
 			}
 
-			carve::poly::Polyhedron* create(const Options& options, double CARVE_EPSILON) const
-			{
-				return new carve::poly::Polyhedron(points, faceCount, faceIndices, CARVE_EPSILON);
-			}
-
-			carve::mesh::MeshSet<3>* createMesh(const Options& options, double CARVE_EPSILON) const {
-				Options::const_iterator i;
-				carve::mesh::MeshOptions opts;
-				i = options.find("avoid_cavities");
-				if( i != options.end() ) {
-					opts.avoid_cavities(_bool((*i).second));
-				}
-				return new carve::mesh::MeshSet<3>(points, faceCount, faceIndices, CARVE_EPSILON, opts);
+			carve::mesh::MeshSet<3>* createMesh(double CARVE_EPSILON) const {
+				return new carve::mesh::MeshSet<3>(points, faceCount, faceIndices, CARVE_EPSILON);
 			}
 		};
 
 		struct PolylineSetData : public VertexData {
-			typedef std::pair<bool, std::vector<int> > polyline_data_t;
-			std::list<polyline_data_t> polylines;
+			typedef std::pair<bool, std::vector<int> > polyline_data_t;  // true if the polyline is closed, and the indices of its points
+			std::vector<polyline_data_t> polylines;
 
-			PolylineSetData() : VertexData(), polylines() {}
-
-			~PolylineSetData() override {}
-
-			void beginPolyline(bool closed = false) {
-				polylines.push_back(std::make_pair(closed, std::vector<int>()));
-			}
+			void beginPolyline(bool closed = false) { polylines.emplace_back(closed, std::vector<int>()); }
 
 			void reservePolyline(size_t len) { polylines.back().second.reserve(len); }
 
 			void addPolylineIndex(int idx) { polylines.back().second.push_back(idx); }
-
-			carve::line::PolylineSet* create(const Options& options) const {
-				carve::line::PolylineSet* p = new carve::line::PolylineSet(points);
-
-				for( std::list<polyline_data_t>::const_iterator i = polylines.begin();
-					i != polylines.end(); ++i ) {
-					p->addPolyline((*i).first, (*i).second.begin(), (*i).second.end());
-				}
-				return p;
-			}
 		};
-
-		struct PointSetData : public VertexData {
-			PointSetData() : VertexData() {}
-
-			~PointSetData() override {}
-
-			carve::point::PointSet* create(const Options& options) const {
-				carve::point::PointSet* p = new carve::point::PointSet(points);
-				return p;
-			}
-		};
-
-		class Input {
-		public:
-			std::list<Data*> input;
-
-			Input() {}
-
-			~Input() {
-				for( std::list<Data*>::iterator i = input.begin(); i != input.end(); ++i ) {
-					delete (*i);
-				}
-			}
-
-			void addDataBlock(Data* data) { input.push_back(data); }
-
-			void transform(const carve::math::Matrix& transform) {
-				if( transform == carve::math::Matrix::IDENT() ) {
-					return;
-				}
-				for( std::list<Data*>::iterator i = input.begin(); i != input.end(); ++i ) {
-					(*i)->transform(transform);
-				}
-			}
-
-			template <typename T>
-			static inline T* create(Data* d, double CARVE_EPSILON, const Options& options = Options()) {
-				return NULL;
-			}
-		};
-
-		template <>
-		inline carve::mesh::MeshSet<3>* Input::create(Data* d, double CARVE_EPSILON, const Options& options) {
-			PolyhedronData* p = dynamic_cast<PolyhedronData*>(d);
-			if( p == nullptr ) {
-				return nullptr;
-			}
-			return p->createMesh(options, CARVE_EPSILON);
-		}
-
-		template <>
-		inline carve::poly::Polyhedron* Input::create(Data* d, double CARVE_EPSILON, const Options& options) {
-			PolyhedronData* p = dynamic_cast<PolyhedronData*>(d);
-			if( p == nullptr ) {
-				return nullptr;
-			}
-			return p->create(options, CARVE_EPSILON);
-		}
-
-		template <>
-		inline carve::line::PolylineSet* Input::create(Data* d, double CARVE_EPSILON, const Options& options) {
-			PolylineSetData* p = dynamic_cast<PolylineSetData*>(d);
-			if( p == nullptr ) {
-				return nullptr;
-			}
-			return p->create(options);
-		}
-
-		template <>
-		inline carve::point::PointSet* Input::create(Data* d, double CARVE_EPSILON, const Options& options) {
-			PointSetData* p = dynamic_cast<PointSetData*>(d);
-			if( p == nullptr ) {
-				return nullptr;
-			}
-			return p->create(options);
-		}
 	}  // namespace input
 }  // namespace carve

@@ -13,31 +13,28 @@ namespace IFC4X3
 	{
 	public:
 		IfcProjectedCRS() = default;
-		IfcProjectedCRS( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 7; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 3843373140; }
+		IfcProjectedCRS( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 3843373140; }
+		const char* getStepClassName() const override { return "IFCPROJECTEDCRS"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 7; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcCoordinateReferenceSystem -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcLabel>							m_Name;						//optional
-		//  shared_ptr<IfcText>								m_Description;				//optional
-		//  shared_ptr<IfcIdentifier>						m_GeodeticDatum;			//optional
+		//  shared_ptr<IfcLabel>					m_Name;						//optional
+		//  shared_ptr<IfcText>						m_Description;				//optional
+		//  shared_ptr<IfcIdentifier>				m_GeodeticDatum;			//optional
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcCoordinateOperation> >	m_HasCoordinateOperation_inverse;
-		//  std::vector<weak_ptr<IfcWellKnownText> >		m_WellKnownText_inverse;
+		//  WeakPtrVector<IfcCoordinateOperation>	m_HasCoordinateOperation_inverse;
+		//  WeakPtrVector<IfcWellKnownText>			m_WellKnownText_inverse;
 
 		// IfcProjectedCRS -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcIdentifier>						m_VerticalDatum;			//optional
-		shared_ptr<IfcIdentifier>						m_MapProjection;			//optional
-		shared_ptr<IfcIdentifier>						m_MapZone;					//optional
-		shared_ptr<IfcNamedUnit>						m_MapUnit;					//optional
+		shared_ptr<IfcIdentifier>				m_VerticalDatum;			//optional
+		shared_ptr<IfcIdentifier>				m_MapProjection;			//optional
+		shared_ptr<IfcIdentifier>				m_MapZone;					//optional
+		shared_ptr<IfcNamedUnit>				m_MapUnit;					//optional
 	};
 }

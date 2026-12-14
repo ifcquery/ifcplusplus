@@ -1,306 +1,384 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <Filter Include="Quelldateien">
-      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
-      <Extensions>cpp;c;cc;cxx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    <Filter Include="external">
+      <UniqueIdentifier>{494013b7-f7f0-5045-95a6-baef9e2a611c}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Headerdateien">
-      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
-      <Extensions>h;hpp;hxx;hm;inl;inc;xsd</Extensions>
+    <Filter Include="external\Carve">
+      <UniqueIdentifier>{967efbf7-73f2-5dd0-9ddb-ba830f61147f}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Ressourcendateien">
-      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
-      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    <Filter Include="external\utf8">
+      <UniqueIdentifier>{bf69430b-1ed5-577a-8c90-b01827b37e8c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="external\zip-master">
+      <UniqueIdentifier>{eba70952-1d30-503d-a990-0e245bccdc88}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="geometry">
+      <UniqueIdentifier>{ecc1ba30-e9a3-5472-91d3-68a8ba404b1d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="IFC4X3">
+      <UniqueIdentifier>{5d444b9b-b469-53d3-9838-db706ac27e6e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="model">
+      <UniqueIdentifier>{6bfcb27d-3cd9-52cc-b4af-d9188efa021d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="reader">
+      <UniqueIdentifier>{68955557-f6a9-5968-a127-b8714dd96fa8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="writer">
+      <UniqueIdentifier>{e03a1031-a893-5c21-a595-6aba2d666239}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="src\ifcpp\writer\WriterUtil.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\reader\ReaderUtil.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\StatusCallback.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\UnitConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\UnknownEntityException.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\StylesConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\AppearanceData.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\GeometryException.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\GeometrySettings.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\SceneGraphUtils.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\StatusCallback.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\UnitConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\UnknownEntityException.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\reader\ReaderUtil.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\writer\WriterUtil.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\ConverterOSG.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\CSG_Adapter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\CurveConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\FaceConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\GeomDebugDump.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\GeometryConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\GeometryInputData.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\GeomUtils.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\IncludeCarveHeaders.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\PlacementConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\PointConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\ProfileCache.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\ProfileConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\RepresentationConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\SolidModelConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\SplineConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\Sweeper.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\TessellatedItemConverter.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\BuildingException.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\BuildingGuid.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\BuildingModel.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\BuildingObject.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\BasicTypes.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\AttributeObject.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\model\GlobalDefines.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\IFC4\EntityFactory.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\IFC4\TypeFactory.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\reader\ReaderSTEP.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\writer\WriterSTEP.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\reader\AbstractReader.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\MeshSimplifier.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\MeshOps.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\geometry\MeshNormalizer.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\IFC4X3\EntityFactory.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ifcpp\IFC4X3\TypeFactory.h">
-      <Filter>Headerdateien</Filter>
-    </ClInclude>
-  </ItemGroup>
-  <ItemGroup>
-    <ClCompile Include="src\ifcpp\model\UnitConverter.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\reader\ReaderUtil.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\model\BuildingModel.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\model\AttributeObject.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\reader\ReaderSTEP.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\writer\WriterSTEP.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\writer\WriterUtil.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\model\BuildingGuid.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
     <ClCompile Include="src\ifcpp\IFC4X3\EntityFactory.cpp">
-      <Filter>Quelldateien</Filter>
+      <Filter>IFC4X3</Filter>
     </ClCompile>
     <ClCompile Include="src\ifcpp\IFC4X3\TypeFactory.cpp">
-      <Filter>Quelldateien</Filter>
+      <Filter>IFC4X3</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\common\geometry.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\model\AttributeObject.cpp">
+      <Filter>model</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\aabb.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\model\BuildingGuid.cpp">
+      <Filter>model</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\carve.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\model\BuildingModel.cpp">
+      <Filter>model</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\convex_hull.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\model\BuildingObject.cpp">
+      <Filter>model</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\csg.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\model\ParallelLoop.cpp">
+      <Filter>model</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\csg_collector.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\model\StepObjectAllocator.cpp">
+      <Filter>model</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\edge.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\model\UnitConverter.cpp">
+      <Filter>model</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\face.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\reader\MappedFile.cpp">
+      <Filter>reader</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\geom.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\reader\OlderVersions.cpp">
+      <Filter>reader</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\geom2d.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\reader\ReaderSTEP.cpp">
+      <Filter>reader</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\geom3d.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\reader\ReaderUtil.cpp">
+      <Filter>reader</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\intersect.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\writer\WriterSTEP.cpp">
+      <Filter>writer</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\intersection.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\writer\WriterUtil.cpp">
+      <Filter>writer</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\intersect_classify_edge.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\geometry\AlignmentCurve.cpp">
+      <Filter>geometry</Filter>
     </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\intersect_classify_group.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\intersect_face_division.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\intersect_group.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\intersect_half_classify_group.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\math.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\mesh.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\octree.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\pointset.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\polyhedron.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\polyline.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\shewchuk_predicates.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\tag.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\timing.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\triangle_intersection.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\external\Carve\src\lib\triangulator.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\geometry\MeshOps.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\geometry\GeometryInputData.cpp">
-      <Filter>Quelldateien</Filter>
+    <ClCompile Include="src\ifcpp\geometry\BoxTree.cpp">
+      <Filter>geometry</Filter>
     </ClCompile>
     <ClCompile Include="src\ifcpp\geometry\CSG_Adapter.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\geometry\MeshSimplifier.cpp">
-      <Filter>Quelldateien</Filter>
-    </ClCompile>
-    <ClCompile Include="src\ifcpp\geometry\SolidModelConverter.cpp">
-      <Filter>Quelldateien</Filter>
+      <Filter>geometry</Filter>
     </ClCompile>
     <ClCompile Include="src\ifcpp\geometry\CurveConverter.cpp">
-      <Filter>Quelldateien</Filter>
+      <Filter>geometry</Filter>
     </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\FaceBuilder.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\FaceConverter.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\GeomDebugDump.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\GeometryConverter.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\GeometryInputData.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\GeomUtils.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\MeshBoolean.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\MeshOps.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\MeshRepair.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\MeshSetCache.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\PlacementConverter.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\PointConverter.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\PolygonMesh.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\PolygonTriangulator.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\PolyInputCache3D.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\ProfileCache.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\ProfileConverter.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\RepresentationConverter.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\SolidModelConverter.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\SplineConverter.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\StylesConverter.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\SurfaceMapping.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\SurfaceTriangulator.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\Sweeper.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\TriangleOptimizer.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\external\Carve\src\lib\mesh.cpp">
+      <Filter>external\Carve</Filter>
+    </ClCompile>
+    <ClCompile Include="src\external\zip-master\zip.c">
+      <Filter>external\zip-master</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\ifcpp\IFC4X3\EntityFactory.h">
+      <Filter>IFC4X3</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\IFC4X3\TypeFactory.h">
+      <Filter>IFC4X3</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\AlignmentCurve.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\BoxTree.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\ConverterOSG.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\CSG_Adapter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\CurveConverter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\FaceBuilder.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\FaceConverter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\GeomDebugDump.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\GeometryConverter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\GeometryInputData.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\GeometrySettings.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\GeomUtils.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\IncludeCarveHeaders.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\MeshBoolean.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\MeshOps.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\MeshRepair.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\MeshSetCache.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\PlacementConverter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\PointConverter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\PolygonMesh.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\PolygonTriangulator.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\PolyInputCache3D.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\ProfileCache.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\ProfileConverter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\RecursionGuard.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\RepresentationConverter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\SceneGraphUtils.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\SolidModelConverter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\SplineConverter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\StylesConverter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\SurfaceMapping.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\SurfaceTriangulator.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\Sweeper.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\TriangleOptimizer.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\AttributeObject.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\BasicTypes.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\BuildingException.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\BuildingGuid.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\BuildingModel.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\BuildingObject.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\GlobalDefines.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\IdMap.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\InverseAttributes.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\List2D.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\ParallelLoop.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\ParallelProgress.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\StatusCallback.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\StepObjectAllocator.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\UnitConverter.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\WeakPtrVector.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\reader\MappedFile.h">
+      <Filter>reader</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\reader\OlderVersions.h">
+      <Filter>reader</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\reader\ReaderSTEP.h">
+      <Filter>reader</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\reader\ReaderUtil.h">
+      <Filter>reader</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\writer\StepStream.h">
+      <Filter>writer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\writer\WriterSTEP.h">
+      <Filter>writer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\writer\WriterUtil.h">
+      <Filter>writer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\Carve\src\include\carve\aabb.hpp">
+      <Filter>external\Carve</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\Carve\src\include\carve\carve.hpp">
+      <Filter>external\Carve</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\Carve\src\include\carve\geom.hpp">
+      <Filter>external\Carve</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\Carve\src\include\carve\geom3d.hpp">
+      <Filter>external\Carve</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\Carve\src\include\carve\input.hpp">
+      <Filter>external\Carve</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\Carve\src\include\carve\math_constants.hpp">
+      <Filter>external\Carve</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\Carve\src\include\carve\matrix.hpp">
+      <Filter>external\Carve</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\Carve\src\include\carve\mesh.hpp">
+      <Filter>external\Carve</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\utf8.h">
+      <Filter>external\utf8</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\zip-master\miniz.h">
+      <Filter>external\zip-master</Filter>
+    </ClInclude>
+    <ClInclude Include="src\external\zip-master\zip.h">
+      <Filter>external\zip-master</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

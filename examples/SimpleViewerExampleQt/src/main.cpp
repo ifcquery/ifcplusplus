@@ -16,96 +16,48 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 */
 
 #include <iostream>
-#include <string>
-
-#include <QtCore/qglobal.h>
 #include <QApplication>
-#include <osgViewer/CompositeViewer>
-
-#include <ifcpp/model/BuildingException.h>
+#include <QStyleHints>
 #include "gui/MainWindow.h"
 #include "gui/OpenFileWidget.h"
 #include "IfcPlusPlusSystem.h"
-#include "IncludeGeometryHeaders.h"
 
+//\brief An exception in an event handler does not stop the application
 class IfcPlusPlusApplication : public QApplication
 {
 public:
-	IfcPlusPlusApplication( int &argc, char **argv ) : QApplication( argc, argv )
+	using QApplication::QApplication;
+
+	bool notify( QObject* receiver, QEvent* event ) override
 	{
-	}
-	~IfcPlusPlusApplication(){}
-protected:
-	virtual bool notify( QObject* receiver, QEvent* e )
-	{
-		bool errRet = false;
-		bool tmp;
 		try
 		{
-			tmp = QApplication::notify (receiver, e);
+			return QApplication::notify( receiver, event );
 		}
-		catch( std::exception& e )
+		catch( const std::exception& e )
 		{
-			std::cout << "IfcPlusPlusApplication: exception occurred : " << e.what() << std::endl;
+			std::cerr << "IfcPlusPlusApplication: exception occurred: " << e.what() << std::endl;
+			return false;
 		}
-		catch( std::exception* e )
-		{
-			std::cout << "IfcPlusPlusApplication: exception occurred : " << e->what() << std::endl;
-		}
-		catch(...)
-		{
-			std::cout << "IfcPlusPlusApplication: exception occurred. " << std::endl;
-		}
-		return errRet;
 	}
 };
 
-int main(int argc, char *argv[])
+//\brief The path of an IFC file can be given as argument
+int main( int argc, char* argv[] )
 {
-	IfcPlusPlusApplication app(argc, argv);
-	IfcPlusPlusSystem* sys = new IfcPlusPlusSystem();
-	MainWindow* window = new MainWindow( sys );
-	app.connect( window,	SIGNAL(signalMainWindowClosed()),	&app,	SLOT(quit()) );
-	window->show();
-
-#ifdef _DEBUG
-	GeomDebugDump::clearMeshsetDump();
+	IfcPlusPlusApplication app( argc, argv );
+#if QT_VERSION >= QT_VERSION_CHECK( 6, 8, 0 )
+	// styles.css contains only light colors. Without this line, text is white on light background if Windows uses the dark mode
+	app.styleHints()->setColorScheme( Qt::ColorScheme::Light );
 #endif
+	IfcPlusPlusSystem system;
+	MainWindow window( &system );
+	window.show();
 
-	if( argc > 1 )
+	const QStringList arguments = QCoreApplication::arguments();
+	if( arguments.size() > 1 )
 	{
-		std::string arg1 = argv[1];
-		
-		if( arg1.length() > 4 )
-		{
-			std::string file_type = arg1.substr(arg1.find_last_of(".") + 1);
-			std::transform( file_type.begin(), file_type.end(), file_type.begin(), []( unsigned char c ) -> unsigned char { return std::toupper( c ); } );
-
-			if( file_type.compare( "IFC" ) == 0 || file_type.compare( "STP" ) == 0  )
-			{
-				QString path(arg1.c_str());
-				window->getOpenFileWidget()->loadIfcFile( path );
-			}
-		}
+		window.getOpenFileWidget()->loadIfcFile( arguments[1] );
 	}
-
-	int re=0;
-	try
-	{
-		re = app.exec();
-	}
-	catch( BuildingException& e )
-	{
-		std::cout << "BuildingException in app.exec(): " << e.what();
-	}
-	catch( std::exception& e )
-	{
-		std::cout << "std::exception in app.exec(): " << e.what();
-	}
-	catch( std::exception* e )
-	{
-		std::cout << "std::exception in app.exec(): " << e->what();
-	}
-
-	return re;
+	return app.exec();
 }

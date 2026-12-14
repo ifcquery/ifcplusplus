@@ -17,9 +17,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#pragma warning (disable: 4250 4251 4996)
-#ifndef BOOST_CONFIG_SUPPRESS_OUTDATED_MESSAGE
-	#define BOOST_CONFIG_SUPPRESS_OUTDATED_MESSAGE
+#ifdef _MSC_VER
+	// exported classes have members of the standard library. This is no problem as long as the library and the application use the same compiler
+	#pragma warning (disable: 4251)
 #endif
 
 // IFCQUERY_LIB needs to be defined in the settings of the library (IfcPlusPlus). Do not define IFCQUERY_LIB in your application though

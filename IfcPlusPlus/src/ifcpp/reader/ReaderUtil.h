@@ -17,818 +17,248 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <algorithm>
-#include <charconv>
-#include <iostream>
-#include <filesystem>
-#include <limits>
-#include <map>
+#include <cstdint>
+#include <set>
 #include <string>
-#include <sstream>
-#include <stdexcept>
-#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 #include "ifcpp/model/BasicTypes.h"
-#include "ifcpp/model/BuildingException.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "ifcpp/IFC4X3/TypeFactory.h"
 
-#ifdef _MSC_VER
-#include <cstdio>
-#include <cstring>
-#pragma warning(disable : 4996)
-#endif
+//\brief Converts a wide string to UTF-8
+IFCQUERY_EXPORT std::string wstring2string( const std::wstring& str );
+//\brief Converts UTF-8 to a wide string. If str is not valid UTF-8, each byte is treated as one ISO 8859-1 character.
+IFCQUERY_EXPORT std::wstring string2wstring( const std::string& str );
+//\brief Compares two strings, ignoring upper and lower case of ASCII characters
+IFCQUERY_EXPORT bool std_iequal( std::string_view a, std::string_view b );
+IFCQUERY_EXPORT void convertStringToUpperCase( std::string& str );
+//\brief Returns for example .ifc
+IFCQUERY_EXPORT std::string getFileExtension( const std::string& path );
 
-void readBoolList( const std::string& str, std::vector<bool>& vec );
-void readIntegerList( const std::string& str, std::vector<int>& vec );
-void readIntegerList2D( const std::string& str, std::vector<std::vector<int> >& vec );
-void readIntegerList3D( const std::string& str, std::vector<std::vector<std::vector<int> > >& vec );
-void readRealList( const std::string& str, std::vector<double>& vec );
-void readRealArray( const std::string& str, double(&vec)[3] );
-void readRealList2D( const std::string& str, std::vector<std::vector<double> >& vec );
-void readRealList3D( const std::string& str, std::vector<std::vector<std::vector<double> > >& vec );
-void readBinary( const std::string& str, std::string& target );
-void readBinaryString(const std::string& attribute_value, std::string& target);
-void readBinaryList( const std::string& str, std::vector<std::string>& vec );
-void readStringList( const std::string& str, std::vector<std::string>& vec );
-
-IFCQUERY_EXPORT void tokenizeEntityArguments( const std::string& argument_str, std::vector<std::string>& entity_arguments );
-IFCQUERY_EXPORT void tokenizeEntityArguments( const std::string& argument_str, std::vector<std::string>& entity_arguments );
-void tokenizeInlineArgument(std::string arg, std::string& keyword, std::string& inline_arg);
-void tokenizeList( std::string& list_str, std::vector<std::string>& list_items );
-void tokenizeEntityList( std::string& list_str, std::vector<int>& list_items );
-void findLeadingTrailingParanthesis(char* ch, char*& pos_opening, char*& pos_closing);
-void findEndOfString(const char*& stream_pos);
-bool findEndOfStepLine(char* ch, char*& pos_end);
-void checkOpeningClosingParenthesis(const char* ch_check);
-std::istream& bufferedGetline(std::istream& is, std::string& t);
-std::istream& bufferedGetStepLine(std::istream& inputStream, std::string& lineOut);
-
-IFCQUERY_EXPORT std::string wstring2string(const std::wstring& str);
-IFCQUERY_EXPORT std::wstring string2wstring(const std::string& inputString);
-IFCQUERY_EXPORT bool std_iequal(const std::string& a, const std::string& b);
-
-inline void convertStringToUpperCase( std::string& a)
+/*\struct StepReadContext
+  \brief Data that is needed to read the attributes of entities: the entities that can be referenced, and the errors that occur.
+  If entities are read in parallel, each thread needs its own context.
+*/
+struct IFCQUERY_EXPORT StepReadContext
 {
-	std::transform(a.begin(), a.end(), a.begin(), [](char c) {return static_cast<char>(std::toupper(c)); });
+	explicit StepReadContext( const BuildingModelMapType<int, shared_ptr<BuildingEntity> >& map_entities ) : m_map_entities( map_entities ) {}
+
+	//\brief Adds an error of the current entity
+	void addError( const std::string& text );
+
+	//\brief Adds an error that can occur in a lot of entities. Only the first error with the same key is kept.
+	void addErrorOnce( const std::string& key, const std::string& text );
+
+	//\brief Adds the errors of another context
+	void addErrors( const StepReadContext& other );
+
+	const BuildingModelMapType<int, shared_ptr<BuildingEntity> >& m_map_entities;
+	const BuildingEntity* m_current_entity = nullptr;
+	std::vector<std::pair<std::string, std::string> > m_errors;		// key (empty in case of addError) and text
+	std::unordered_set<std::string> m_error_keys;
+	std::set<int> m_entity_ids_not_found;
+};
+
+//\brief Decodes the content of a STEP string (without the enclosing apostrophes) to UTF-8
+IFCQUERY_EXPORT void decodeStepString( std::string_view step_string, std::string& target );
+
+//\brief Returns the position behind the closing apostrophe of the string that begins at position
+size_t findEndOfStepString( std::string_view text, size_t position );
+
+//\brief Splits for example 'a',$,(1.,2.) into 'a' and $ and (1.,2.)
+void splitStepArguments( std::string_view text, std::vector<std::string_view>& args );
+
+//\brief true if the attribute has no value: $ (undefined) or * (derived)
+inline bool isNullArgument( std::string_view arg )
+{
+	return arg.empty() || ( arg.size() == 1 && ( arg[0] == '$' || arg[0] == '*' ) );
 }
 
-inline std::string getFileExtension(std::string path)
+/*\class StepListReader
+  \brief Takes the items one by one from a list like (#1,#2) or ('a',IFCLABEL('b'),$)
+*/
+class StepListReader
 {
-#ifdef _MSC_VER
-	return std::filesystem::path(string2wstring(path)).extension().string();
-#else
-	return std::filesystem::path(path).extension().string();
-#endif
-}
+public:
+	explicit StepListReader( std::string_view list );
+	size_t size() const { return m_num_items; }
 
-IFCQUERY_EXPORT void decodeArgumentString(const std::string& argument_str, std::string& arg_out);
-IFCQUERY_EXPORT void decodeArgumentStrings( const std::vector<std::string>& entity_arguments, std::vector<std::string>& args_out );
+	//\brief Returns the next item. This function can be called size() times.
+	std::string_view next();
 
-void readBool(const std::string& attribute_value, bool& target);
-void readLogical(const std::string& attribute_value, LogicalEnum& target);
-inline int readInteger(const std::string& str)
-{
-#ifdef _DEBUG
-	for (auto c : str)
-	{
-		if (!isdigit(c) && c != '-' && c != '.') { // 1. is not an integer, but sometimes appears in IFC files as integer
-			std::cout << "can't convert to int: " << str << std::endl;
-		}
-	}
-#endif
-	return std::stoi(str);
-}
-inline void readInteger(const std::string& str, int& result)
-{
-#ifdef _DEBUG
-	for (auto c : str)
-	{
-		if (!isdigit(c) && c != '-') {
-			std::cout << "can't convert to int" << std::endl;
-		}
-	}
-#endif
-	result = std::stoi(str);
-}
+private:
+	std::string_view m_remaining_text;
+	size_t m_num_items = 0;
+};
 
-// locale independent replacement of std::stod: STEP reals always use '.' as decimal separator, whatever the process C locale is
-inline double stringToDouble(const std::string& str)
-{
-	const char* first = str.data();
-	const char* last = first + str.size();
-	while (first != last && isspace(static_cast<unsigned char>(*first))) { ++first; }
-	if (first != last && *first == '+') { ++first; }
-	double result = 0;
-#ifdef __cpp_lib_to_chars
-	std::from_chars_result conversion = std::from_chars(first, last, result);
-	if (conversion.ec == std::errc::invalid_argument)
-	{
-		throw std::invalid_argument("stringToDouble: no conversion: " + str);
-	}
-	if (conversion.ec == std::errc::result_out_of_range)
-	{
-		throw std::out_of_range("stringToDouble: out of range: " + str);
-	}
-#else
-	std::istringstream stream(std::string(first, last));
-	stream.imbue(std::locale::classic());
-	stream >> result;
-	if (stream.fail())
-	{
-		throw std::invalid_argument("stringToDouble: no conversion: " + str);
-	}
-#endif
-	return result;
-}
+// Single values. If the value can not be read, an error is added to the context, and the return value is false.
+bool readValue( std::string_view arg, bool& value, StepReadContext& context );
+bool readValue( std::string_view arg, LogicalEnum& value, StepReadContext& context );
+bool readValue( std::string_view arg, int& value, StepReadContext& context );
+bool readValue( std::string_view arg, double& value, StepReadContext& context );
+bool readValue( std::string_view arg, std::string& value, StepReadContext& context );
 
-void readIntegerValue(const std::string& str, int& int_value);
-void readReal(const std::string& attribute_value, double& target);
-void readString(const std::string& attribute_value, std::string& target);
+// Lists of numbers, for example (1.,2.,3.) or ((1,2,3),(4,5,6))
+void readNumberList( std::string_view arg, std::vector<int>& target, StepReadContext& context );
+void readNumberList( std::string_view arg, std::vector<double>& target, StepReadContext& context );
+void readNumberList( std::string_view arg, List2D<int>& target, StepReadContext& context );
+void readNumberList( std::string_view arg, List2D<double>& target, StepReadContext& context );
+//\brief Reads up to 3 numbers, the remaining ones are set to NaN
+void readNumberList( std::string_view arg, double( &target )[3], StepReadContext& context );
 
+//\brief Returns the index of a value like .STANDARD. in enum_names. If it does not exist, an error is added to the context, and the return value is -1.
+int findEnumValue( std::string_view arg, const std::string_view* enum_names, size_t num_enum_names, const char* enum_type_name, StepReadContext& context );
+
+//\brief Returns the entity for a reference like #12. If it does not exist, an error is added to the context, and the return value is nullptr.
+const shared_ptr<BuildingEntity>* findEntity( std::string_view reference, StepReadContext& context );
+
+//\brief Adds an error for a reference to an entity that has the wrong type
+void addWrongReferenceError( const BuildingEntity& referenced_entity, StepReadContext& context );
+
+//\brief Adds an error for a reference like #12 or a value like IFCLABEL('text') which is not allowed for the attribute
+void addWrongTypeError( std::string_view arg, const BuildingObject& object, StepReadContext& context );
+
+//\brief Creates a TYPE object with a single value. The result is nullptr if there is no value.
 template<typename T>
-void readTypeOfIntegerList( const std::string& str, std::vector<shared_ptr<T> >& target_vec )
+shared_ptr<T> readTypeObject( std::string_view arg, StepReadContext& context )
 {
-	// example: (38,12,4)
-	char const* ch = str.c_str();
-	char const* last_token = nullptr;
-
-	// ignore leading space or opening parenthesis
-	while( *ch != '\0' )
+	if( isNullArgument( arg ) )
 	{
-		if( *ch == '(' )
-		{
-			checkOpeningClosingParenthesis( ch );
-			++ch;
-			last_token = ch;
-			break;
-		}
-		else if( isspace( *ch ) )	{	++ch; }
-		else { break; }
+		return shared_ptr<T>();
 	}
-	
-	while( *ch != '\0' )
+	shared_ptr<T> type_object = makeStepObject<T>();
+	return readValue( arg, type_object->m_value, context ) ? type_object : shared_ptr<T>();
+}
+
+//\brief Creates an object of an enumeration type. The result is nullptr if there is no value, or if the value is not known.
+template<typename T, size_t N>
+shared_ptr<T> readEnumObject( std::string_view arg, const std::string_view( &enum_names )[N], const char* enum_type_name, StepReadContext& context )
+{
+	const int value = isNullArgument( arg ) ? -1 : findEnumValue( arg, enum_names, N, enum_type_name, context );
+	if( value < 0 )
 	{
-		if( isspace(*ch) )
-		{
-			++ch;
-			continue;
-		}
-
-		while( *ch != ',' && *ch != '\0' && *ch != ')' )
-		{
-			++ch;
-		}
-
-		if( last_token != nullptr )
-		{
-			size_t length_str = ch - last_token;
-			if( length_str > 0 )
-			{
-				std::string int_str(last_token, length_str);
-				int int_value = 0;
-				try
-				{
-					int_value = std::stoi(int_str);
-				}
-				catch( std::exception&  )
-				{
-#ifdef _DEBUG
-					std::cout << "bad number: " << int_str << std::endl;
-#endif
-				}
-				target_vec.push_back(shared_ptr<T>(new T(int_value)));
-			}
-		}
-
-		if( *ch == '\0' )
-		{
-			break;
-		}
-		
-		if( *ch == ')' )
-		{
-			break;
-		}
-#ifdef _DEBUG
-		if( *ch != ',' )
-		{
-			std::cout << __FUNC__ << ": *ch != ','" << std::endl;
-		}
-#endif
-
-		++ch;
-		last_token = ch;
+		return shared_ptr<T>();
 	}
+	shared_ptr<T> type_object = makeStepObject<T>();
+	type_object->m_enum = static_cast<decltype( type_object->m_enum )>( value );
+	return type_object;
 }
 
 template<typename T>
-void readTypeOfIntegerList2D( const std::string& str, std::vector<std::vector<shared_ptr<T> > >& target_vec )
+void readEntityReference( std::string_view arg, shared_ptr<T>& target, StepReadContext& context )
 {
-	// example: ((8,12,4),(58,10,34),(18,10,4))
-	char const* ch = str.c_str();
-
-	const size_t argsize = str.size();
-	if( argsize == 0 )
+	target.reset();
+	if( isNullArgument( arg ) )
 	{
 		return;
 	}
-
-	//Optional lists can be represented by a $ sign
-	if( ch[0] == '$' )
-		return;
-
-	if( ch[0] != '(' )
+	if( const shared_ptr<BuildingEntity>* entity = findEntity( arg, context ) )
 	{
-		throw BuildingException( "string does not start with (", __FUNC__ );
-	}
-	size_t i = 0;
-	size_t last_token = 1;
-	int num_par_open = 0;
-	while( i<argsize )
-	{
-		if( ch[i] == ',' )
+		T* const referenced_object = fastDynamicCast<T>( entity->get() );
+		if( !referenced_object )
 		{
-			if( num_par_open == 1 )
-			{
-				target_vec.resize( target_vec.size()+1 );
-				std::string s = str.substr( last_token, i-last_token );
-				readTypeOfIntegerList( s, target_vec.back() );
-				last_token = i+1;
-			}
-		}
-		else if( ch[i] == '(' )
-		{
-			++num_par_open;
-		}
-		else if( ch[i] == ')' )
-		{
-			--num_par_open;
-			if( num_par_open == 0 )
-			{
-				// closing parenthesis found
-				target_vec.resize( target_vec.size()+1 );
-				std::string s = str.substr( last_token, i-last_token );
-				readTypeOfIntegerList( s, target_vec.back() );
-				return;
-			}
-		}
-		++i;
-	}
-
-	// no closing parenthesis found
-	std::stringstream err;
-	err << "no closing parenthesis found: " << str << std::endl;
-	throw BuildingException( err.str(), __FUNC__ );
-}
-
-template<typename T>
-void readTypeOfRealList( const std::string& str, std::vector<shared_ptr<T> >& target_vec )
-{
-	// example: (.38,12.0,.04)
-	char const* ch = str.c_str();
-	char const* last_token = nullptr;
-
-	// ignore leading space or opening parenthesis
-	while( *ch != '\0' )
-	{
-		if( *ch == '(' )
-		{
-			checkOpeningClosingParenthesis( ch );
-			++ch;
-			last_token = ch;
-			break;
-		}
-		else if( isspace( *ch ) )	{	++ch; }
-		else { break; }
-	}
-
-	while( *ch != '\0' )
-	{
-		if( isspace(*ch) )
-		{
-			++ch;
-			continue;
-		}
-
-		while( *ch != ',' && *ch != '\0' && *ch != ')' )
-		{
-			++ch;
-		}
-
-		if( last_token != nullptr )
-		{
-			size_t length_str = ch - last_token;
-			if( length_str > 0 )
-			{
-				std::string double_str(last_token, length_str);
-				double real_value = 0;
-				try
-				{
-					real_value = stringToDouble(double_str);
-				}
-				catch( std::exception&  )
-				{
-
-				}
-
-				target_vec.push_back(shared_ptr<T>(new T(real_value)));
-			}
-		}
-
-		if( *ch == '\0' )
-		{
-			break;
-		}
-		
-		if( *ch == ')' )
-		{
-			break;
-		}
-#ifdef _DEBUG
-		if( *ch != ',' )
-		{
-			std::cout << __FUNC__ << ": *ch != ','" << std::endl;
-		}
-#endif
-
-		++ch;
-		last_token = ch;
-	}
-}
-
-template<typename T>
-void readTypeOfRealList2D( const std::string& str, std::vector<std::vector<shared_ptr<T> > >& target_vec )
-{
-	// example: ((.38,12.0,.04),(.38,1.0,346.0),(1.8,1.0,.04))
-	char const* ch = str.c_str();
-
-	const size_t argsize = str.size();
-	if( argsize == 0 )
-	{
-		return;
-	}
-
-	//Optional lists can be represented by a $ sign
-	if( ch[0] == '$' )
-		return;
-
-	if( ch[0] != '(' )
-	{
-		throw BuildingException( "string does not start with (", __FUNC__ );
-	}
-	size_t i=0;
-	size_t last_token = 1;
-	int num_par_open = 0;
-	while( i<argsize )
-	{
-		if( ch[i] == ',' )
-		{
-			if( num_par_open == 1 )
-			{
-				target_vec.resize(target_vec.size()+1);
-				std::string s = str.substr( last_token, i-last_token );
-				readTypeOfRealList( s, target_vec.back() );
-				last_token = i+1;
-			}
-		}
-		else if( ch[i] == '(' )
-		{
-			++num_par_open;
-		}
-		else if( ch[i] == ')' )
-		{
-			--num_par_open;
-			if( num_par_open == 0 )
-			{
-				// closing parenthesis found
-				target_vec.resize(target_vec.size()+1);
-				std::string s = str.substr( last_token, i-last_token );
-				readTypeOfRealList( s, target_vec.back() );
-				return;
-			}
-		}
-		++i;
-	}
-
-	// no closing parenthesis found
-	std::stringstream err;
-	err << "no closing parenthesis found: " << str << std::endl;
-	throw BuildingException( err.str(), __FUNC__ );
-}
-
-template<typename T>
-void readTypeOfStringList( const char* str, std::vector<shared_ptr<T> >& target_vec )
-{
-	// example: ('Tahoma')
-	const char* ch = str;
-	const char* last_token = nullptr;
-
-	// ignore leading space or opening parenthesis
-	while( *ch != '\0' )
-	{
-		if( *ch == '(' )
-		{
-			checkOpeningClosingParenthesis( ch );
-			++ch;
-			last_token = ch;
-			break;
-		}
-		else if( isspace( *ch ) ) { ++ch; }
-		else { break; }
-	}
-
-	while( *ch != '\0' )
-	{
-		if( isspace( *ch ) )
-		{
-			// ignore leading space characters
-			++ch;
-			continue;
-		}
-
-		if ( *ch == '\'' )
-			findEndOfString( ch );
-
-		while( *ch != ',' && *ch != '\0' && *ch != ')' )
-		{
-			++ch;
-		}
-
-		if( last_token != nullptr )
-		{
-			size_t length_str = ch - last_token;
-			if( length_str > 0 )
-			{
-				std::string str_value( last_token, length_str );
-				if (length_str > 1)
-				{
-					if (str_value.front() == '\'' && str_value.back() == '\'')
-					{
-						// "'Tahoma'" -> "Tahoma"
-						str_value = str_value.substr(1, str_value.size() - 2);
-					}
-				}
-				target_vec.push_back( shared_ptr<T>( new T( str_value ) ) );
-			}
-		}
-
-		if( *ch == '\0' )
-		{
-			break;
-		}
-
-		if( *ch == ')' )
-		{
-			break;
-		}
-#ifdef _DEBUG
-		if( *ch != ',' )
-		{
-			std::cout << __FUNC__ << ": *ch != ','" << std::endl;
-		}
-#endif
-
-		++ch;
-		last_token = ch;
-	}
-}
-
-template<typename T>
-void readTypeOfStringList( const std::string& str, std::vector<shared_ptr<T> >& target_vec )
-{
-	char* ch = (char*)str.c_str();
-	readTypeOfStringList( ch, target_vec );
-}
-
-template<typename T>
-void readEntityReference( const std::string& str, shared_ptr<T>& target, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& mapEntities,
-	std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound)
-{
-	if( str.length() == 0)
-	{
-		return;
-	}
-	if( str.at(0) == '#' )
-	{
-		int tag = std::stoi( str.substr( 1 ) );
-		BuildingModelMapType<int,shared_ptr<BuildingEntity> >::const_iterator it_entity = mapEntities.find( tag );
-		if( it_entity != mapEntities.end() )
-		{
-			shared_ptr<BuildingEntity> found_obj = it_entity->second;
-			target = dynamic_pointer_cast<T>(found_obj);
-		}
-		else
-		{
-			entityIdNotFound.insert(tag);
-		}
-	}
-	else if( str.compare("$")==0 )
-	{
-		
-	}
-	else if( str.compare("*")==0 )
-	{
-
-	}
-	else
-	{
-		errorStream << __FUNC__ << ": unexpected argument" << std::endl;
-	}
-}
-
-template<typename T>
-void readTypeList( const std::string arg_complete, std::vector<shared_ptr<T> >& vec, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& mapEntities,
-	std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound)
-{
-	// example: (IFCPARAMETERVALUE(0.5),*,IFCPARAMETERVALUE(2.0))
-	char* pos_opening = nullptr;
-	char* pos_closing = nullptr;
-	char* ch = (char*)arg_complete.c_str();
-	findLeadingTrailingParanthesis( ch, pos_opening, pos_closing );
-	if( pos_opening == nullptr || pos_closing == nullptr )
-	{
-		if( arg_complete.compare("$") == 0 )
-		{
-			// empty list
+			addWrongReferenceError( **entity, context );
 			return;
 		}
-		std::stringstream err;
-		err << "num_opening != num_closing : " << arg_complete.c_str() << std::endl;
-		throw BuildingException( err.str(), __FUNC__ );
-	}
-	std::string arg( pos_opening+1, pos_closing-pos_opening-1 );
-	std::vector<std::string> list_items;
-	tokenizeList( arg, list_items );
-
-	for( size_t i=0; i<list_items.size(); ++i )
-	{
-		std::string& item = list_items[i];
-		shared_ptr<T> type_obj = T::createObjectFromSTEP( item, mapEntities, errorStream, entityIdNotFound );
-		if( type_obj )
-		{
-			vec.push_back( type_obj );
-		}
+		target = shared_ptr<T>( *entity, referenced_object );
 	}
 }
 
-template<typename select_t>
-void readSelectType( const std::string& item, shared_ptr<select_t>& result, const std::string& defaultType,
-	const std::unordered_map<int, shared_ptr<BuildingEntity> >& mapEntities, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound)
-{
-	char* ch = (char*)item.c_str();
-	if( *ch == '#' )
-	{
-		++ch;
-		const int id = std::stoi( ch );
-		auto it_entity = mapEntities.find( id );
-		if( it_entity != mapEntities.end() )
-		{
-			shared_ptr<BuildingEntity> found_obj = it_entity->second;
-			result = dynamic_pointer_cast<select_t>(found_obj);
-		}
-		else
-		{
-			entityIdNotFound.insert(id);
-		}
-		return;
-	}
-	
-	// could be type like IFCPARAMETERVALUE(90)
-	std::string type_name;
-	std::string inline_arg;
-	tokenizeInlineArgument( item, type_name, inline_arg );
+//\brief Reads either a reference like #12 or a value with type name like IFCLABEL('text'), without checking the type
+shared_ptr<BuildingObject> readEntityOrTypedValue( std::string_view arg, StepReadContext& context );
 
-	if(type_name.size() == 0 )
-	{
-		return;
-	}
-
-	convertStringToUpperCase(type_name);
-	
-	shared_ptr<BuildingObject> type_instance = IFC4X3::TypeFactory::createTypeObject(type_name.c_str(), inline_arg, mapEntities, errorStream, entityIdNotFound );
-	if( type_instance )
-	{
-		result = dynamic_pointer_cast<select_t>(type_instance);
-		return;
-	}
-	else if (defaultType.size() > 0)
-	{
-		if (inline_arg.size() == 0 && type_name.size() > 0)
-		{
-			inline_arg = type_name;
-		}
-		shared_ptr<BuildingObject> type_instance = IFC4X3::TypeFactory::createTypeObject(defaultType.c_str(), inline_arg, mapEntities, errorStream, entityIdNotFound);
-		if (type_instance)
-		{
-			result = dynamic_pointer_cast<select_t>(type_instance);
-			return;
-		}
-	}
-
-	errorStream << "unhandled select argument: " << item << " in function readSelectType" << std::endl;
-}
-
-template<typename select_t>
-void readSelectList( const std::string& arg_complete, std::vector<shared_ptr<select_t> >& vec, const std::string& defaultType,
-	const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& mapEntities, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound)
-{
-	// example: (#287,#291,#295,#299) or (IfcLabel('label'),'',IfcLengthMeasure(2.0),#299)
-	char* pos_opening = nullptr;
-	char* pos_closing = nullptr;
-	char* ch = (char*)arg_complete.c_str();
-	findLeadingTrailingParanthesis( ch, pos_opening, pos_closing );
-	if( pos_opening == nullptr || pos_closing == nullptr )
-	{
-		if( arg_complete.compare("$") == 0 )
-		{
-			// empty list
-			return;
-		}
-		std::stringstream err;
-		err << "num_opening != num_closing : " << arg_complete.c_str() << std::endl;
-		throw BuildingException( err.str().c_str(), __FUNC__ );
-	}
-	std::string arg( pos_opening+1, pos_closing-pos_opening-1 );
-	std::vector<std::string> list_items;
-	tokenizeList( arg, list_items );
-	
-	for( size_t i=0; i<list_items.size(); ++i )
-	{
-		std::string& item = list_items[i];
-
-		shared_ptr<select_t> select_object;
-		try
-		{
-			readSelectType( item, select_object, defaultType, mapEntities, errorStream, entityIdNotFound );
-		}
-		catch( BuildingException& e )
-		{
-			errorStream << e.what();
-		}
-		if( select_object )
-		{
-			vec.push_back( select_object );
-		}
-	}
-}
-
+//\brief Reads a select type. Function is_select_type checks if an object is one of the possible types. T is the common base class of these types
 template<typename T>
-void readEntityReferenceList( const char* arg_complete, std::vector<shared_ptr<T> >& vec, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& mapEntities,
-	std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound)
+void readSelectType( std::string_view arg, shared_ptr<T>& target, bool( *is_select_type )( const BuildingObject& ), StepReadContext& context )
 {
-	// example: (#287,#291,#295,#299)
-	char* pos_opening = nullptr;
-	char* pos_closing = nullptr;
-	char* ch = (char*)arg_complete;
-	findLeadingTrailingParanthesis( ch, pos_opening, pos_closing );
-	if( pos_opening == nullptr || pos_closing == nullptr )
+	target.reset();
+	if( isNullArgument( arg ) )
 	{
-		if( arg_complete != nullptr )
-		{
-			if( *arg_complete == '$' )
-			{ 
-				// empty list
-				return;
-			}
-		}
-		errorStream << "num_opening != num_closing " << std::endl;
 		return;
 	}
-	std::string arg( pos_opening+1, pos_closing-pos_opening-1 );
-	std::vector<int> list_items;
-	tokenizeEntityList( arg, list_items );
-	
-	BuildingModelMapType<int,shared_ptr<BuildingEntity> >::const_iterator it_entity;
-	for( size_t i=0; i<list_items.size(); ++i )
+	const shared_ptr<BuildingObject> object = readEntityOrTypedValue( arg, context );
+	if( object && is_select_type( *object ) )
 	{
-		const int id = list_items[i];
-		it_entity = mapEntities.find( id );
-		if( it_entity != mapEntities.end() )
+		target = std::static_pointer_cast<T>( object );
+	}
+	else if( object )
+	{
+		addWrongTypeError( arg, *object, context );
+	}
+}
+
+//\brief Reads a list, without undefined items. readItem converts the text of an item to shared_ptr<T>
+template<typename T, typename ReadItem>
+void readObjectList( std::string_view arg, std::vector<shared_ptr<T> >& target, ReadItem readItem )
+{
+	StepListReader list( arg );
+	target.clear();
+	target.reserve( list.size() );
+	for( size_t ii = 0; ii < list.size(); ++ii )
+	{
+		if( shared_ptr<T> object = readItem( list.next() ) )
 		{
-			shared_ptr<BuildingEntity> found_obj = it_entity->second;
-			vec.push_back( dynamic_pointer_cast<T>(found_obj) );
-		}
-		else
-		{
-			entityIdNotFound.insert( id );
+			target.push_back( std::move( object ) );
 		}
 	}
 }
 
+//\brief Reads a list of references, for example (#287,#291,#295)
 template<typename T>
-void readEntityReferenceList( const std::string& str, std::vector<shared_ptr<T> >& vec, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& mapEntities,
-	std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound)
+void readEntityList( std::string_view arg, std::vector<shared_ptr<T> >& target, StepReadContext& context )
 {
-	// example: (#287,#291,#295,#299)
-	char* ch = (char*)str.c_str();
-	readEntityReferenceList( ch, vec, mapEntities, errorStream, entityIdNotFound);
+	readObjectList( arg, target, [&]( std::string_view item )
+		{
+			shared_ptr<T> entity;
+			readEntityReference( item, entity, context );
+			return entity;
+		} );
 }
 
+//\brief Reads a list of lists of references, for example ((#287,#291),(#295,#299))
 template<typename T>
-void readEntityReferenceList2D( const std::string& str, std::vector<std::vector<shared_ptr<T> > >& vec, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& mapEntities,
-	std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound)
+void readEntityList( std::string_view arg, std::vector<std::vector<shared_ptr<T> > >& target, StepReadContext& context )
 {
-	// example: ((#287,#291,#295,#299),(#287,#291,#295,#299))
-	char* ch = (char*)str.c_str();
-
-	const size_t argsize = str.size();
-	if( argsize == 0 )
+	StepListReader list( arg );
+	target.clear();
+	target.resize( list.size() );
+	for( std::vector<shared_ptr<T> >& row : target )
 	{
-		return;
+		readEntityList( list.next(), row, context );
 	}
-	
-	char* last_token = ch;
-	int num_par_open = 0;
-	while( *ch != '\0' )
-	{
-		if( *ch == ')' )
-		{
-			--num_par_open;
-			if( num_par_open == 0 )
-			{
-				// last list
-				vec.resize(vec.size()+1);
-				readEntityReferenceList( std::string( last_token, ch-last_token ), vec.back(), mapEntities, errorStream, entityIdNotFound );
-				return;
-			}
-		}
-		else if( *ch == '(' )
-		{
-			++num_par_open;
-			if( num_par_open == 1 )
-			{
-				last_token = ch+1;
-			}
-		}
-		else if( *ch == ',' )
-		{
-			if( num_par_open == 1 )
-			{
-				vec.resize(vec.size()+1);
-				readEntityReferenceList( std::string( last_token, ch-last_token ), vec.back(), mapEntities, errorStream, entityIdNotFound );
-				last_token = ch+1;
-			}
-		}
-		++ch;
-	}
-	// no closing parenthesis found
-	std::stringstream err;
-	err << "no closing parenthesis found: " << str << std::endl;
-	throw BuildingException( err.str(), __FUNC__ );
 }
 
+//\brief Reads a list of select types, for example (#287,IFCLABEL('label'),IFCLENGTHMEASURE(2.0))
 template<typename T>
-void readEntityReferenceList3D( const std::string& str, std::vector<std::vector<std::vector<shared_ptr<T> > > >& vec, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& mapEntities,
-	std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound)
+void readSelectTypeList( std::string_view arg, std::vector<shared_ptr<T> >& target, bool( *is_select_type )( const BuildingObject& ), StepReadContext& context )
 {
-	// example: (((#287,#291,#295,#299),(#287,#291,#295,#299)),((#287,#291,#295,#299),(#287,#291,#295,#299)))
-	const size_t argsize = str.size();
-	if( argsize < 8 )
-	{
-		return;
-	}
-	
-	int num_par_open = 0;
-	char* ch = (char*)str.c_str();
-	char* last_token = ch;
+	readObjectList( arg, target, [&]( std::string_view item )
+		{
+			shared_ptr<T> object;
+			readSelectType( item, object, is_select_type, context );
+			return object;
+		} );
+}
 
-	while( *ch != '\0' )
+//\brief Reads a list of TYPE values, for example ('Tahoma','Arial')
+template<typename T>
+void readTypeList( std::string_view arg, std::vector<shared_ptr<T> >& target, StepReadContext& context )
+{
+	readObjectList( arg, target, [&]( std::string_view item ) { return T::createObjectFromSTEP( item, context ); } );
+}
+
+//\brief Finds the name of a class in a map with names in upper case. The names in STEP files should be in upper case, but this is not always the case.
+template<typename Map>
+typename Map::const_iterator findClassName( const Map& map, std::string_view class_name )
+{
+	const typename Map::const_iterator it = map.find( class_name );
+	if( it != map.end() )
 	{
-		if( *ch == ')' )
-		{
-			--num_par_open;
-			if( num_par_open == 0 )
-			{
-				// last list
-				vec.resize(vec.size()+1);
-				std::string inner_argument( last_token, ch-last_token );
-				readEntityReferenceList2D( inner_argument, vec.back(), mapEntities, errorStream, entityIdNotFound );
-				return;
-			}
-		}
-		else if( *ch == '(' )
-		{
-			++num_par_open;
-			if( num_par_open == 1 )
-			{
-				last_token = ch+1;
-			}
-		}
-		else if( *ch == ',' )
-		{
-			if( num_par_open == 1 )
-			{
-				vec.resize(vec.size()+1);
-				std::string inner_argument( last_token, ch-last_token );
-				readEntityReferenceList2D( inner_argument, vec.back(), mapEntities, errorStream, entityIdNotFound );
-				last_token = ch+1;
-			}
-		}
-		++ch;
+		return it;
 	}
-	// no closing parenthesis found
-	std::stringstream err;
-	err << "no closing parenthesis found: " << str << std::endl;
-	throw BuildingException( err.str(), __FUNC__ );
+	std::string class_name_upper( class_name );
+	convertStringToUpperCase( class_name_upper );
+	return map.find( class_name_upper );
 }

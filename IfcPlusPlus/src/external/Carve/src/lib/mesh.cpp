@@ -22,1640 +22,1186 @@
 // CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#if defined(HAVE_CONFIG_H)
-#include <carve_config.h>
-#endif
-#include <cstdio>
-#include <iostream>
 #include <carve/mesh.hpp>
-#include <carve/mesh_impl.hpp>
-#include <carve/rtree.hpp>
 
-#include <carve/poly.hpp>
-#include <functional>
-
-namespace {
-	inline double CALC_X(const carve::geom::plane<3>& p, double y, double z)
-	{
-		return -(p.d + p.N.y * y + p.N.z * z) / p.N.x;
-	}
-	inline double CALC_Y(const carve::geom::plane<3>& p, double x, double z)
-	{
-		return -(p.d + p.N.x * x + p.N.z * z) / p.N.y;
-	}
-	inline double CALC_Z(const carve::geom::plane<3>& p, double x, double y)
-	{
-		return -(p.d + p.N.x * x + p.N.y * y) / p.N.z;
-	}
-
-	carve::geom::vector<2> _project_1(const carve::geom::vector<3>& v)
-	{
-		return carve::geom::VECTOR(v.z, v.y);
-	}
-
-	carve::geom::vector<2> _project_2(const carve::geom::vector<3>& v)
-	{
-		return carve::geom::VECTOR(v.x, v.z);
-	}
-
-	carve::geom::vector<2> _project_3(const carve::geom::vector<3>& v)
-	{
-		return carve::geom::VECTOR(v.y, v.x);
-	}
-
-	carve::geom::vector<2> _project_4(const carve::geom::vector<3>& v)
-	{
-		return carve::geom::VECTOR(v.y, v.z);
-	}
-
-	carve::geom::vector<2> _project_5(const carve::geom::vector<3>& v)
-	{
-		return carve::geom::VECTOR(v.z, v.x);
-	}
-
-	carve::geom::vector<2> _project_6(const carve::geom::vector<3>& v)
-	{
-		return carve::geom::VECTOR(v.x, v.y);
-	}
-
-	carve::geom::vector<3> _unproject_1(const carve::geom::vector<2>& p, const carve::geom3d::Plane& plane)
-	{
-		return carve::geom::VECTOR(CALC_X(plane, p.y, p.x), p.y, p.x);
-	}
-
-	carve::geom::vector<3> _unproject_2(const carve::geom::vector<2>& p, const carve::geom3d::Plane& plane)
-	{
-		return carve::geom::VECTOR(p.x, CALC_Y(plane, p.x, p.y), p.y);
-	}
-
-	carve::geom::vector<3> _unproject_3(const carve::geom::vector<2>& p, const carve::geom3d::Plane& plane)
-	{
-		return carve::geom::VECTOR(p.y, p.x, CALC_Z(plane, p.y, p.x));
-	}
-
-	carve::geom::vector<3> _unproject_4(const carve::geom::vector<2>& p, const carve::geom3d::Plane& plane)
-	{
-		return carve::geom::VECTOR(CALC_X(plane, p.x, p.y), p.x, p.y);
-	}
-
-	carve::geom::vector<3> _unproject_5(const carve::geom::vector<2>& p, const carve::geom3d::Plane& plane)
-	{
-		return carve::geom::VECTOR(p.y, CALC_Y(plane, p.y, p.x), p.x);
-	}
-
-	carve::geom::vector<3> _unproject_6(const carve::geom::vector<2>& p, const carve::geom3d::Plane& plane)
-	{
-		return carve::geom::VECTOR(p.x, p.y, CALC_Z(plane, p.x, p.y));
-	}
-
-	static carve::geom::vector<2>(*project_tab[2][3])( const carve::geom::vector<3>&) = 
-	{
-		{&_project_1, &_project_2, &_project_3},
-		{&_project_4, &_project_5, &_project_6}
-	};
-
-	static carve::geom::vector<3>(*unproject_tab[2][3])( const carve::geom::vector<2>&, const carve::geom3d::Plane&) = 
-	{
-		{&_unproject_1, &_unproject_2, &_unproject_3},
-		{&_unproject_4, &_unproject_5, &_unproject_6} 
-	};
-}  // namespace
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <map>
+#include <memory>
+#include <new>
+#include <set>
+#include <tuple>
 
 namespace carve {
 	namespace mesh {
 
-		template <unsigned int ndim>
-		typename Face<ndim>::project_t Face<ndim>::getProjector(bool positive_facing,
-			int axis) const {
-			return NULL;
-		}
+		namespace {
+			const uint32_t NO_INDEX = 0xffffffff;
 
-		template <>
-		Face<3>::project_t Face<3>::getProjector(bool positive_facing, int axis) const {
-			return project_tab[positive_facing ? 1 : 0][axis];
-		}
+			static_assert(sizeof(Edge<3>) <= 20 && sizeof(Face<3>) <= 48, "edges and faces need most of the memory of a MeshSet");
 
-		template <unsigned int ndim>
-		typename Face<ndim>::unproject_t Face<ndim>::getUnprojector(
-			bool positive_facing, int axis) const {
-			return NULL;
-		}
+			// A polygon with a smaller area (more exactly: cross product), or which is thinner, has no reliable normal vector
+			const double MIN_CROSS_PRODUCT = 1e-8;
 
-		template <>
-		Face<3>::unproject_t Face<3>::getUnprojector(bool positive_facing,
-			int axis) const {
-			return unproject_tab[positive_facing ? 1 : 0][axis];
-		}
+			// Faces at an edge with a smaller angle between them are in the same direction. The difference is only a rounding error
+			const double MIN_ANGLE = 1e-6;
 
-		template <unsigned int ndim>
-		bool Face<ndim>::containsPoint(const vector_t& p, double CARVE_EPSILON) const
-		{
-			if( !carve::math::ZERO(carve::geom::distance(plane, p), CARVE_EPSILON) )
-			{
-				return false;
-			}
-			// return pointInPolySimple(vertices, projector(), (this->*project)(p));
-			std::vector<carve::geom::vector<2> > verts;
-			getProjectedVertices(verts);
-			return carve::geom2d::pointInPoly(verts, project(p), CARVE_EPSILON).iclass != carve::POINT_OUT;
-		}
+			template <unsigned int ndim>
+			class BoundsCollector {
+				double m_min[ndim];
+				double m_max[ndim];
+				bool m_empty = true;
 
-		template <unsigned int ndim>
-		bool Face<ndim>::containsPointInProjection(const vector_t& p, double CARVE_EPSILON) const
-		{
-			std::vector<carve::geom::vector<2> > verts;
-			getProjectedVertices(verts);
-			return carve::geom2d::pointInPoly(verts, project(p), CARVE_EPSILON).iclass != carve::POINT_OUT;
-		}
-
-		template <unsigned int ndim>
-		bool Face<ndim>::simpleLineSegmentIntersection( const carve::geom::linesegment<ndim>& line, vector_t& intersection, double CARVE_EPSILON) const
-		{
-			if( !line.LineSegmentOK(CARVE_EPSILON) ) {
-				return false;
-			}
-
-			carve::mesh::Vertex<3>::vector_t p;
-			carve::IntersectionClass intersects = carve::geom3d::lineSegmentPlaneIntersection(plane, line, p, CARVE_EPSILON);
-			if( intersects == carve::INTERSECT_NONE || intersects == carve::INTERSECT_BAD )
-			{
-				return false;
-			}
-
-			std::vector<carve::geom::vector<2> > verts;
-			getProjectedVertices(verts);
-			if( carve::geom2d::pointInPolySimple(verts, project(p), CARVE_EPSILON) ) {
-				intersection = p;
-				return true;
-			}
-			return false;
-		}
-
-		template <unsigned int ndim>
-		IntersectionClass Face<ndim>::lineSegmentIntersection( const carve::geom::linesegment<ndim>& line, vector_t& intersection, double CARVE_EPSILON) const
-		{
-			if( !line.LineSegmentOK(CARVE_EPSILON) )
-			{
-				return INTERSECT_NONE;
-			}
-
-			vector_t p;
-			IntersectionClass intersects = carve::geom3d::lineSegmentPlaneIntersection(plane, line, p, CARVE_EPSILON);
-			if( intersects == INTERSECT_NONE || intersects == INTERSECT_BAD )
-			{
-				return intersects;
-			}
-
-			std::vector<carve::geom::vector<2> > verts;
-			getProjectedVertices(verts);
-			carve::geom2d::PolyInclusionInfo pi = carve::geom2d::pointInPoly(verts, project(p), CARVE_EPSILON);
-			switch( pi.iclass )
-			{
-			case POINT_VERTEX:
-				intersection = p;
-				return INTERSECT_VERTEX;
-
-			case POINT_EDGE:
-				intersection = p;
-				return INTERSECT_EDGE;
-
-			case POINT_IN:
-				intersection = p;
-				return INTERSECT_FACE;
-
-			case POINT_OUT:
-				return INTERSECT_NONE;
-
-			default:
-				break;
-			}
-			return INTERSECT_NONE;
-		}
-
-		template <unsigned int ndim>
-		Face<ndim>* Face<ndim>::closeLoop(typename Face<ndim>::edge_t* start, double CARVE_EPSILON)
-		{
-			edge_t* e = start;
-			std::vector<edge_t*> loop_edges;
-			do {
-				CARVE_ASSERT(e->rev == nullptr);
-				loop_edges.push_back(e);
-				e = e->perimNext();
-			} while( e != start );
-
-			const size_t N = loop_edges.size();
-			for( size_t i = 0; i < N; ++i ) {
-				loop_edges[i]->rev = new edge_t(loop_edges[i]->v2(), nullptr);
-			}
-
-			for( size_t i = 0; i < N; ++i ) {
-				edge_t* e1 = loop_edges[i]->rev;
-				edge_t* e2 = loop_edges[(i + 1) % N]->rev;
-				e1->prev = e2;
-				e2->next = e1;
-			}
-
-			Face* f = new Face(start->rev, CARVE_EPSILON);
-
-			CARVE_ASSERT(f->n_edges == N);
-
-			return f;
-		}
-
-		namespace detail {
-
-			bool FaceStitcher::EdgeOrderData::Cmp::operator()(
-				const EdgeOrderData& a, const EdgeOrderData& b) const {
-				int v = carve::geom3d::compareAngles(edge_dir, base_dir, a.face_dir, b.face_dir);
-
-#if defined(CARVE_DEBUG)
-				{
-					double da = carve::geom3d::antiClockwiseAngle(base_dir, a.face_dir, edge_dir);
-					double db = carve::geom3d::antiClockwiseAngle(base_dir, b.face_dir, edge_dir);
-					int v_cmp = 0;
-					if( da < db )
-						v_cmp = -1;
-					if( db < da )
-						v_cmp = +1;
-					if( v_cmp != v ) {
-						std::cerr << "v= " << v << " v_cmp= " << v_cmp << " da= " << da
-							<< " db= " << db << "  edge_dir=" << edge_dir
-							<< " base_dir=" << base_dir << " a=" << a.face_dir
-							<< " b=" << b.face_dir << std::endl;
+			public:
+				BoundsCollector() {
+					for (unsigned int i = 0; i < ndim; ++i) {
+						m_min[i] = DBL_MAX;
+						m_max[i] = -DBL_MAX;
 					}
 				}
-#endif
 
-				// strict weak ordering
-				// a is equivalent to b:       a < b     false
-				// a is equivalent to b        b < a     false
-
-				if( a.edge == b.edge ) {
-					if (a.group_id != b.group_id) {
-#if defined(_DEBUG) || defined(_DEBUG_RELEASE) ||defined(CARVE_DEBUG)
-						std::cout << "a.group_id != b.group_id" << std::endl;
-#endif
-					}
-					return false;
-				}
-
-				if( v < 0 ) {
-					return true;
-				}
-				if( v == 0 ) {
-					if( a.is_reversed && !b.is_reversed ) {
-						return true;
-					}
-					if( a.is_reversed == b.is_reversed ) {
-						return a.group_id < b.group_id;
+				void add(const Face<ndim>* face) {
+					const Edge<ndim>* e = face->edge;
+					for (size_t i = 0; i < face->n_edges; ++i) {
+						const double* v = e->vert->v.v;
+						for (unsigned int j = 0; j < ndim; ++j) {
+							m_min[j] = std::min(m_min[j], v[j]);
+							m_max[j] = std::max(m_max[j], v[j]);
+						}
+						m_empty = false;
+						e = e->next;
 					}
 				}
-				return false;
-			}
 
-			void FaceStitcher::matchSimpleEdges()
-			{
-				// join faces that share an edge, where no other faces are incident.
-				for( edge_map_t::iterator i = edges.begin(); i != edges.end(); ++i )
-				{
-					const vpair_t& ev = (*i).first;
-					edge_map_t::iterator j = edges.find(vpair_t(ev.second, ev.first));
-					if( j == edges.end() )
-					{
-						for( edgelist_t::iterator k = (*i).second.begin(); k != (*i).second.end(); ++k )
-						{
-							is_open[(*k)->face->id] = true;
+				carve::geom::aabb<ndim> getAABB() const {
+					carve::geom::aabb<ndim> result;
+					if (!m_empty) {
+						for (unsigned int j = 0; j < ndim; ++j) {
+							result.pos.v[j] = (m_min[j] + m_max[j]) / 2.0;
+							result.extent.v[j] = std::max(m_max[j] - result.pos.v[j], result.pos.v[j] - m_min[j]);
 						}
 					}
-					else if( (*i).second.size() != 1 || (*j).second.size() != 1 )
-					{
-						std::swap(complex_edges[(*i).first], (*i).second);
-					}
-					else {
-						// simple edge.
-						edge_t* a = (*i).second.front();
-						edge_t* b = (*j).second.front();
-						if( a < b ) {
-							// every simple edge pair is encountered twice. only merge once.
-							a->rev = b;
-							b->rev = a;
-							face_groups.merge_sets(a->face->id, b->face->id);
-						}
-					}
-				}
-			}
-
-			size_t FaceStitcher::faceGroupID(const Face<3>* face) {
-				return face_groups.find_set_head(face->id);
-			}
-
-			size_t FaceStitcher::faceGroupID(const Edge<3>* edge) {
-				return face_groups.find_set_head(edge->face->id);
-			}
-
-			void FaceStitcher::orderForwardAndReverseEdges( std::vector<std::vector<Edge<3>*> >& efwd, std::vector<std::vector<Edge<3>*> >& erev, std::vector<std::vector<EdgeOrderData> >& result)
-			{
-				const size_t Nfwd = efwd.size();
-				const size_t Nrev = erev.size();
-				const size_t N = efwd[0].size();
-
-				result.resize(N);
-
-				for( size_t i = 0; i < N; ++i )
-				{
-					Edge<3>* base = efwd[0][i];
-
-					result[i].reserve(Nfwd + Nrev);
-					for( size_t j = 0; j < Nfwd; ++j )
-					{
-						result[i].push_back(EdgeOrderData(efwd[j][i], j, false));
-						CARVE_ASSERT(efwd[0][i]->v1() == efwd[j][i]->v1());
-						CARVE_ASSERT(efwd[0][i]->v2() == efwd[j][i]->v2());
-					}
-					for( size_t j = 0; j < Nrev; ++j )
-					{
-						result[i].push_back(EdgeOrderData(erev[j][i], j, true));
-						CARVE_ASSERT(erev[0][i]->v1() == erev[j][i]->v1());
-						CARVE_ASSERT(erev[0][i]->v2() == erev[j][i]->v2());
-					}
-
-					geom::vector<3> sort_dir;
-					if( opts.opt_avoid_cavities ) {
-						sort_dir = base->v1()->v - base->v2()->v;
-					}
-					else {
-						sort_dir = base->v2()->v - base->v1()->v;
-					}
-
-					if (result[i].size() == 0)
-					{
-#ifdef _DEBUG
-						std::cout << "result[i].size() == 0" << std::endl;
-#endif
-						continue;
-					}
-
-					try
-					{
-#if defined(_DEBUG) || defined(_DEBUG_RELEASE)
-						std::vector<EdgeOrderData> resultI = result[i];
-						carve::geom::vector<3> firstDir = resultI[0].face_dir;
-						
-						EdgeOrderData::Cmp testComparator(sort_dir, firstDir);
-
-						for (size_t ii = 0; ii < resultI.size(); ++ii)
-						{
-							EdgeOrderData edgeOrder = resultI[ii];
-
-							for (size_t jj = 0; jj < resultI.size(); ++jj)
-							{
-								EdgeOrderData edgeOrderJ = resultI[jj];
-								bool compareResult = testComparator.operator()(edgeOrder, edgeOrderJ);
-								//testComparator.operator()(edgeOrderJ, edgeOrder);
-							}
-
-						}
-#endif
-						std::sort(result[i].begin(), result[i].end(), EdgeOrderData::Cmp(sort_dir, result[i][0].face_dir));
-					}
-					catch (...)
-					{
-						if (IsPrintToDebugLogOn())
-						{
-							printToDebugLog(__FUNCTION__, "EdgeOrderData::Cmp failed " );
-						}
-					}
-				}
-			}
-
-			void FaceStitcher::edgeIncidentGroups( const vpair_t& e, const edge_map_t& all_edges, std::pair<std::set<size_t>, std::set<size_t> >& groups)
-			{
-				groups.first.clear();
-				groups.second.clear();
-				edge_map_t::const_iterator i;
-
-				i = all_edges.find(e);
-				if( i != all_edges.end() )
-				{
-					for( edgelist_t::const_iterator j = (*i).second.begin(); j != (*i).second.end(); ++j )
-					{
-						groups.first.insert(faceGroupID(*j));
-					}
-				}
-
-				i = all_edges.find(vpair_t(e.second, e.first));
-				if( i != all_edges.end() )
-				{
-					for( edgelist_t::const_iterator j = (*i).second.begin(); j != (*i).second.end(); ++j )
-					{
-						groups.second.insert(faceGroupID(*j));
-					}
-				}
-			}
-
-			void FaceStitcher::buildEdgeGraph(const edge_map_t& all_edges) {
-				for( edge_map_t::const_iterator it = all_edges.begin(); it != all_edges.end(); ++it )
-				{
-					edge_graph[(*it).first.first].insert((*it).first.second);
-				}
-			}
-
-			void FaceStitcher::extractPath(std::vector<const vertex_t*>& path) {
-				path.clear();
-
-				edge_graph_t::iterator iter = edge_graph.begin();
-
-				const vertex_t* init = (*iter).first;
-				const vertex_t* next = *(*iter).second.begin();
-				const vertex_t* prev = nullptr;
-				const vertex_t* vert = init;
-
-				while( (*iter).second.size() == 2 ) {
-
-					// replaced with lambda function, since C++20 does not support bind2nd any more
-					//prev = *std::find_if((*iter).second.begin(), (*iter).second.end(), std::bind2nd(std::not_equal_to<const vertex_t*>(), next));
-
-					prev = *std::find_if((*iter).second.begin(), (*iter).second.end(), [&](auto const& elem) { return elem != next;	});
-
-
-					next = vert;
-					vert = prev;
-					iter = edge_graph.find(vert);
-					CARVE_ASSERT(iter != edge_graph.end());
-					if( vert == init ) {
-						break;
-					}
-				}
-				init = vert;
-
-				std::vector<const edge_t*> efwd;
-				std::vector<const edge_t*> erev;
-
-				edge_map_t::iterator edgeiter;
-				edgeiter = complex_edges.find(vpair_t(vert, next));
-				if( edgeiter == complex_edges.end() )
-				{
-					return;
-				}
-				std::copy((*edgeiter).second.begin(), (*edgeiter).second.end(), std::back_inserter(efwd));
-
-				edgeiter = complex_edges.find(vpair_t(next, vert));
-				if( edgeiter == complex_edges.end() )
-				{
-					return;
-				}
-
-				std::copy((*edgeiter).second.begin(), (*edgeiter).second.end(), std::back_inserter(erev));
-
-				path.push_back(vert);
-
-				prev = vert;
-				vert = next;
-				path.push_back(vert);
-				iter = edge_graph.find(vert);
-				CARVE_ASSERT(iter != edge_graph.end());
-
-				while( vert != init && (*iter).second.size() == 2 ) {
-
-					// replaced by lamda function:
-					//next = *std::find_if((*iter).second.begin(), (*iter).second.end(), std::bind2nd(std::not_equal_to<const vertex_t*>(), prev));
-
-					next = *std::find_if((*iter).second.begin(), (*iter).second.end(), [&](auto const& elem) { return elem != prev;	});
-
-
-					edgeiter = complex_edges.find(vpair_t(vert, next));
-					if( (*edgeiter).second.size() != efwd.size() ) {
-						goto done;
-					}
-
-					for( size_t i = 0; i < efwd.size(); ++i ) {
-						Edge<3>* e_next = efwd[i]->perimNext();
-						if( e_next->v2() != next ) {
-							goto done;
-						}
-						efwd[i] = e_next;
-					}
-
-					edgeiter = complex_edges.find(vpair_t(next, vert));
-					if( (*edgeiter).second.size() != erev.size() ) {
-						goto done;
-					}
-
-					for( size_t i = 0; i < erev.size(); ++i ) {
-						Edge<3>* e_prev = erev[i]->perimPrev();
-						if( e_prev->v1() != next ) {
-							goto done;
-						}
-						erev[i] = e_prev;
-					}
-
-					prev = vert;
-					vert = next;
-					path.push_back(vert);
-					iter = edge_graph.find(vert);
-					CARVE_ASSERT(iter != edge_graph.end());
-				}
-			done:;
-			}
-
-			void FaceStitcher::removePath(const std::vector<const vertex_t*>& path) {
-				for( size_t i = 1; i < path.size() - 1; ++i ) {
-					edge_graph.erase(path[i]);
-				}
-
-				edge_graph[path[0]].erase(path[1]);
-				if( edge_graph[path[0]].size() == 0 ) {
-					edge_graph.erase(path[0]);
-				}
-
-				edge_graph[path[path.size() - 1]].erase(path[path.size() - 2]);
-				if( edge_graph[path[path.size() - 1]].size() == 0 ) {
-					edge_graph.erase(path[path.size() - 1]);
-				}
-			}
-
-			void FaceStitcher::reorder(std::vector<EdgeOrderData>& ordering, size_t grp) {
-				if( !ordering[0].is_reversed && ordering[0].group_id == grp ) {
-					return;
-				}
-				for( size_t i = 1; i < ordering.size(); ++i ) {
-					if( !ordering[i].is_reversed && ordering[i].group_id == grp ) {
-						std::vector<EdgeOrderData> temp;
-						temp.reserve(ordering.size());
-						std::copy(ordering.begin() + i, ordering.end(), std::back_inserter(temp));
-						std::copy(ordering.begin(), ordering.begin() + i,
-							std::back_inserter(temp));
-						std::copy(temp.begin(), temp.end(), ordering.begin());
-						return;
-					}
-				}
-			}
-
-			struct lt_second {
-				template <typename pair_t>
-				bool operator()(const pair_t& a, const pair_t& b) const {
-					return a.second < b.second;
+					return result;
 				}
 			};
 
-			void FaceStitcher::fuseEdges(std::vector<Edge<3>*>& fwd,
-				std::vector<Edge<3>*>& rev) {
-				for( size_t i = 0; i < fwd.size(); ++i ) {
-					fwd[i]->rev = rev[i];
-					rev[i]->rev = fwd[i];
-					face_groups.merge_sets(fwd[i]->face->id, rev[i]->face->id);
+		}
+
+		// ======================================================================== Edge
+		template <unsigned int ndim>
+		Edge<ndim>* Edge<ndim>::perimNext() const {
+			if (rev) {
+				return nullptr;
+			}
+			Edge* e = next;
+			while (e->rev) {
+				e = e->rev->next;
+			}
+			return e;
+		}
+
+		template <unsigned int ndim>
+		Edge<ndim>* Edge<ndim>::perimPrev() const {
+			if (rev) {
+				return nullptr;
+			}
+			Edge* e = prev;
+			while (e->rev) {
+				e = e->rev->prev;
+			}
+			return e;
+		}
+
+		// ======================================================================== Face
+
+		// The first three entries are for negative normal vectors (x, y, z), the others for positive ones. All projected polygons
+		// are counter clockwise.
+		template <unsigned int ndim>
+		const unsigned char Face<ndim>::s_projectionAxes[6][2] = { {2, 1}, {0, 2}, {1, 0}, {1, 2}, {2, 0}, {0, 1} };
+
+		template <unsigned int ndim>
+		typename Face<ndim>::aabb_t Face<ndim>::getAABB() const {
+			BoundsCollector<ndim> bounds;
+			bounds.add(this);
+			return bounds.getAABB();
+		}
+
+		// Returns false if the area of the polygon is too small
+		template <unsigned int ndim>
+		bool Face<ndim>::calcNormal(vector_t& normal) const
+		{
+			if (n_edges < 3) {
+				return false;
+			}
+
+			// Newell's method, with coordinates relative to the first vertex. This is the area vector of the polygon, it is
+			// correct also for concave polygons, and gives an average plane if the polygon is not exactly planar.
+			const vector_t& origin = edge->vert->v;
+			const edge_t* e = edge->next;
+			vector_t a = e->vert->v - origin;
+			vector_t sum;
+			for (size_t i = 2; i < n_edges; ++i) {
+				e = e->next;
+				const vector_t b = e->vert->v - origin;
+				sum += cross(a, b);
+				a = b;
+			}
+
+			const double sum2 = sum.length2();
+			const double min2 = MIN_CROSS_PRODUCT * MIN_CROSS_PRODUCT;
+			if (!(sum2 <= DBL_MAX)) {
+				return false;  // invalid coordinates
+			}
+			if (sum2 < min2) {
+				// a small polygon has a useful normal vector if it is wide enough
+				double longest2 = 0;
+				e = edge;
+				for (size_t i = 0; i < n_edges; ++i) {
+					longest2 = std::max(longest2, e->length2());
+					e = e->next;
+				}
+				if (!(sum2 > min2 * longest2)) {
+					return false;
 				}
 			}
+			normal = sum / std::sqrt(sum2);
+			return true;
+		}
 
-			void FaceStitcher::joinGroups(std::vector<std::vector<Edge<3>*> >& efwd,
-				std::vector<std::vector<Edge<3>*> >& erev,
-				size_t fwd_grp, size_t rev_grp) {
-				fuseEdges(efwd[fwd_grp], erev[rev_grp]);
+		template <unsigned int ndim>
+		typename Face<ndim>::vector_t Face<ndim>::computeNormal(double CARVE_EPSILON) const
+		{
+			vector_t normal;
+			if (calcNormal(normal)) {
+				return normal;
 			}
 
-			void FaceStitcher::matchOrderedEdges( const std::vector<std::vector<EdgeOrderData> >::iterator begin, const std::vector<std::vector<EdgeOrderData> >::iterator end,
-				std::vector<std::vector<Edge<3>*> >& efwd, std::vector<std::vector<Edge<3>*> >& erev)
+			// The face has no area. If two adjacent faces are in the same plane, the face is most likely in that plane, too.
+			// Otherwise, the adjacent face at the longest edge decides.
+			const size_t max_normals = 8;
+			vector_t normals[max_normals];
+			size_t n_normals = 0;
+			double longest2 = -1;
+			const edge_t* e = edge;
+			vector_t result = carve::geom::VECTOR(0, 0, 1);
+			for (size_t i = 0; i < n_edges && n_normals < max_normals; ++i)
 			{
-				typedef std::unordered_map<std::pair<size_t, size_t>, size_t, carve::hash_pair> pair_counts_t;
-				for( ;;) {
-					pair_counts_t pair_counts;
-
-					for( std::vector<std::vector<EdgeOrderData> >::iterator i = begin; i != end;
-						++i ) {
-						std::vector<EdgeOrderData>& e = *i;
-						for( size_t j = 0; j < e.size(); ++j ) {
-							if( !e[j].is_reversed && e[(j + 1) % e.size()].is_reversed ) {
-								pair_counts[std::make_pair(e[j].group_id,
-									e[(j + 1) % e.size()].group_id)]++;
-							}
-						}
-					}
-
-					if( !pair_counts.size() ) {
-						break;
-					}
-
-					std::vector<std::pair<size_t, std::pair<size_t, size_t> > > counts;
-					counts.reserve(pair_counts.size());
-					for( pair_counts_t::iterator iter = pair_counts.begin(); iter != pair_counts.end(); ++iter )
-					{
-						counts.push_back(std::make_pair((*iter).second, (*iter).first));
-					}
-					std::make_heap(counts.begin(), counts.end());
-
-					std::set<size_t> rem_fwd, rem_rev;
-
-					while( counts.size() )
-					{
-						std::pair<size_t, size_t> join = counts.front().second;
-						std::pop_heap(counts.begin(), counts.end());
-						counts.pop_back();
-						if( rem_fwd.find(join.first) != rem_fwd.end() ) {
-							continue;
-						}
-						if( rem_rev.find(join.second) != rem_rev.end() ) {
-							continue;
-						}
-
-						size_t g1 = join.first;
-						size_t g2 = join.second;
-
-						joinGroups(efwd, erev, g1, g2);
-
-						for( std::vector<std::vector<EdgeOrderData> >::iterator it = begin; it != end; ++it )
-						{
-							(*it).erase(std::remove_if((*it).begin(), (*it).end(), EdgeOrderData::TestGroups(g1, g2)), (*it).end());
-						}
-
-						rem_fwd.insert(g1);
-						rem_rev.insert(g2);
-					}
-				}
-			}
-
-			void FaceStitcher::resolveOpenEdges()
-			{
-				// Remove open regions of mesh. Doing this may make additional edges simple (for example, removing a fin from the edge of
-				// a cube), and may also expose more open mesh regions. In the latter case, the process must be repeated to deal with the
-				// newly uncovered regions.
-				std::unordered_set<size_t> open_groups;
-
-				for( size_t i = 0; i < is_open.size(); ++i ) {
-					if( is_open[i] ) {
-						open_groups.insert(face_groups.find_set_head(i));
-					}
-				}
-
-				while( !open_groups.empty() )
+				if (e->rev && e->rev->face && e->rev->face != this && e->rev->face->calcNormal(normal))
 				{
-					std::list<vpair_t> edge_0, edge_1;
-
-					for( edge_map_t::iterator it = complex_edges.begin(); it != complex_edges.end(); ++it )
-					{
-						bool was_modified = false;
-						for( edgelist_t::iterator j = (*it).second.begin(); j != (*it).second.end();)
-						{
-							if( open_groups.find(faceGroupID(*j)) != open_groups.end() )
-							{
-								j = (*it).second.erase(j);
-								was_modified = true;
-							}
-							else {
-								++j;
-							}
-						}
-						if( was_modified ) {
-							if( (*it).second.empty() ) {
-								edge_0.push_back((*it).first);
-							}
-							else if( (*it).second.size() == 1 ) {
-								edge_1.push_back((*it).first);
-							}
+					for (size_t j = 0; j < n_normals; ++j) {
+						if (dot(normals[j], normal) > 1.0 - CARVE_EPSILON * 100) {
+							return normal;
 						}
 					}
+					normals[n_normals++] = normal;
 
-					for( std::list<vpair_t>::iterator it = edge_1.begin(); it != edge_1.end(); ++it )
-					{
-						vpair_t e1 = *it;
-						edge_map_t::iterator e1i = complex_edges.find(e1);
-						if( e1i == complex_edges.end() ) {
-							continue;
-						}
-						vpair_t e2 = vpair_t(e1.second, e1.first);
-						edge_map_t::iterator e2i = complex_edges.find(e2);
-						if (e2i == complex_edges.end())
-						{
-							// each complex edge should have a mate.
-							throw carve::exception("complex_edges reverse edge not found");
-						}
-
-						if( (*e2i).second.size() == 1 )
-						{
-							// merge newly simple edges, delete both from complex_edges.
-							edge_t* a = (*e1i).second.front();
-							edge_t* b = (*e2i).second.front();
-							if (!a)
-							{
-								throw carve::exception("complex_edges reverse edge not found");
-							}
-							if (!b)
-							{
-								throw carve::exception("complex_edges reverse edge not found");
-							}
-							a->rev = b;
-							b->rev = a;
-							face_groups.merge_sets(a->face->id, b->face->id);
-							complex_edges.erase(e1i);
-
-							if (complex_edges.size() > 0)
-							{
-								if (e2i == complex_edges.end())
-								{
-									throw carve::exception("complex_edges reverse edge not found");
-								}
-								if (complex_edges.find(e2) == complex_edges.end())
-								{
-									throw carve::exception("complex_edges reverse edge not found");
-								}
-
-								complex_edges.erase(e2i);
-							}
-						}
-					}
-
-					open_groups.clear();
-
-					for( std::list<vpair_t>::iterator it = edge_0.begin(); it != edge_0.end(); ++it )
-					{
-						vpair_t e1 = *it;
-						edge_map_t::iterator e1i = complex_edges.find(e1);
-						if( e1i == complex_edges.end() )
-						{
-							continue;
-						}
-
-						vpair_t e2 = vpair_t(e1.second, e1.first);
-						edge_map_t::iterator e2i = complex_edges.find(e2);
-						if( e2i == complex_edges.end() ) {
-							// This could occur, for example, when two faces share an edge in the same direction, but are both not 
-							//  touching anything else. Both get removed by the open group removal code, leaving an edge map with zero
-							// edges. The edge in the opposite direction does not exist, because there's no face that adjoins either of
-							// the two open faces.
-							continue;
-						}
-
-						for( edgelist_t::iterator j = (*e2i).second.begin();
-							j != (*e2i).second.end(); ++j ) {
-							open_groups.insert(faceGroupID(*j));
-						}
-
-						bool eraseSecond = true;
-						if( e2i == e2i )
-						{
-							//eraseSecond == false;
-							//eraseSecond = false;
-						}
-						complex_edges.erase(e1i);
-						if( eraseSecond )
-						{
-							edge_map_t::iterator e2i_check = complex_edges.find(e2);
-							if( e2i_check != complex_edges.end() )
-
-								//if( e2i != complex_edges.end() )
-							{
-								complex_edges.erase(e2i_check);
-							}
-						}
+					const double len2 = e->length2();
+					if (len2 > longest2) {
+						longest2 = len2;
+						result = normal;
 					}
 				}
+				e = e->next;
 			}
+			return result;
+		}
 
-			void FaceStitcher::extractConnectedEdges( std::vector<const vertex_t*>::iterator begin, std::vector<const vertex_t*>::iterator end,
-				std::vector<std::vector<Edge<3>*> >& efwd, std::vector<std::vector<Edge<3>*> >& erev)
+		template <unsigned int ndim>
+		void Face<ndim>::setPlane(const plane_t& _plane) {
+			plane = _plane;
+			const int axis = carve::geom::largestAxis(plane.N);
+			m_projection = (uint32_t)(plane.N.v[axis] > 0 ? axis + 3 : axis);
+		}
+
+		template <unsigned int ndim>
+		bool Face<ndim>::recalc(double CARVE_EPSILON)
+		{
+			if (n_edges < 2) {
+				return false;
+			}
+			const vector_t normal = computeNormal(CARVE_EPSILON);
+			setPlane(plane_t(normal, -dot(normal, centroid())));
+			return true;
+		}
+
+		template <unsigned int ndim>
+		bool Face<ndim>::containsPointInProjection(const vector_t& p) const
+		{
+			const projection_mapping mapping = projector();
+			const carve::geom::vector<2> point = mapping(p);
+			bool inside = false;
+			const edge_t* e = edge;
+			for (size_t i = 0; i < n_edges; ++i)
 			{
-				const size_t N = std::distance(begin, end) - 1;
-
-				std::vector<const vertex_t*>::iterator e1, e2;
-				e1 = e2 = begin;
-				++e2;
-				vpair_t start_f = vpair_t(*e1, *e2);
-				vpair_t start_r = vpair_t(*e2, *e1);
-
-				const size_t Nfwd = complex_edges[start_f].size();
-				const size_t Nrev = complex_edges[start_r].size();
-
-				size_t j;
-				edgelist_t::iterator ji;
-
-				efwd.clear();
-				efwd.resize(Nfwd);
-				erev.clear();
-				erev.resize(Nrev);
-
-				for( j = 0, ji = complex_edges[start_f].begin();
-					ji != complex_edges[start_f].end(); ++j, ++ji ) {
-					efwd[j].reserve(N);
-					efwd[j].push_back(*ji);
-				}
-
-				for( j = 0, ji = complex_edges[start_r].begin();
-					ji != complex_edges[start_r].end(); ++j, ++ji ) {
-					erev[j].reserve(N);
-					erev[j].push_back(*ji);
-				}
-
-				std::vector<Edge<3>*> temp_f, temp_r;
-				temp_f.resize(Nfwd);
-				temp_r.resize(Nrev);
-
-				for( j = 1; j < N; ++j ) {
-					++e1;
-					++e2;
-					vpair_t ef = vpair_t(*e1, *e2);
-					vpair_t er = vpair_t(*e2, *e1);
-
-					if( complex_edges[ef].size() != Nfwd || complex_edges[ef].size() != Nrev ) {
-						break;
-					}
-
-					for( size_t k = 0; k < Nfwd; ++k ) {
-						Edge<3>* e_next = efwd[k].back()->perimNext();
-						CARVE_ASSERT(e_next == nullptr || e_next->rev == nullptr);
-						if( e_next == nullptr || e_next->v2() != *e2 ) {
-							goto done;
-						}
-						CARVE_ASSERT(e_next->v1() == *e1);
-						CARVE_ASSERT(std::find(complex_edges[ef].begin(), complex_edges[ef].end(),
-							e_next) != complex_edges[ef].end());
-						temp_f[k] = e_next;
-					}
-
-					for( size_t k = 0; k < Nrev; ++k ) {
-						Edge<3>* e_next = erev[k].back()->perimPrev();
-						if( e_next == nullptr || e_next->v1() != *e2 ) {
-							goto done;
-						}
-						CARVE_ASSERT(e_next->v2() == *e1);
-						CARVE_ASSERT(std::find(complex_edges[er].begin(), complex_edges[er].end(),
-							e_next) != complex_edges[er].end());
-						temp_r[k] = e_next;
-					}
-
-					for( size_t k = 0; k < Nfwd; ++k ) {
-						efwd[k].push_back(temp_f[k]);
-					}
-
-					for( size_t k = 0; k < Nrev; ++k ) {
-						erev[k].push_back(temp_r[k]);
+				// count the edges that cross the horizontal line on the right hand side of the point
+				const carve::geom::vector<2> p1 = mapping(e);
+				const carve::geom::vector<2> p2 = mapping(e->next);
+				if ((p1.y > point.y) != (p2.y > point.y))
+				{
+					// always from the lower to the upper end. Then both faces at an edge have exactly the same result
+					const carve::geom::vector<2>& lower = p1.y < p2.y ? p1 : p2;
+					const carve::geom::vector<2>& upper = p1.y < p2.y ? p2 : p1;
+					if (cross(upper - lower, point - lower) > 0.0) {
+						inside = !inside;
 					}
 				}
-			done:;
+				e = e->next;
+			}
+			return inside;
+		}
+
+		template <unsigned int ndim>
+		bool Face<ndim>::simpleLineSegmentIntersection(const carve::geom::linesegment<ndim>& line, vector_t& intersection, double CARVE_EPSILON) const
+		{
+			const vector_t direction = line.v2 - line.v1;
+			const double slope = dot(plane.N, direction);
+			if (std::fabs(slope) < CARVE_EPSILON) {
+				return false;  // the line is parallel to the plane of the face
 			}
 
-			void FaceStitcher::construct() {
-				matchSimpleEdges();
-				if( !complex_edges.size() ) {
-					return;
-				}
+			const double t = -distance(plane, line.v1) / slope;
+			const vector_t p = line.v1 + direction * t;
+			if ((t < 0.0 && !equal(p, line.v1, CARVE_EPSILON)) || (t > 1.0 && !equal(p, line.v2, CARVE_EPSILON)) || !containsPointInProjection(p)) {
+				return false;
+			}
+			intersection = p;
+			return true;
+		}
 
-				resolveOpenEdges();
-				if( !complex_edges.size() ) {
-					return;
-				}
+		template <unsigned int ndim>
+		void Face<ndim>::getVertices(std::vector<vertex_t*>& verts) const {
+			verts.clear();
+			verts.reserve(n_edges);
+			const edge_t* e = edge;
+			for (size_t i = 0; i < n_edges; ++i) {
+				verts.push_back(e->vert);
+				e = e->next;
+			}
+		}
 
-				buildEdgeGraph(complex_edges);
+		template <unsigned int ndim>
+		typename Face<ndim>::vector_t Face<ndim>::centroid() const {
+			vector_t v;
+			if (n_edges == 0) {
+				return v;
+			}
+			const edge_t* e = edge;
+			for (size_t i = 0; i < n_edges; ++i) {
+				v += e->vert->v;
+				e = e->next;
+			}
+			v /= n_edges;
+			return v;
+		}
 
-				std::list<std::vector<const vertex_t*> > paths;
+		template <unsigned int ndim>
+		void Face<ndim>::invert() {
+			if (!edge) {
+				return;
+			}
 
-				while( edge_graph.size() ) {
-					paths.push_back(std::vector<const vertex_t*>());
-					extractPath(paths.back());
-					removePath(paths.back());
+			// each edge starts at its former end vertex
+			edge_t* e = edge;
+			vertex_t* va = e->vert;
+			do {
+				e->vert = e->next->vert;
+				e = e->next;
+			} while (e != edge);
+			edge->prev->vert = va;
+
+			do {
+				edge_t* n = e->next;
+				e->next = e->prev;
+				e->prev = n;
+				e = n;
+			} while (e != edge);
+
+			setPlane(-plane);
+		}
+
+		// ======================================================================== FaceStitcher
+		namespace detail {
+
+			// Connects the faces of a MeshSet along their common edges, and creates one mesh for each connected part.
+			// Everything is done in the order of the faces and vertices, so the result does not depend on memory addresses.
+			class FaceStitcher {
+				typedef Vertex<3> vertex_t;
+				typedef Edge<3> edge_t;
+				typedef Face<3> face_t;
+				typedef Mesh<3> mesh_t;
+				typedef carve::geom::vector<3> vector_t;
+				typedef std::vector<std::vector<edge_t*> > edge_strips_t;
+
+				// Edge with more than two faces. v1 < v2
+				struct ComplexEdge {
+					uint32_t v1, v2;
+					std::vector<edge_t*> fwd;  // edges from v1 to v2
+					std::vector<edge_t*> rev;  // edges from v2 to v1
+					bool in_path = false;
 				};
 
-				for( std::list<std::vector<const vertex_t*> >::iterator path = paths.begin();
-					path != paths.end(); ++path ) {
-					for( size_t i = 0; i < (*path).size() - 1;) {
-						std::vector<std::vector<Edge<3>*> > efwd, erev;
+				// One of the faces around a complex edge
+				struct OrderedFace {
+					double angle;
+					bool is_reversed;
+					size_t group;      // index of the edge strip
 
-						extractConnectedEdges((*path).begin() + i, (*path).end(), efwd, erev);
-
-						std::vector<std::vector<EdgeOrderData> > orderings;
-						orderForwardAndReverseEdges(efwd, erev, orderings);
-
-						matchOrderedEdges(orderings.begin(), orderings.end(), efwd, erev);
-						i += efwd[0].size();
+					// If two faces are at the same place, they belong to two bodies that touch each other, and should not be connected.
+					// Since each forward face is connected with the next reversed one, the reversed face has to come first
+					bool operator<(const OrderedFace& other) const {
+						return std::tie(angle, other.is_reversed, group) < std::tie(other.angle, is_reversed, other.group);
 					}
-				}
-			}
+				};
 
-			FaceStitcher::FaceStitcher(const MeshOptions& _opts) : opts(_opts) {}
-		}  // namespace detail
-	}  // namespace mesh
+				MeshSet<3>& m_meshset;
+				const vertex_t* const m_vertices;
+				face_t* const m_faces;
+				edge_t* const m_edges;
+				const size_t m_n_faces;
 
-	// construct a MeshSet from a Polyhedron, maintaining on the
-	// connectivity information in the Polyhedron.
-	mesh::MeshSet<3>* meshFromPolyhedron(const poly::Polyhedron* poly, int manifold_id, double CARVE_EPSILON)
-	{
-		typedef mesh::Vertex<3> vertex_t;
-		typedef mesh::Vertex<3>::vector_t vector_t;
-		typedef mesh::Edge<3> edge_t;
-		typedef mesh::Face<3> face_t;
-		typedef mesh::Mesh<3> mesh_t;
-		typedef mesh::MeshSet<3> meshset_t;
+				std::vector<uint32_t> m_parent;           // sets of connected faces, the root is always the face with the lowest index
+				std::vector<uint32_t> m_open_faces;       // faces with an edge that has no counterpart
+				std::vector<ComplexEdge> m_complex_edges; // sorted by v1 and v2
+				std::vector<std::pair<uint32_t, uint32_t> > m_incident_edges;  // vertex, index of the complex edge
 
-		std::vector<vertex_t> vertex_storage;
-		vertex_storage.reserve(poly->vertices.size());
-		for( size_t i = 0; i < poly->vertices.size(); ++i ) {
-			vertex_storage.push_back(vertex_t(poly->vertices[i].v));
-		}
+				uint32_t vertexIndex(const vertex_t* v) const { return (uint32_t)(v - m_vertices); }
+				uint32_t faceIndex(const edge_t* e) const { return (uint32_t)(e->face - m_faces); }
 
-		std::vector<std::vector<face_t*> > faces;
-		faces.resize(poly->manifold_is_closed.size());
-
-		std::unordered_map<std::pair<size_t, size_t>, std::list<edge_t*>,
-			carve::hash_pair>
-			vertex_to_edge;
-
-		std::vector<vertex_t*> vert_ptrs;
-		for( size_t i = 0; i < poly->faces.size(); ++i ) {
-			const poly::Polyhedron::face_t& src = poly->faces[i];
-			if( manifold_id != -1 && src.manifold_id != manifold_id ) {
-				continue;
-			}
-			vert_ptrs.clear();
-			vert_ptrs.reserve(src.nVertices());
-			for( size_t j = 0; j < src.nVertices(); ++j ) {
-				size_t vi = poly->vertexToIndex_fast(src.vertex(j));
-				vert_ptrs.push_back(&vertex_storage[vi]);
-			}
-			face_t* face = new face_t(vert_ptrs.begin(), vert_ptrs.end(), CARVE_EPSILON);
-			face->id = src.manifold_id;
-			faces[src.manifold_id].push_back(face);
-
-			edge_t* edge = face->edge;
-			do {
-				vertex_to_edge[std::make_pair(size_t(edge->v1() - &vertex_storage[0]),
-					size_t(edge->v2() - &vertex_storage[0]))]
-					.push_back(edge);
-				edge = edge->next;
-			} while( edge != face->edge );
-		}
-
-		// copy connectivity from Polyhedron.
-		for( size_t i = 0; i < poly->edges.size(); ++i )
-		{
-			const poly::Polyhedron::edge_t& src = poly->edges[i];
-			size_t v1i = poly->vertexToIndex_fast(src.v1);
-			size_t v2i = poly->vertexToIndex_fast(src.v2);
-
-			std::list<edge_t*>& efwd = vertex_to_edge[std::make_pair(v1i, v2i)];
-			std::list<edge_t*>& erev = vertex_to_edge[std::make_pair(v2i, v1i)];
-
-			const std::vector<const poly::Polyhedron::face_t*>& facepairs =
-				poly->connectivity.edge_to_face[i];
-			for( size_t j = 0; j < facepairs.size(); j += 2 ) {
-				const poly::Polyhedron::face_t* fa, * fb;
-				fa = facepairs[j];
-				fb = facepairs[j + 1];
-				if( !fa || !fb ) {
-					continue;
-				}
-				CARVE_ASSERT(fa->manifold_id == fb->manifold_id);
-				if( manifold_id != -1 && fa->manifold_id != manifold_id ) {
-					continue;
+				uint32_t findGroup(uint32_t face) {
+					while (m_parent[face] != face) {
+						m_parent[face] = m_parent[m_parent[face]];
+						face = m_parent[face];
+					}
+					return face;
 				}
 
-				std::list<edge_t*>::iterator efwdi, erevi;
-				for( efwdi = efwd.begin();
-					efwdi != efwd.end() && (*efwdi)->face->id != (size_t)fa->manifold_id;
-					++efwdi ) {
-					;
-				}
-				for( erevi = erev.begin();
-					erevi != erev.end() && (*erevi)->face->id != (size_t)fa->manifold_id;
-					++erevi ) {
-					;
-				}
-				CARVE_ASSERT(efwdi != efwd.end() && erevi != erev.end());
-
-				(*efwdi)->rev = (*erevi);
-				(*erevi)->rev = (*efwdi);
-			}
-		}
-
-		std::vector<mesh_t*> meshes;
-		meshes.reserve(faces.size());
-		for( size_t i = 0; i < faces.size(); ++i ) {
-			if( faces[i].size() ) {
-				meshes.push_back(new mesh_t(faces[i]));
-			}
-		}
-
-		return new meshset_t(vertex_storage, meshes);
-	}
-
-	static void copyMeshFaces( const mesh::Mesh<3>* mesh, size_t manifold_id, const mesh::Vertex<3>* Vbase, poly::Polyhedron* poly,
-		std::unordered_map<std::pair<size_t, size_t>, std::list<mesh::Edge<3>*>, carve::hash_pair>& edges, std::unordered_map<const mesh::Face<3>*, size_t>& face_map, double CARVE_EPSILON)
-	{
-		std::vector<const poly::Polyhedron::vertex_t*> vert_ptr;
-		for( size_t f = 0; f < mesh->faces.size(); ++f ) {
-			mesh::Face<3>* src = mesh->faces[f];
-			vert_ptr.clear();
-			vert_ptr.reserve(src->nVertices());
-			mesh::Edge<3>* e = src->edge;
-			do {
-				vert_ptr.push_back(&poly->vertices[e->vert - Vbase]);
-				edges[std::make_pair(e->v1() - Vbase, e->v2() - Vbase)].push_back(e);
-				e = e->next;
-			} while( e != src->edge );
-
-			face_map[src] = poly->faces.size();
-			;
-
-			poly->faces.push_back(poly::Polyhedron::face_t(vert_ptr, CARVE_EPSILON));
-			poly->faces.back().manifold_id = (int)manifold_id;
-			poly->faces.back().owner = poly;
-		}
-	}
-
-	// construct a Polyhedron from a MeshSet
-	poly::Polyhedron* polyhedronFromMesh(const mesh::MeshSet<3>* mesh, int manifold_id, double eps)
-	{
-		typedef poly::Polyhedron poly_t;
-		typedef poly::Polyhedron::vertex_t vertex_t;
-		typedef poly::Polyhedron::edge_t edge_t;
-		typedef poly::Polyhedron::face_t face_t;
-
-		poly::Polyhedron* poly = new poly::Polyhedron(eps);
-		const mesh::Vertex<3>* Vbase = &mesh->vertex_storage[0];
-
-		poly->vertices.reserve(mesh->vertex_storage.size());
-		for( size_t i = 0; i < mesh->vertex_storage.size(); ++i ) {
-			poly->vertices.push_back(vertex_t(mesh->vertex_storage[i].v));
-			poly->vertices.back().owner = poly;
-		}
-
-		size_t n_faces = 0;
-		if( manifold_id == -1 ) {
-			poly->manifold_is_closed.resize(mesh->meshes.size());
-			poly->manifold_is_negative.resize(mesh->meshes.size());
-			for( size_t m = 0; m < mesh->meshes.size(); ++m ) {
-				n_faces += mesh->meshes[m]->faces.size();
-				poly->manifold_is_closed[m] = mesh->meshes[m]->isClosed();
-				poly->manifold_is_negative[m] = mesh->meshes[m]->isNegative();
-			}
-		}
-		else {
-			poly->manifold_is_closed.resize(1);
-			poly->manifold_is_negative.resize(1);
-			n_faces = mesh->meshes[manifold_id]->faces.size();
-			poly->manifold_is_closed[manifold_id] =
-				mesh->meshes[manifold_id]->isClosed();
-			poly->manifold_is_negative[manifold_id] =
-				mesh->meshes[manifold_id]->isNegative();
-		}
-
-		std::unordered_map<std::pair<size_t, size_t>, std::list<mesh::Edge<3>*>, carve::hash_pair> edges;
-		std::unordered_map<const mesh::Face<3>*, size_t> face_map;
-		poly->faces.reserve(n_faces);
-
-		if( manifold_id == -1 )
-		{
-			for( size_t m = 0; m < mesh->meshes.size(); ++m )
-			{
-				copyMeshFaces(mesh->meshes[m], m, Vbase, poly, edges, face_map, eps);
-			}
-		}
-		else
-		{
-			copyMeshFaces(mesh->meshes[manifold_id], 0, Vbase, poly, edges, face_map, eps);
-		}
-
-		size_t n_edges = 0;
-		for( auto& i : edges )
-		{
-			if( i.first.first < i.first.second || edges.find(std::make_pair(i.first.second, i.first.first)) == edges.end() )
-			{
-				n_edges++;
-			}
-		}
-
-		poly->edges.reserve(n_edges);
-		for( auto& i : edges )
-		{
-			if( i.first.first < i.first.second || edges.find(std::make_pair(i.first.second, i.first.first)) ==
-				edges.end() )
-			{
-				poly->edges.push_back(edge_t(&poly->vertices[i.first.first], &poly->vertices[i.first.second], poly));
-			}
-		}
-
-		poly->initVertexConnectivity();
-
-		// build edge entries for face.
-		for( size_t f = 0; f < poly->faces.size(); ++f ) {
-			face_t& face = poly->faces[f];
-			size_t N = face.nVertices();
-			for( size_t v = 0; v < N; ++v ) {
-				size_t v1i = poly->vertexToIndex_fast(face.vertex(v));
-				size_t v2i = poly->vertexToIndex_fast(face.vertex((v + 1) % N));
-				std::vector<const edge_t*> found_edge;
-				std::set_intersection(poly->connectivity.vertex_to_edge[v1i].begin(),
-					poly->connectivity.vertex_to_edge[v1i].end(),
-					poly->connectivity.vertex_to_edge[v2i].begin(),
-					poly->connectivity.vertex_to_edge[v2i].end(),
-					std::back_inserter(found_edge));
-				CARVE_ASSERT(found_edge.size() == 1);
-				face.edge(v) = found_edge[0];
-			}
-		}
-
-		poly->connectivity.edge_to_face.resize(poly->edges.size());
-
-		for( size_t i = 0; i < poly->edges.size(); ++i ) {
-			size_t v1i = poly->vertexToIndex_fast(poly->edges[i].v1);
-			size_t v2i = poly->vertexToIndex_fast(poly->edges[i].v2);
-			std::list<mesh::Edge<3>*>& efwd = edges[std::make_pair(v1i, v2i)];
-			std::list<mesh::Edge<3>*>& erev = edges[std::make_pair(v1i, v2i)];
-
-			for( std::list<mesh::Edge<3>*>::iterator j = efwd.begin(); j != efwd.end();
-				++j ) {
-				mesh::Edge<3>* edge = *j;
-				if( face_map.find(edge->face) != face_map.end() ) {
-					poly->connectivity.edge_to_face[i].push_back(
-						&poly->faces[face_map[edge->face]]);
-					if( edge->rev == nullptr ) {
-						poly->connectivity.edge_to_face[i].push_back(nullptr);
+				void connect(edge_t* a, edge_t* b) {
+					a->rev = b;
+					b->rev = a;
+					const uint32_t ga = findGroup(faceIndex(a));
+					const uint32_t gb = findGroup(faceIndex(b));
+					if (ga < gb) {
+						m_parent[gb] = ga;
 					}
 					else {
-						poly->connectivity.edge_to_face[i].push_back(
-							&poly->faces[face_map[edge->rev->face]]);
+						m_parent[ga] = gb;
 					}
 				}
-			}
-			for( std::list<mesh::Edge<3>*>::iterator j = erev.begin(); j != erev.end();
-				++j ) {
-				mesh::Edge<3>* edge = *j;
-				if( face_map.find(edge->face) != face_map.end() ) {
-					if( edge->rev == nullptr ) {
-						poly->connectivity.edge_to_face[i].push_back(nullptr);
-						poly->connectivity.edge_to_face[i].push_back(
-							&poly->faces[face_map[edge->face]]);
+
+				// Connect all edges with exactly one counterpart, and collect the others
+				void matchSimpleEdges()
+				{
+					const size_t n_edges = m_meshset.m_edges.size();
+					const size_t n_vertices = m_meshset.vertex_storage.size();
+
+					// sort the edges by their lower vertex index (counting sort)
+					std::vector<uint32_t> sorted_edges(n_edges);
+					std::vector<uint32_t> offsets(n_vertices + 2, 0);
+					for (size_t i = 0; i < n_edges; ++i) {
+						const uint32_t v1 = vertexIndex(m_edges[i].vert);
+						const uint32_t v2 = vertexIndex(m_edges[i].next->vert);
+						if (v1 != v2) {
+							++offsets[std::min(v1, v2) + 2];
+						}
 					}
-				}
-			}
-		}
-
-		poly->initSpatialIndex();
-
-		// XXX: at this point, manifold_is_negative is not set up. This
-		// info should be computed/stored in Mesh instances.
-
-		return poly;
-	}
-}  // namespace carve
-
-// explicit instantiation for 2D case.
-// XXX: do not compile because of a missing definition for fitPlane in the 2d
-// case.
-
-// template class carve::mesh::Vertex<2>;
-// template class carve::mesh::Edge<2>;
-// template class carve::mesh::Face<2>;
-// template class carve::mesh::Mesh<2>;
-// template class carve::mesh::MeshSet<2>;
-
-// explicit instantiation for 3D case.
-template class carve::mesh::Vertex<3>;
-template class carve::mesh::Edge<3>;
-template class carve::mesh::Face<3>;
-template class carve::mesh::Mesh<3>;
-template class carve::mesh::MeshSet<3>;
-
-#ifdef _DEBUG
-static std::map<int, int> countSuccessWithoutRand = { {0,0}, {1,0}, {2,0}, {3,0}, {4,0}, {5,0}, {6,0}, {7,0}, {8,0}, {9,0} };
-static int countSuccessWithRand = 0;
-#endif
-
-carve::PointClass carve::mesh::classifyPoint(const carve::mesh::MeshSet<3>* meshset, const carve::geom::RTreeNode<3, carve::mesh::Face<3>*>* face_rtree,
-	const carve::geom::vector<3>& v, double eps, bool even_odd, const carve::mesh::Mesh<3>* mesh, const carve::mesh::Face<3>** hit_face)
-{
-	if( hit_face ) {
-		*hit_face = nullptr;
-	}
-
-#if defined(DEBUG_CONTAINS_VERTEX)
-	std::cerr << "{containsVertex " << v << "}" << std::endl;
-#endif
-
-	if( !face_rtree->bbox.containsPoint(v) ) {
-#if defined(DEBUG_CONTAINS_VERTEX)
-		std::cerr << "{final:OUT(aabb short circuit)}" << std::endl;
-#endif
-		// XXX: if the top level manifolds are negative, this should be POINT_IN.
-		// for the moment, this only works for a single manifold.
-		if( meshset->meshes.size() == 1 && meshset->meshes[0]->isNegative() ) {
-			return POINT_IN;
-		}
-		return POINT_OUT;
-	}
-
-	std::vector<carve::mesh::Face<3>*> near_faces;
-	face_rtree->search(v, std::back_inserter(near_faces), eps);
-
-	for( size_t i = 0; i < near_faces.size(); i++ )
-	{
-		if( mesh != nullptr && mesh != near_faces[i]->mesh )
-		{
-			continue;
-		}
-
-		// XXX: Do allow the tested vertex to be ON an open manifold. This was here originally because of the
-		// possibility of an open manifold contained within a closed manifold.
-
-		// if (!near_faces[i]->mesh->isClosed()) continue;
-
-		if( near_faces[i]->containsPoint(v, eps) )
-		{
-#if defined(DEBUG_CONTAINS_VERTEX)
-			std::cerr << "{final:ON(hits face " << near_faces[i] << ")}" << std::endl;
-#endif
-			if( hit_face ) {
-				*hit_face = near_faces[i];
-			}
-			return POINT_ON;
-		}
-	}
-
-	double ray_len = face_rtree->bbox.extent.length() * 2;
-	std::vector<std::pair<const carve::mesh::Face<3>*, carve::geom::vector<3> > > manifold_intersections;
-	
-#ifdef _DEBUG
-	countSuccessWithoutRand[0] += 1;
-#endif
-
-	double a1 = 0.1;
-	double a2 = 0.2;
-	for(size_t numIntersectionRuns = 1; numIntersectionRuns < 40; ++numIntersectionRuns )
-	{
-#ifdef _DEBUG
-		if (numIntersectionRuns > 0)
-		{
-			countSuccessWithoutRand[0] -= 1;
-		}
-		if (numIntersectionRuns >= 10)
-		{
-			++countSuccessWithRand;
-		}
-#endif
-		if (numIntersectionRuns < 10)
-		{
-			// reduce randomness. In 99% of the cases, this already finds an intersection
-			a1 = numIntersectionRuns * 0.1 * M_TWOPI;
-			a2 = (10-numIntersectionRuns) * 0.1 * M_TWOPI;
-		}
-		else
-		{
-			a1 = random() / double(RAND_MAX) * M_TWOPI;
-			a2 = random() / double(RAND_MAX) * M_TWOPI;
-		}
-
-		carve::geom3d::Vector ray_dir = carve::geom::VECTOR(sin(a1) * sin(a2), cos(a1) * sin(a2), cos(a2));
-
-#if defined(DEBUG_CONTAINS_VERTEX)
-		std::cerr << "{testing ray: " << ray_dir << "}" << std::endl;
-#endif
-
-		carve::geom::vector<3> v2 = v + ray_dir * ray_len;
-		bool failed = false;
-		carve::geom::linesegment<3> line(v, v2);
-		carve::geom::vector<3> intersection;
-
-		near_faces.clear();
-		manifold_intersections.clear();
-		face_rtree->search(line, std::back_inserter(near_faces), eps);
-
-		if (numIntersectionRuns > 20)
-		{
-			size_t edgeCount = 0;
-			for (unsigned int i = 0; !failed && i < near_faces.size(); i++)
-			{
-				edgeCount += near_faces[i]->n_edges;
-			}
-#ifdef _DEBUG
-			std::cout << "classifyPoint failed, numIntersectionRuns(" << numIntersectionRuns << "), near_faces(" << near_faces.size() << "), edgeCount(" << edgeCount << ")" << std::endl;
-#endif
-			break;
-		}
-
-		for( unsigned int i = 0; !failed && i < near_faces.size(); i++ )
-		{
-			if( mesh != nullptr && mesh != near_faces[i]->mesh )
-			{
-				continue;
-			}
-
-			if( !near_faces[i]->mesh->isClosed() ) {
-				continue;
-			}
-
-			auto intersectionResult = near_faces[i]->lineSegmentIntersection(line, intersection, eps);
-			switch( intersectionResult )
-			{
-			case INTERSECT_FACE: {
-#if defined(DEBUG_CONTAINS_VERTEX)
-				std::cerr << "{intersects face: " << near_faces[i]
-					<< " dp: " << dot(ray_dir, near_faces[i]->plane.N) << "}"
-					<< std::endl;
-#endif
-
-				if( !even_odd && fabs(dot(ray_dir, near_faces[i]->plane.N)) < eps)
-				{
-#if defined(DEBUG_CONTAINS_VERTEX)
-					std::cerr << "{failing(small dot product)}" << std::endl;
-#endif
-
-					failed = true;
-					break;
-				}
-				manifold_intersections.push_back(
-					std::make_pair(near_faces[i], intersection));
-				break;
-			}
-			case INTERSECT_NONE: {
-				break;
-			}
-			default: {
-#if defined(DEBUG_CONTAINS_VERTEX)
-				std::cerr << "{failing(degenerate intersection)}" << std::endl;
-#endif
-				failed = true;
-				break;
-			}
-			}
-		}
-
-		if( !failed ) {
-			if( even_odd ) {
-				return (manifold_intersections.size() & 1) ? POINT_IN : POINT_OUT;
-			}
-
-#if defined(DEBUG_CONTAINS_VERTEX)
-			std::cerr << "{intersections ok [count:" << manifold_intersections.size()
-				<< "], sorting}" << std::endl;
-#endif
-
-			carve::geom3d::sortInDirectionOfRay(
-				ray_dir, manifold_intersections.begin(), manifold_intersections.end(),
-				carve::geom3d::vec_adapt_pair_second());
-
-			std::map<const carve::mesh::Mesh<3>*, int> crossings;
-
-			for( size_t i = 0; i < manifold_intersections.size(); ++i ) {
-				const carve::mesh::Face<3>* f = manifold_intersections[i].first;
-				if( dot(ray_dir, f->plane.N) < 0.0 ) {
-					crossings[f->mesh]++;
-				}
-				else {
-					crossings[f->mesh]--;
-				}
-			}
-
-#if defined(DEBUG_CONTAINS_VERTEX)
-			for( std::map<const carve::mesh::Mesh<3>*, int>::const_iterator i =
-				crossings.begin();
-				i != crossings.end(); ++i ) {
-				std::cerr << "{mesh " << (*i).first
-					<< " crossing count: " << (*i).second << "}" << std::endl;
-			}
-#endif
-
-			for( size_t i = 0; i < manifold_intersections.size(); ++i ) {
-				const carve::mesh::Face<3>* f = manifold_intersections[i].first;
-
-#if defined(DEBUG_CONTAINS_VERTEX)
-				std::cerr << "{intersection at " << manifold_intersections[i].second
-					<< " mesh: " << f->mesh << " count: " << crossings[f->mesh]
-					<< "}" << std::endl;
-#endif
-
-				if( crossings[f->mesh] < 0 ) {
-					// inside this manifold.
-
-#if defined(DEBUG_CONTAINS_VERTEX)
-					std::cerr << "{final:IN}" << std::endl;
-#endif
-
-					return POINT_IN;
-				}
-				else if( crossings[f->mesh] > 0 ) {
-					// outside this manifold, but it's an infinite manifold. (for instance, an
-					// inverted cube)
-
-#if defined(DEBUG_CONTAINS_VERTEX)
-					std::cerr << "{final:OUT}" << std::endl;
-#endif
-
-					return POINT_OUT;
-				}
-			}
-
-#if defined(DEBUG_CONTAINS_VERTEX)
-			std::cerr << "{final:OUT(default)}" << std::endl;
-#endif
-
-			return POINT_OUT;
-		}
-	}
-	return POINT_UNK;
-}
-
-bool carve::mesh::getAdjacentFaceNormal(carve::mesh::Face<3>* face, carve::geom::vector<3>& result, double CARVE_EPSILON, bool calledRecursive)
-{
-	if (face->edge)
-	{
-		// TODO: make this more general:
-		// for( size_t ii = 0; ii < face->n_edges; ++ii )
-
-		carve::mesh::Edge<3>* edgeRevPtr = face->edge->rev;
-		if (edgeRevPtr)
-		{
-			if (edgeRevPtr->face)
-			{
-				carve::geom::vector<3> face1normal = edgeRevPtr->face->plane.N;
-				if (!calledRecursive)
-				{
-					face1normal = edgeRevPtr->face->computeNormal(CARVE_EPSILON, true);
-				}
-
-				if (face->edge->next)
-				{
-					carve::geom::vector<3> face2normal;
-					bool face2normalFound = false;
-					carve::mesh::Edge<3>* edgeNextRevPtr = face->edge->next->rev;
-					if (edgeNextRevPtr)
-					{
-						if (edgeNextRevPtr->face)
-						{
-							face2normal = edgeNextRevPtr->face->plane.N;
-							if (!calledRecursive)
-							{
-								face2normal = edgeNextRevPtr->face->computeNormal(CARVE_EPSILON, true);
-							}
-							face2normalFound = true;
-							double dotProduct = dot(face1normal, face2normal);
-							if (std::abs(dotProduct - 1.0) < CARVE_EPSILON * 100)
-							{
-								result = face2normal;
-								face->plane.N = result;
-								return true;
-							}
+					for (size_t i = 2; i < offsets.size(); ++i) {
+						offsets[i] += offsets[i - 1];
+					}
+					for (size_t i = 0; i < n_edges; ++i) {
+						const uint32_t v1 = vertexIndex(m_edges[i].vert);
+						const uint32_t v2 = vertexIndex(m_edges[i].next->vert);
+						if (v1 != v2) {
+							sorted_edges[offsets[std::min(v1, v2) + 1]++] = (uint32_t)i;
 						}
 					}
 
-					if (face->edge->next->next)
+					std::vector<uint64_t> bucket;  // upper vertex index, edge index
+					for (size_t v = 0; v < n_vertices; ++v)
 					{
-						carve::mesh::Edge<3>* edgeNextNextRevPtr = face->edge->next->next->rev;
-						if (edgeNextNextRevPtr)
-						{
-							if (edgeNextNextRevPtr->face)
-							{
-								carve::geom::vector<3> face3normal = edgeNextNextRevPtr->face->plane.N;
-								if (!calledRecursive)
-								{
-									face3normal = edgeNextNextRevPtr->face->computeNormal(CARVE_EPSILON, true);
-								}
-								// try face 1 and face 3
-								double dotProduct = dot(face1normal, face3normal);
-								if (std::abs(dotProduct - 1.0) < CARVE_EPSILON * 100)
-								{
-									result = face3normal;
-									face->plane.N = result;
-									return true;
-								}
+						const size_t n = offsets[v + 1] - offsets[v];
+						if (n == 0) {
+							continue;
+						}
 
-								if (face2normalFound)
-								{
-									// try face 2 and face 3
-									double dotProduct = dot(face2normal, face3normal);
-									if (std::abs(dotProduct - 1.0) < CARVE_EPSILON * 100)
-									{
-										result = face2normal;
-										face->plane.N = result;
-										return true;
-									}
+						bucket.resize(n);
+						for (size_t i = 0; i < n; ++i) {
+							const uint32_t edge_index = sorted_edges[offsets[v] + i];
+							const uint32_t v1 = vertexIndex(m_edges[edge_index].vert);
+							const uint32_t upper = v1 == v ? vertexIndex(m_edges[edge_index].next->vert) : v1;
+							bucket[i] = ((uint64_t)upper << 32) | edge_index;
+						}
+						std::sort(bucket.begin(), bucket.end());
+
+						for (size_t begin = 0, end = 0; begin < n; begin = end)
+						{
+							const uint32_t upper = (uint32_t)(bucket[begin] >> 32);
+							size_t n_fwd = 0;
+							for (end = begin; end < n && (uint32_t)(bucket[end] >> 32) == upper; ++end) {
+								n_fwd += vertexIndex(m_edges[(uint32_t)bucket[end]].vert) == v ? 1 : 0;
+							}
+
+							if (n_fwd == 0 || n_fwd == end - begin) {
+								for (size_t i = begin; i < end; ++i) {
+									m_open_faces.push_back(faceIndex(m_edges + (uint32_t)bucket[i]));
+								}
+							}
+							else if (end - begin == 2) {
+								connect(m_edges + (uint32_t)bucket[begin], m_edges + (uint32_t)bucket[begin + 1]);
+							}
+							else {
+								m_complex_edges.push_back(ComplexEdge());
+								ComplexEdge& c = m_complex_edges.back();
+								c.v1 = (uint32_t)v;
+								c.v2 = upper;
+								for (size_t i = begin; i < end; ++i) {
+									edge_t* e = m_edges + (uint32_t)bucket[i];
+									(vertexIndex(e->vert) == v ? c.fwd : c.rev).push_back(e);
 								}
 							}
 						}
 					}
 				}
-			}
-		}
-	}
-	return false;
-}
 
-//template <unsigned int ndim>
-/*
-void carve::mesh::MeshSet<3>::classifyInnerOuterMeshes(double eps)
-{
-	if (m_inner_outer_meshes_classified)
-	{
-		return;
-	}
-	m_inner_outer_meshes_classified = true;
-	size_t iiOuterMesh = 0;
-	double maxVolume = 0;
-	for (size_t ii = 0; ii < meshes.size(); ++ii)
-	{
-		carve::mesh::Mesh<3>* mesh0 = meshes[ii];
-		if (mesh0->is_negative)
-		{
-			mesh0->invert();
-		}
-		double vol = mesh0->volume();
-		if (vol > maxVolume)
-		{
-			maxVolume = vol;
-			iiOuterMesh = ii;
-		}
-	}
-
-	if (meshes.size() > iiOuterMesh)
-	{
-		carve::mesh::Mesh<3>* outerMesh = meshes[iiOuterMesh];
-
-		//int manifold_id = iiOuterMesh;
-		//carve::poly::Polyhedron* polyPointer = carve::poly::polyhedronFromMesh(outerMesh, manifold_id, eps);
-
-		carve::input::PolyInputCache3D outerMeshAsPolyInput(eps);
-		carve::poly::polyhedronFromMesh(outerMesh, outerMeshAsPolyInput);
-		shared_ptr<carve::input::PolyhedronData>& polyData = outerMeshAsPolyInput.m_poly_data;
-
-		std::map<std::string, std::string> mesh_input_options;
-		shared_ptr<carve::poly::Polyhedron> polyPointer(polyData->create(mesh_input_options, eps));
-
-		for (size_t ii = 0; ii < meshes.size(); ++ii)
-		{
-			carve::mesh::Mesh<3>* mesh = meshes[ii];
-
-			if (ii == iiOuterMesh)
-			{
-				continue;
-			}
-			carve::mesh::Mesh<3>* meshToCheckInside = meshes[ii];
-			size_t numPointsInside = 0;
-			size_t numPointsOutside = 0;
-			size_t numPointsOn = 0;
-
-			for (size_t jj = 0; jj < meshToCheckInside->faces.size(); ++jj)
-			{
-				carve::mesh::Face<3>* face = meshToCheckInside->faces[jj];
-				carve::mesh::Edge<3>* edge = face->edge;
-
-				for (size_t kk = 0; kk < face->n_edges; ++kk)
+				// Remove the open parts (for example fins) from the complex edges. Edges that have only two faces left after that are
+				// connected. If an edge loses all faces of one side, the other side is open too, so this has to be repeated.
+				void resolveOpenEdges()
 				{
-					carve::mesh::Vertex<3>* vert = edge->vert;
+					std::vector<char> is_open(m_n_faces, 0);
+					std::vector<uint32_t> open_faces;
+					open_faces.swap(m_open_faces);
 
-					int m_id = 0;
-					std::map<int, carve::PointClass> result;
-					polyPointer->testVertexAgainstClosedManifolds(vert->v, result, true, eps);
-					std::set<int> inside;
-					for (std::map<int, carve::PointClass>::iterator j = result.begin(); j != result.end(); ++j)
+					auto in_open_group = [&](const edge_t* e) { return is_open[findGroup(faceIndex(e))] != 0; };
+
+					while (!open_faces.empty())
 					{
-						//if ((*j).first == m_id)
-						//{
-						//	continue;
-						//}
-
-						carve::PointClass pointInOrOut = (*j).second;
-
-						if (pointInOrOut == carve::POINT_IN)
-						{
-							inside.insert((*j).first);
-							++numPointsInside;
+						for (uint32_t face : open_faces) {
+							is_open[findGroup(face)] = 1;
 						}
-						else if (pointInOrOut == carve::POINT_ON)
+						open_faces.clear();
+
+						for (ComplexEdge& c : m_complex_edges)
 						{
-							++numPointsOn;
+							const size_t n_before = c.fwd.size() + c.rev.size();
+							c.fwd.erase(std::remove_if(c.fwd.begin(), c.fwd.end(), in_open_group), c.fwd.end());
+							c.rev.erase(std::remove_if(c.rev.begin(), c.rev.end(), in_open_group), c.rev.end());
+							if (c.fwd.size() + c.rev.size() == n_before) {
+								continue;
+							}
+
+							if (c.fwd.empty() || c.rev.empty()) {
+								for (const edge_t* e : c.fwd) {
+									open_faces.push_back(faceIndex(e));
+								}
+								for (const edge_t* e : c.rev) {
+									open_faces.push_back(faceIndex(e));
+								}
+								c.fwd.clear();
+								c.rev.clear();
+							}
+							else if (c.fwd.size() == 1 && c.rev.size() == 1) {
+								connect(c.fwd[0], c.rev[0]);
+								c.fwd.clear();
+								c.rev.clear();
+							}
 						}
-						else if (pointInOrOut == carve::POINT_OUT)
-						{
-							++numPointsOutside;
-							// not inside, nothing to check further
+					}
+
+					m_complex_edges.erase(std::remove_if(m_complex_edges.begin(), m_complex_edges.end(),
+						[](const ComplexEdge& c) { return c.fwd.empty(); }), m_complex_edges.end());
+				}
+
+				void buildEdgeGraph()
+				{
+					m_incident_edges.reserve(m_complex_edges.size() * 2);
+					for (size_t i = 0; i < m_complex_edges.size(); ++i) {
+						m_incident_edges.push_back(std::make_pair(m_complex_edges[i].v1, (uint32_t)i));
+						m_incident_edges.push_back(std::make_pair(m_complex_edges[i].v2, (uint32_t)i));
+					}
+					std::sort(m_incident_edges.begin(), m_incident_edges.end());
+				}
+
+				// Number of complex edges at a vertex that are not yet part of a path. If there are two, next is the neighbour of
+				// the vertex that is not prev.
+				size_t countNeighbours(uint32_t vertex, uint32_t prev, uint32_t& next) const
+				{
+					size_t count = 0;
+					auto it = std::lower_bound(m_incident_edges.begin(), m_incident_edges.end(), std::make_pair(vertex, (uint32_t)0));
+					for (; it != m_incident_edges.end() && it->first == vertex; ++it) {
+						const ComplexEdge& c = m_complex_edges[it->second];
+						if (!c.in_path) {
+							++count;
+							const uint32_t neighbour = c.v1 == vertex ? c.v2 : c.v1;
+							if (neighbour != prev) {
+								next = neighbour;
+							}
+						}
+					}
+					return count;
+				}
+
+				ComplexEdge& findComplexEdge(uint32_t v1, uint32_t v2)
+				{
+					const std::pair<uint32_t, uint32_t> key(std::min(v1, v2), std::max(v1, v2));
+					auto it = std::lower_bound(m_complex_edges.begin(), m_complex_edges.end(), key,
+						[](const ComplexEdge& c, const std::pair<uint32_t, uint32_t>& k) { return std::make_pair(c.v1, c.v2) < k; });
+					CARVE_ASSERT(it != m_complex_edges.end() && it->v1 == key.first && it->v2 == key.second);
+					return *it;
+				}
+
+				// all edges from one vertex to another
+				const std::vector<edge_t*>& findEdges(uint32_t from, uint32_t to)
+				{
+					const ComplexEdge& c = findComplexEdge(from, to);
+					return c.v1 == from ? c.fwd : c.rev;
+				}
+
+				// Follow the open edges of all faces to the next vertex of the path
+				bool advance(std::vector<edge_t*>& fwd, std::vector<edge_t*>& rev, uint32_t from, uint32_t to)
+				{
+					if (findEdges(from, to).size() != fwd.size() || findEdges(to, from).size() != rev.size()) {
+						return false;
+					}
+					for (edge_t*& e : fwd) {
+						e = e->perimNext();
+						if (!e || vertexIndex(e->v1()) != from || vertexIndex(e->v2()) != to) {
+							return false;
+						}
+					}
+					for (edge_t*& e : rev) {
+						e = e->perimPrev();
+						if (!e || vertexIndex(e->v1()) != to || vertexIndex(e->v2()) != from) {
+							return false;
+						}
+					}
+					return true;
+				}
+
+				// Find a sequence of complex edges that contains the given edge. It ends where the faces branch.
+				void extractPath(const ComplexEdge& start_edge, std::vector<uint32_t>& path)
+				{
+					path.clear();
+
+					// go back to the begin of the path
+					uint32_t next = start_edge.v2;
+					uint32_t vert = start_edge.v1;
+					uint32_t prev = 0;
+					while (countNeighbours(vert, next, prev) == 2) {
+						next = vert;
+						vert = prev;
+						if (vert == start_edge.v1) {
 							break;
 						}
-						else
+					}
+
+					const uint32_t path_begin = vert;
+					std::vector<edge_t*> fwd(findEdges(vert, next));
+					std::vector<edge_t*> rev(findEdges(next, vert));
+					path.push_back(vert);
+					path.push_back(next);
+
+					prev = vert;
+					vert = next;
+					while (vert != path_begin && countNeighbours(vert, prev, next) == 2) {
+						if (!advance(fwd, rev, vert, next)) {
+							break;
+						}
+						prev = vert;
+						vert = next;
+						path.push_back(vert);
+					}
+
+					for (size_t i = 1; i < path.size(); ++i) {
+						findComplexEdge(path[i - 1], path[i]).in_path = true;
+					}
+				}
+
+				// Collect the edges along a path, beginning at path[path_pos]. Each strip belongs to one of the edges at the begin of
+				// the path, and consists of the edges that follow it.
+				void extractConnectedEdges(const std::vector<uint32_t>& path, size_t path_pos, edge_strips_t& fwd_strips, edge_strips_t& rev_strips)
+				{
+					std::vector<edge_t*> fwd(findEdges(path[path_pos], path[path_pos + 1]));
+					std::vector<edge_t*> rev(findEdges(path[path_pos + 1], path[path_pos]));
+					fwd_strips.assign(fwd.size(), std::vector<edge_t*>());
+					rev_strips.assign(rev.size(), std::vector<edge_t*>());
+
+					do {
+						for (size_t i = 0; i < fwd.size(); ++i) {
+							fwd_strips[i].push_back(fwd[i]);
+						}
+						for (size_t i = 0; i < rev.size(); ++i) {
+							rev_strips[i].push_back(rev[i]);
+						}
+						++path_pos;
+					} while (path_pos + 1 < path.size() && advance(fwd, rev, path[path_pos], path[path_pos + 1]));
+				}
+
+				// Sort the faces around each edge of the strips by their angle
+				void orderFacesAroundEdges(const edge_strips_t& fwd_strips, const edge_strips_t& rev_strips, std::vector<std::vector<OrderedFace> >& result) const
+				{
+					result.resize(fwd_strips[0].size());
+					for (size_t i = 0; i < result.size(); ++i)
+					{
+						// the angle of the first face is 0
+						const edge_t* base = fwd_strips[0][i];
+						const vector_t axis = (base->v2()->v - base->v1()->v).normalized();
+						const vector_t& base_dir = base->face->plane.N;
+						const vector_t x_axis = base_dir - axis * dot(base_dir, axis);
+						const vector_t y_axis = cross(axis, x_axis);
+						const auto add = [&](size_t group, bool is_reversed, const vector_t& dir)
 						{
-#ifdef _DEBUG
-							std::cout << "Point not in or out: " << pointInOrOut << std::endl;
-#endif
+							double angle = std::atan2(dot(dir, y_axis), dot(dir, x_axis));
+							if (angle < -MIN_ANGLE) {
+								angle += 2.0 * M_PI;
+							}
+							result[i].push_back(OrderedFace{ angle < 10.0 ? angle : 0.0, is_reversed, group });  // 0 instead of NaN
+						};
+
+						result[i].reserve(fwd_strips.size() + rev_strips.size());
+						for (size_t j = 0; j < fwd_strips.size(); ++j) {
+							add(j, false, fwd_strips[j][i]->face->plane.N);
+						}
+						for (size_t j = 0; j < rev_strips.size(); ++j) {
+							add(j, true, -(rev_strips[j][i]->face->plane.N));
+						}
+
+						// faces with nearly the same angle: the other criteria decide about the order
+						std::sort(result[i].begin(), result[i].end());
+						for (size_t j = 1; j < result[i].size(); ++j) {
+							if (result[i][j].angle - result[i][j - 1].angle < MIN_ANGLE) {
+								result[i][j].angle = result[i][j - 1].angle;
+							}
+						}
+						std::sort(result[i].begin(), result[i].end());
+					}
+				}
+
+				// Connect a forward strip with the reverse strip that follows most often in the order around the edges
+				void matchOrderedFaces(std::vector<std::vector<OrderedFace> >& ordered_faces, edge_strips_t& fwd_strips, edge_strips_t& rev_strips)
+				{
+					for (;;)
+					{
+						std::map<std::pair<size_t, size_t>, size_t> pair_counts;
+						for (const std::vector<OrderedFace>& faces : ordered_faces) {
+							for (size_t j = 0; j < faces.size(); ++j) {
+								const OrderedFace& next = faces[(j + 1) % faces.size()];
+								if (!faces[j].is_reversed && next.is_reversed) {
+									pair_counts[std::make_pair(faces[j].group, next.group)]++;
+								}
+							}
+						}
+						if (pair_counts.empty()) {
+							break;
+						}
+
+						std::vector<std::pair<size_t, std::pair<size_t, size_t> > > counts;
+						counts.reserve(pair_counts.size());
+						for (const auto& pair_count : pair_counts) {
+							counts.push_back(std::make_pair(pair_count.second, pair_count.first));
+						}
+						std::sort(counts.rbegin(), counts.rend());
+
+						std::set<size_t> done_fwd, done_rev;
+						for (const auto& count : counts)
+						{
+							const size_t fwd_group = count.second.first;
+							const size_t rev_group = count.second.second;
+							if (done_fwd.count(fwd_group) || done_rev.count(rev_group)) {
+								continue;
+							}
+							done_fwd.insert(fwd_group);
+							done_rev.insert(rev_group);
+
+							for (size_t i = 0; i < fwd_strips[fwd_group].size(); ++i) {
+								connect(fwd_strips[fwd_group][i], rev_strips[rev_group][i]);
+							}
+						}
+
+						for (std::vector<OrderedFace>& faces : ordered_faces) {
+							faces.erase(std::remove_if(faces.begin(), faces.end(), [&](const OrderedFace& f) {
+								return f.is_reversed ? done_rev.count(f.group) > 0 : done_fwd.count(f.group) > 0; }), faces.end());
+						}
+					}
+				}
+
+				void matchComplexEdges()
+				{
+					resolveOpenEdges();
+					if (m_complex_edges.empty()) {
+						return;
+					}
+					buildEdgeGraph();
+
+					std::vector<std::vector<uint32_t> > paths;
+					for (const ComplexEdge& c : m_complex_edges) {
+						// the path begins as far back as possible, and can end before it reaches this edge
+						while (!c.in_path) {
+							paths.push_back(std::vector<uint32_t>());
+							extractPath(c, paths.back());
 						}
 					}
 
-					if (numPointsOutside > 0)
+					edge_strips_t fwd_strips, rev_strips;
+					for (const std::vector<uint32_t>& path : paths)
 					{
-						break;
+						for (size_t path_pos = 0; path_pos + 1 < path.size(); path_pos += fwd_strips[0].size())
+						{
+							extractConnectedEdges(path, path_pos, fwd_strips, rev_strips);
+							std::vector<std::vector<OrderedFace> > ordered_faces;
+							orderFacesAroundEdges(fwd_strips, rev_strips, ordered_faces);
+							matchOrderedFaces(ordered_faces, fwd_strips, rev_strips);
+						}
 					}
 				}
 
-				if (numPointsOutside > 0)
+				// One mesh for each set of connected faces, in the order of their first faces
+				void buildMeshes()
 				{
-					break;
+					std::vector<uint32_t> mesh_index(m_n_faces);
+					std::vector<size_t> mesh_size;
+					for (size_t i = 0; i < m_n_faces; ++i) {
+						const uint32_t group = findGroup((uint32_t)i);
+						if (group == i) {
+							mesh_index[i] = (uint32_t)mesh_size.size();
+							mesh_size.push_back(0);
+						}
+						else {
+							mesh_index[i] = mesh_index[group];
+						}
+						++mesh_size[mesh_index[i]];
+					}
+
+					m_meshset.meshes.reserve(mesh_size.size());
+					for (size_t i = 0; i < mesh_size.size(); ++i) {
+						m_meshset.meshes.push_back(new mesh_t());
+						m_meshset.meshes.back()->meshset = &m_meshset;
+						m_meshset.meshes.back()->faces.reserve(mesh_size[i]);
+					}
+					for (size_t i = 0; i < m_n_faces; ++i) {
+						mesh_t* mesh = m_meshset.meshes[mesh_index[i]];
+						mesh->faces.push_back(m_faces + i);
+						m_faces[i].mesh = mesh;
+					}
+					for (mesh_t* mesh : m_meshset.meshes) {
+						mesh->cacheEdges();
+					}
+				}
+
+			public:
+				FaceStitcher(MeshSet<3>& meshset)
+					: m_meshset(meshset), m_vertices(meshset.vertex_storage.data()), m_faces(meshset.m_faces.data()),
+					m_edges(meshset.m_edges.data()), m_n_faces(meshset.m_faces.size())
+				{
+					CARVE_ASSERT(meshset.m_edges.size() < NO_INDEX && meshset.vertex_storage.size() < NO_INDEX - 2);
+				}
+
+				void createMeshes()
+				{
+					m_parent.resize(m_n_faces);
+					for (size_t i = 0; i < m_n_faces; ++i) {
+						m_parent[i] = (uint32_t)i;
+					}
+					matchSimpleEdges();
+					if (!m_complex_edges.empty()) {
+						matchComplexEdges();
+					}
+					buildMeshes();
+				}
+			};
+		}  // namespace detail
+
+		// ======================================================================== Mesh
+		template <unsigned int ndim>
+		typename Mesh<ndim>::aabb_t Mesh<ndim>::getAABB() const {
+			BoundsCollector<ndim> bounds;
+			for (const face_t* face : faces) {
+				bounds.add(face);
+			}
+			return bounds.getAABB();
+		}
+
+		template <unsigned int ndim>
+		double Mesh<ndim>::volume() const
+		{
+			if (faces.empty()) {
+				return 0.0;
+			}
+
+			double vol = 0.0;
+			const typename vertex_t::vector_t origin = faces[0]->edge->vert->v;
+			for (const face_t* face : faces)
+			{
+				const edge_t* e1 = face->edge;
+				for (const edge_t* e2 = e1->next; e2->next != e1; e2 = e2->next) {
+					vol += carve::geom3d::tetrahedronVolume(e1->vert->v, e2->vert->v, e2->next->vert->v, origin);
+				}
+			}
+			return vol;
+		}
+
+		template <unsigned int ndim>
+		std::vector<Edge<ndim>*> Mesh<ndim>::getClosedEdges() const
+		{
+			std::vector<edge_t*> closed_edges;
+			for (const face_t* face : faces)
+			{
+				edge_t* e = face->edge;
+				for (size_t i = 0; i < face->n_edges; ++i) {
+					if (e < e->rev.get()) {
+						closed_edges.push_back(e);
+					}
+					e = e->next;
+				}
+			}
+			return closed_edges;
+		}
+
+		template <unsigned int ndim>
+		void Mesh<ndim>::cacheEdges()
+		{
+			open_edges.clear();
+			for (const face_t* face : faces)
+			{
+				edge_t* e = face->edge;
+				for (size_t i = 0; i < face->n_edges; ++i) {
+					if (!e->rev) {
+						open_edges.push_back(e);
+					}
+					e = e->next;
+				}
+			}
+		}
+
+		template <unsigned int ndim>
+		void Mesh<ndim>::recalc(double CARVE_EPSILON) {
+			for (face_t* face : faces) {
+				face->recalc(CARVE_EPSILON);
+			}
+		}
+
+		template <unsigned int ndim>
+		void Mesh<ndim>::invert() {
+			for (face_t* face : faces) {
+				face->invert();
+			}
+		}
+
+		// ======================================================================== MeshSet
+		template <unsigned int ndim>
+		void MeshSet<ndim>::allocate(size_t n_vertices, size_t n_faces, size_t n_edges)
+		{
+			// the objects with the biggest alignment come first, so there is no padding between them
+			static_assert(alignof(vertex_t) >= alignof(face_t) && alignof(face_t) >= alignof(edge_t), "wrong order in the memory block");
+			const size_t size = n_vertices * sizeof(vertex_t) + n_faces * sizeof(face_t) + n_edges * sizeof(edge_t);
+			if (size / 4 > (size_t)std::numeric_limits<int32_t>::max()) {
+				throw carve::exception("mesh set is too large");  // see OffsetPointer
+			}
+
+			m_memory.reset(new char[size]);
+			char* begin = m_memory.get();
+			vertex_storage.set(reinterpret_cast<vertex_t*>(begin), n_vertices);
+			begin += n_vertices * sizeof(vertex_t);
+			m_faces.set(reinterpret_cast<face_t*>(begin), n_faces);
+			begin += n_faces * sizeof(face_t);
+			m_edges.set(reinterpret_cast<edge_t*>(begin), n_edges);
+
+			for (vertex_t& vertex : vertex_storage) {
+				new (&vertex) vertex_t();
+			}
+		}
+
+		template <unsigned int ndim>
+		void MeshSet<ndim>::initFace(face_t* face, edge_t* first_edge, size_t n_edges)
+		{
+			new (face) face_t();
+			face->edge = first_edge;
+			face->n_edges = (uint32_t)n_edges;
+
+			for (size_t i = 0; i < n_edges; ++i) {
+				edge_t* e = new (first_edge + i) edge_t();
+				e->face = face;
+				e->prev = e - 1;
+				e->next = e + 1;
+			}
+			first_edge->prev = first_edge + (n_edges - 1);
+			first_edge[n_edges - 1].next = first_edge;
+		}
+
+		template <unsigned int ndim>
+		MeshSet<ndim>::MeshSet(const std::vector<typename vertex_t::vector_t>& points, size_t n_faces, const std::vector<int>& face_indices, double CARVE_EPSILON)
+			: MeshSet()
+		{
+			CARVE_ASSERT(face_indices.size() >= n_faces);
+			allocate(points.size(), n_faces, face_indices.size() - n_faces);
+			for (size_t i = 0; i < points.size(); ++i) {
+				vertex_storage[i].v = points[i];
+			}
+
+			std::vector<face_t*> faces_without_area;
+			edge_t* e = m_edges.data();
+			const size_t n_vertices = vertex_storage.size();
+			size_t pos = 0;
+			for (size_t i = 0; i < n_faces; ++i)
+			{
+				CARVE_ASSERT(pos < face_indices.size() && face_indices[pos] > 1);
+				const size_t n_edges = (size_t)face_indices[pos++];
+				CARVE_ASSERT(n_edges <= face_indices.size() - pos);
+
+				face_t* face = &m_faces[i];
+				initFace(face, e, n_edges);
+				for (size_t j = 0; j < n_edges; ++j) {
+					const size_t vertex_index = (size_t)face_indices[pos++];
+					CARVE_ASSERT(vertex_index < n_vertices);
+					(e++)->vert = &vertex_storage[vertex_index];
+				}
+
+				typename vertex_t::vector_t normal;
+				if (face->calcNormal(normal)) {
+					face->setPlane(typename face_t::plane_t(normal, -dot(normal, face->centroid())));
+				}
+				else {
+					face->recalc(CARVE_EPSILON);
+					faces_without_area.push_back(face);
+				}
+			}
+			CARVE_ASSERT(pos == face_indices.size());
+
+			detail::FaceStitcher(*this).createMeshes();
+
+			for (face_t* face : faces_without_area) {
+				// now the adjacent faces are known
+				face->recalc(CARVE_EPSILON);
+			}
+		}
+
+		template <unsigned int ndim>
+		MeshSet<ndim>::MeshSet(const std::vector<const mesh_t*>& source_meshes)
+			: MeshSet()
+		{
+			// the meshes can belong to different mesh sets
+			struct Source {
+				const MeshSet* meshset;
+				size_t vertex_offset;
+				size_t edge_offset;
+				size_t n_meshes;
+			};
+			std::vector<Source> sources;
+			std::vector<size_t> source_of_mesh;
+			size_t n_vertices = 0;
+			size_t n_source_edges = 0;
+			size_t n_faces = 0;
+			size_t n_edges = 0;
+			for (const mesh_t* mesh : source_meshes)
+			{
+				size_t s = 0;
+				while (s < sources.size() && sources[s].meshset != mesh->meshset) {
+					++s;
+				}
+				if (s == sources.size()) {
+					sources.push_back(Source{ mesh->meshset, n_vertices, n_source_edges, 0 });
+					n_vertices += mesh->meshset->vertex_storage.size();
+					n_source_edges += mesh->meshset->m_edges.size();
+				}
+				++sources[s].n_meshes;
+				source_of_mesh.push_back(s);
+				n_faces += mesh->faces.size();
+				for (const face_t* face : mesh->faces) {
+					n_edges += face->n_edges;
 				}
 			}
 
-			if (numPointsOutside == 0 && numPointsInside > 0)
-			{
-				meshToCheckInside->is_inner_mesh = true;
-				//innerMeshes.push_back(meshToCheckInside);
+			// if only some meshes of a source are copied, the vertices of the other meshes are not necessary
+			std::vector<uint32_t> new_vertex_index(n_vertices, 0);
+			for (const Source& source : sources) {
+				if (source.n_meshes < source.meshset->meshes.size()) {
+					std::fill_n(new_vertex_index.begin() + source.vertex_offset, source.meshset->vertex_storage.size(), NO_INDEX);
+				}
 			}
-			else
+			for (size_t i = 0; i < source_meshes.size(); ++i)
 			{
-				meshToCheckInside->is_inner_mesh = false;
+				const Source& source = sources[source_of_mesh[i]];
+				if (source.n_meshes < source.meshset->meshes.size()) {
+					for (const face_t* face : source_meshes[i]->faces) {
+						const edge_t* e = face->edge;
+						for (size_t j = 0; j < face->n_edges; ++j, e = e->next) {
+							new_vertex_index[source.vertex_offset + source.meshset->vertexIndex(e->vert)] = 0;
+						}
+					}
+				}
+			}
+			uint32_t n_new_vertices = 0;
+			for (uint32_t& index : new_vertex_index) {
+				if (index != NO_INDEX) {
+					index = n_new_vertices++;
+				}
+			}
+
+			allocate(n_new_vertices, n_faces, n_edges);
+			for (const Source& source : sources) {
+				for (size_t i = 0; i < source.meshset->vertex_storage.size(); ++i) {
+					const uint32_t index = new_vertex_index[source.vertex_offset + i];
+					if (index != NO_INDEX) {
+						vertex_storage[index] = source.meshset->vertex_storage[i];
+					}
+				}
+			}
+
+			std::vector<uint32_t> new_edge_index(n_source_edges, NO_INDEX);
+			std::vector<uint32_t> source_edge_index(n_edges);
+			face_t* face = m_faces.data();
+			size_t edge_index = 0;
+			meshes.reserve(source_meshes.size());
+			for (size_t i = 0; i < source_meshes.size(); ++i)
+			{
+				const mesh_t* source_mesh = source_meshes[i];
+				const Source& source = sources[source_of_mesh[i]];
+				mesh_t* mesh = new mesh_t();
+				meshes.push_back(mesh);
+				mesh->meshset = this;
+				mesh->faces.reserve(source_mesh->faces.size());
+
+				for (const face_t* source_face : source_mesh->faces)
+				{
+					initFace(face, m_edges.data() + edge_index, source_face->n_edges);
+					face->mesh = mesh;
+					face->setPlane(source_face->plane);
+					mesh->faces.push_back(face);
+					++face;
+
+					const edge_t* source_edge = source_face->edge;
+					for (size_t j = 0; j < source_face->n_edges; ++j)
+					{
+						const size_t source_index = source.edge_offset + source.meshset->edgeIndex(source_edge);
+						const size_t vertex_index = source.meshset->vertexIndex(source_edge->vert);
+						CARVE_ASSERT(vertex_index < source.meshset->vertex_storage.size());
+						m_edges[edge_index].vert = &vertex_storage[new_vertex_index[source.vertex_offset + vertex_index]];
+						new_edge_index[source_index] = (uint32_t)edge_index;
+						source_edge_index[edge_index] = (uint32_t)source_index;
+						++edge_index;
+						source_edge = source_edge->next;
+					}
+				}
+			}
+
+			edge_index = 0;
+			for (size_t i = 0; i < source_meshes.size(); ++i)
+			{
+				const Source& source = sources[source_of_mesh[i]];
+				for (const face_t* source_face : source_meshes[i]->faces)
+				{
+					for (size_t j = 0; j < source_face->n_edges; ++j)
+					{
+						const edge_t& source_edge = source.meshset->m_edges[source_edge_index[edge_index] - source.edge_offset];
+						if (source_edge.rev) {
+							const uint32_t rev_index = new_edge_index[source.edge_offset + source.meshset->edgeIndex(source_edge.rev)];
+							if (rev_index != NO_INDEX) {
+								m_edges[edge_index].rev = &m_edges[rev_index];
+							}
+						}
+						++edge_index;
+					}
+				}
+				meshes[i]->cacheEdges();
 			}
 		}
-	}
-}
-*/
+
+		template <unsigned int ndim>
+		MeshSet<ndim>* MeshSet<ndim>::clone() const {
+			size_t n_faces = 0;
+			size_t n_edges = 0;
+			for (const mesh_t* mesh : meshes) {
+				n_faces += mesh->faces.size();
+				for (const face_t* face : mesh->faces) {
+					n_edges += face->n_edges;
+				}
+			}
+			if (n_faces != m_faces.size() || n_edges != m_edges.size()) {
+				// copy only what is still in use
+				return new MeshSet(std::vector<const mesh_t*>(meshes.begin(), meshes.end()));
+			}
+
+			// the pointers in the memory block do not depend on its address, except the pointers from the faces to their meshes
+			std::unique_ptr<MeshSet> result(new MeshSet());
+			result->allocate(vertex_storage.size(), n_faces, n_edges);
+			const size_t size = (size_t)(reinterpret_cast<const char*>(m_edges.end()) - m_memory.get());
+			std::memcpy(result->m_memory.get(), m_memory.get(), size);
+			result->meshes.reserve(meshes.size());
+			for (const mesh_t* mesh : meshes)
+			{
+				mesh_t* copy = new mesh_t();
+				result->meshes.push_back(copy);
+				copy->meshset = result.get();
+				copy->faces.reserve(mesh->faces.size());
+				for (const face_t* face : mesh->faces) {
+					copy->faces.push_back(&result->m_faces[faceIndex(face)]);
+					copy->faces.back()->mesh = copy;
+				}
+				copy->open_edges.reserve(mesh->open_edges.size());
+				for (const edge_t* edge : mesh->open_edges) {
+					copy->open_edges.push_back(&result->m_edges[edgeIndex(edge)]);
+				}
+			}
+			return result.release();
+		}
+
+		template <unsigned int ndim>
+		bool MeshSet<ndim>::isIdentical(const MeshSet& other) const
+		{
+			if (vertex_storage.size() != other.vertex_storage.size() || m_faces.size() != other.m_faces.size() ||
+				m_edges.size() != other.m_edges.size() || meshes.size() != other.meshes.size()) {
+				return false;
+			}
+			if (vertex_storage.empty()) {
+				return true;
+			}
+			if (std::memcmp(vertex_storage.data(), other.vertex_storage.data(), vertex_storage.size() * sizeof(vertex_t)) != 0) {
+				return false;
+			}
+			// edges consist only of offsets, which do not depend on the address of the memory block
+			if (m_edges.size() > 0 && std::memcmp(m_edges.data(), other.m_edges.data(), m_edges.size() * sizeof(edge_t)) != 0) {
+				return false;
+			}
+			for (size_t i = 0; i < meshes.size(); ++i)
+			{
+				const std::vector<face_t*>& faces = meshes[i]->faces;
+				const std::vector<face_t*>& other_faces = other.meshes[i]->faces;
+				if (faces.size() != other_faces.size()) {
+					return false;
+				}
+				for (size_t j = 0; j < faces.size(); ++j) {
+					if (faceIndex(faces[j]) != other.faceIndex(other_faces[j]) || !(faces[j]->plane.N == other_faces[j]->plane.N) || faces[j]->plane.d != other_faces[j]->plane.d) {
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
+		template <unsigned int ndim>
+		MeshSet<ndim>::~MeshSet() {
+			for (size_t i = 0; i < meshes.size(); ++i) {
+				delete meshes[i];
+			}
+		}
+
+		template <unsigned int ndim>
+		typename MeshSet<ndim>::aabb_t MeshSet<ndim>::getAABB() const {
+			BoundsCollector<ndim> bounds;
+			for (const mesh_t* mesh : meshes) {
+				for (const face_t* face : mesh->faces) {
+					bounds.add(face);
+				}
+			}
+			return bounds.getAABB();
+		}
+
+		// explicit instantiation for the 3D case
+		template class Vertex<3>;
+		template class Edge<3>;
+		template class Face<3>;
+		template class Mesh<3>;
+		template class MeshSet<3>;
+	}  // namespace mesh
+}  // namespace carve

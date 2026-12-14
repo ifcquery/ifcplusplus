@@ -15,400 +15,212 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
-
 #include <QAction>
+#include <QBoxLayout>
 #include <QFile>
-#include <QKeyEvent>
+#include <QLabel>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QShortcut>
+#include <QSplitter>
 #include <QStatusBar>
-#include <QSettings>
 #include <QToolButton>
-
-#include "IncludeGeometryHeaders.h"
-#include "EntityAttributeWidget.h"
 #include "IfcPlusPlusSystem.h"
-#include "viewer/ViewController.h"
-#include "viewer/ViewerUtil.h"
-#include "viewer/ViewerWidget.h"
-#include "viewer/Orbit3DManipulator.h"
 #include "cmd/CmdRemoveSelectedObjects.h"
-#include "cmd/CommandManager.h"
-#include "OpenFileWidget.h"
-#include "SettingsWidget.h"
+#include "viewer/ViewerWidget.h"
+#include "EntityAttributeWidget.h"
 #include "IfcTreeWidget.h"
 #include "MainWindow.h"
+#include "OpenFileWidget.h"
+#include "SettingsWidget.h"
 
-MainWindow::MainWindow( IfcPlusPlusSystem* sys, QWidget *parent) : m_system(sys), QMainWindow(parent)
+MainWindow::MainWindow( IfcPlusPlusSystem* system, QWidget* parent )
+	: QMainWindow( parent ), m_system( system ), m_settings( QSettings::UserScope, "IfcPlusPlus" )
 {
-	setWindowTitle("IFC++ example application");
-	setWindowIcon(QIcon(":img/IfcPlusPlusViewerWindowIcon.png"));
-	
-	// global style sheet definitions
-	QFile file( ":styles.css" );
-	file.open( QFile::ReadOnly );
-	QString styleSheet = QLatin1String( file.readAll() );
-	setStyleSheet( styleSheet );
-
-	QSettings settings(QSettings::UserScope, QLatin1String("IfcPlusPlus"));
-	QStringList keys = settings.allKeys();
-	if (keys.contains("AutoHideFileWidget"))
+	setWindowTitle( "IFC++ example application" );
+	setWindowIcon( QIcon( ":img/IfcPlusPlusViewerWindowIcon.png" ) );
+	QFile style_sheet( ":styles.css" );
+	if( style_sheet.open( QFile::ReadOnly ) )
 	{
-		m_autoHideFileWidget= settings.value("AutoHideFileWidget").toBool();
-	}
-		
-	m_viewerWidget = new ViewerWidget(sys);
-	sys->getViewController()->setGLWidget(m_viewerWidget->getOpenGLWidget());
-	
-	// create OpenFileWidget
-	m_openFileWidget = new OpenFileWidget(m_system, this);
-	m_openFileWidget->setAutoFillBackground(true);
-	m_openFileWidget->setObjectName("OpenFileWidget");
-	m_openFileWidget->setParent(m_viewerWidget);
-	connect(m_openFileWidget, &OpenFileWidget::signalProgressValue, this, &MainWindow::slotProgressValue);
-	connect(m_openFileWidget, &OpenFileWidget::signalClearSignalQueue, this, &MainWindow::slotClearSignalQueue);
-
-	m_buttonToggleOpenFileWidget = new QPushButton("<<");
-	m_buttonToggleOpenFileWidget->setMinimumHeight(80);
-	m_buttonToggleOpenFileWidget->setFixedWidth(30);
-	m_buttonToggleOpenFileWidget->setMaximumWidth(30);
-	m_buttonToggleOpenFileWidget->setContentsMargins(0,0,0,0);
-	connect(m_buttonToggleOpenFileWidget, &QPushButton::clicked, this, [this]() {
-		slotToggleOpenFileWidget();
-	});
-	m_buttonToggleOpenFileWidget->setParent(m_viewerWidget);
-
-	QToolButton* zoom_bounds_btn = new QToolButton(m_viewerWidget);
-	zoom_bounds_btn->setObjectName("ZoomToBounds");
-	zoom_bounds_btn->setIcon(QIcon(":img/bounds32.png"));
-	zoom_bounds_btn->setIconSize(QSize(24, 24));
-	zoom_bounds_btn->setShortcut(tr("Ctrl+Z"));
-	zoom_bounds_btn->setStatusTip("Zoom to boundings");
-	zoom_bounds_btn->setFixedSize(24, 24);
-	zoom_bounds_btn->setGeometry(3, 6, 24, 24);
-	connect(zoom_bounds_btn, &QToolButton::clicked, this, &MainWindow::slotBtnZoomBoundingsClicked);
-
-		
-	m_settingsWidget = new SettingsWidget(m_system, m_viewerWidget, m_autoHideFileWidget);
-	connect(m_settingsWidget, &SettingsWidget::signalAutoHideFileWidget, this, [this](bool autoHide) {
-		QSettings settings(QSettings::UserScope, QLatin1String("IfcPlusPlus"));
-		settings.setValue("AutoHideFileWidget", autoHide);
-		m_autoHideFileWidget = autoHide;
-	});
-	
-
-	QToolButton* settings_btn = new QToolButton(m_viewerWidget);
-	settings_btn->setObjectName("SettingsButton");
-	settings_btn->setIcon(QIcon(":img/settings32.png"));
-	settings_btn->setIconSize(QSize(24, 24));
-	settings_btn->setStatusTip("Settings");
-	settings_btn->setFixedSize(24, 24);
-	settings_btn->setGeometry(3, 42, 24, 24);
-	connect(settings_btn, &QToolButton::clicked, this, &MainWindow::slotSettingsClicked);
-
-	QString about = "SimpleViewerExample based on IFC++, OpenSceneGraph (OSG) and Qt.<br>\
-Source code is available on <a href=\"http://www.github.com/ifcquery/ifcplusplus\">http://www.github.com/ifcquery/ifcplusplus</a><br>\
-For customized features like import, export to other file formats, please refer to <a href=\"http://www.ifcquery.com\">www.ifcquery.com</a><br>\
-IFC++ can also be used in server applications without dependencies like Qt and OSG";
-
-	m_labelAbout = new QLabel(about);
-	m_labelAbout->setTextFormat(Qt::RichText);
-	m_labelAbout->setTextInteractionFlags(Qt::TextBrowserInteraction);
-	m_labelAbout->setOpenExternalLinks(true);
-
-	QToolButton* buttonAbout = new QToolButton(m_viewerWidget);
-	buttonAbout->setObjectName("buttonAbout");
-	buttonAbout->setIcon(QIcon(":img/IfcPlusPlus.png"));
-	buttonAbout->setIconSize(QSize(24, 24));
-	buttonAbout->setStatusTip("Settings");
-	buttonAbout->setFixedSize(24, 24);
-	buttonAbout->setGeometry(3, 75, 24, 24);
-	connect(buttonAbout, &QToolButton::clicked, this, [this]() {
-		if (m_labelAbout->isVisible()) { m_labelAbout->hide(); return; }
-		if (m_settingsWidget->isVisible()) { m_settingsWidget->hide(); }
-		m_labelAbout->setParent(m_viewerWidget);
-		int w = m_viewerWidget->width() - 40;
-		m_labelAbout->setGeometry(40, 10, w, 50);
-		m_labelAbout->setVisible(true);
-	 });
-
-	// building structure widget
-	IfcTreeWidget* ifc_tree_widget = new IfcTreeWidget( m_system );
-	connect(ifc_tree_widget, &IfcTreeWidget::signalZoomToObject, this, &MainWindow::slotZoomToObject);
-
-	EntityAttributeWidget* attribute_widget = new EntityAttributeWidget(m_system, this);
-
-	QList<int> sizesTreeViews;
-	sizesTreeViews.append(300);
-	sizesTreeViews.append(100);
-
-	QSplitter* attributesSplitter = new QSplitter(Qt::Vertical);
-	attributesSplitter->addWidget(ifc_tree_widget);
-	attributesSplitter->addWidget(attribute_widget);
-	attributesSplitter->setSizes(sizesTreeViews);
-
-
-	QSplitter* mainSplitter = new QSplitter(Qt::Horizontal);
-	mainSplitter->addWidget(m_viewerWidget);
-	mainSplitter->addWidget(attributesSplitter);
-	mainSplitter->setStretchFactor(0, 4);
-	mainSplitter->setStretchFactor(1, 1);
-	QList<int> sizesMainSplitter;
-	sizesMainSplitter.append(400);
-	sizesMainSplitter.append(100);
-	mainSplitter->setSizes(sizesMainSplitter);
-
-	// progress bar
-	m_progressBar = new QProgressBar();
-	m_progressBar->setRange(0, 1000);
-
-	// status bar
-	QStatusBar* status_bar = new QStatusBar();
-	m_labelStatusCursor = new QLabel( "0.000, 0.000, 0.000" );
-	status_bar->setStyleSheet("QStatusBar{ background-color: #83a7b7; }");
-	status_bar->addWidget( m_labelStatusCursor, 0 );
-	status_bar->addWidget(m_progressBar, 1);
-	status_bar->addWidget(new QLabel(" "), 1);
-	status_bar->setSizeGripEnabled( true );
-	setStatusBar(status_bar);
-
-	// central widget
-	setCentralWidget(mainSplitter);
-
-	// restore geometry
-	if( keys.contains( "MainWindowGeometry" ) )
-	{
-		restoreGeometry(settings.value("MainWindowGeometry").toByteArray());
-	}
-	else
-	{
-		showMaximized();
+		setStyleSheet( QString::fromUtf8( style_sheet.readAll() ) );
 	}
 
-	if( keys.contains( "mainWindowState" ) )
+	m_viewer_widget = new ViewerWidget( m_system );
+	m_settings_widget = new SettingsWidget( m_system );
+	m_open_file_widget = new OpenFileWidget( m_system );
+	createViewerOverlays();
+
+	QSplitter* main_splitter = new QSplitter( Qt::Horizontal );
+	main_splitter->addWidget( m_viewer_widget );
+	main_splitter->addWidget( createSideWidgets() );
+	main_splitter->setStretchFactor( 0, 4 );
+	main_splitter->setStretchFactor( 1, 1 );
+	main_splitter->setSizes( { 400, 100 } );
+	setCentralWidget( main_splitter );
+	createStatusBar();
+	createActions();
+	connect( m_open_file_widget, &OpenFileWidget::signalFileLoaded, this, &MainWindow::slotFileLoaded );
+
+	if( !restoreGeometry( m_settings.value( "MainWindowGeometry" ).toByteArray() ) )
 	{
-		restoreState(settings.value("mainWindowState").toByteArray());
+		setWindowState( Qt::WindowMaximized );
 	}
-
-	m_viewerWidget->setFocus();
-	m_viewerWidget->startTimer();
-	m_viewerWidget->getMainView()->addEventHandler(sys);
-	updateOpenFileWidget();
-
-	connect(m_system, &IfcPlusPlusSystem::signalModelLoadingDone, this, &MainWindow::slotFileLoadingDone);
-	connect(m_system, &IfcPlusPlusSystem::signalCursorCoordinates, this, &MainWindow::slotCursorCoordinates);
+	restoreState( m_settings.value( "mainWindowState" ).toByteArray() );
+	m_viewer_widget->setFocus();
 }
 
-MainWindow::~MainWindow(){}
-
-void MainWindow::closeEvent( QCloseEvent *event )
+//\brief Tree with all objects, and the attributes of the selected object
+QWidget* MainWindow::createSideWidgets()
 {
-	QSettings settings(QSettings::UserScope, QLatin1String("IfcPlusPlus"));
-	settings.setValue("MainWindowGeometry", saveGeometry());
-	settings.setValue("mainWindowState", saveState());
-	
-	m_viewerWidget->getCompositeViewer()->setDone(true);
-	m_viewerWidget->stopTimer();
-	m_openFileWidget->closeEvent( event );
+	IfcTreeWidget* tree_widget = new IfcTreeWidget( m_system );
+	EntityAttributeWidget* attribute_widget = new EntityAttributeWidget( m_system );
+	connect( tree_widget, &IfcTreeWidget::signalZoomToObject, this, [this]( const ViewerObject* object ) { m_viewer_widget->zoomToNode( object->m_node ); } );
+	connect( attribute_widget, &EntityAttributeWidget::signalValueChanged, tree_widget->viewport(), qOverload<>( &QWidget::update ) );
+
+	QSplitter* splitter = new QSplitter( Qt::Vertical );
+	splitter->addWidget( tree_widget );
+	splitter->addWidget( attribute_widget );
+	splitter->setSizes( { 300, 100 } );
+	return splitter;
+}
+
+//\brief Widgets on top of the 3D view
+void MainWindow::createViewerOverlays()
+{
+	m_label_about = new QLabel( "SimpleViewerExample based on IFC++, OpenSceneGraph (OSG) and Qt.<br>"
+		"Source code is available on <a href=\"https://www.github.com/ifcquery/ifcplusplus\">https://www.github.com/ifcquery/ifcplusplus</a><br>"
+		"For customized features like import, export to other file formats, please refer to <a href=\"https://www.ifcquery.com\">www.ifcquery.com</a><br>"
+		"IFC++ can also be used in server applications without dependencies like Qt and OSG" );
+	m_label_about->setTextFormat( Qt::RichText );
+	m_label_about->setTextInteractionFlags( Qt::TextBrowserInteraction );
+	m_label_about->setOpenExternalLinks( true );
+
+	QToolButton* button_zoom = createToolButton( "ZoomToBounds", ":img/bounds32.png", "Zoom to boundings (Home)" );
+	QToolButton* button_settings = createToolButton( "SettingsButton", ":img/settings32.png", "Settings" );
+	QToolButton* button_about = createToolButton( "buttonAbout", ":img/IfcPlusPlus.png", "About" );
+	connect( button_zoom, &QToolButton::clicked, m_viewer_widget, &ViewerWidget::zoomToModel );
+	connect( button_settings, &QToolButton::clicked, this, [this]()
+	{
+		m_label_about->hide();
+		m_settings_widget->setVisible( !m_settings_widget->isVisible() );
+	} );
+	connect( button_about, &QToolButton::clicked, this, [this]()
+	{
+		m_settings_widget->hide();
+		m_label_about->setVisible( !m_label_about->isVisible() );
+	} );
+
+	m_button_toggle_open_file = new QPushButton();
+	m_button_toggle_open_file->setFixedWidth( 30 );
+	m_button_toggle_open_file->setMinimumHeight( 80 );
+	m_button_toggle_open_file->setSizePolicy( QSizePolicy::Fixed, QSizePolicy::Expanding );
+	connect( m_button_toggle_open_file, &QPushButton::clicked, this, [this]() { setOpenFileWidgetVisible( m_open_file_widget->isHidden() ); } );
+	m_open_file_widget->setFixedHeight( 120 );
+
+	QVBoxLayout* button_layout = new QVBoxLayout();
+	button_layout->setContentsMargins( 3, 6, 13, 0 );
+	button_layout->setSpacing( 10 );
+	button_layout->addWidget( button_zoom );
+	button_layout->addWidget( button_settings );
+	button_layout->addWidget( button_about );
+	button_layout->addStretch( 1 );
+
+	QVBoxLayout* panel_layout = new QVBoxLayout();
+	panel_layout->addWidget( m_settings_widget );
+	panel_layout->addWidget( m_label_about );
+	panel_layout->addStretch( 1 );
+
+	QHBoxLayout* top_layout = new QHBoxLayout();
+	top_layout->setSpacing( 0 );
+	top_layout->addLayout( button_layout );
+	top_layout->addLayout( panel_layout, 1 );
+
+	QHBoxLayout* bottom_layout = new QHBoxLayout();
+	bottom_layout->setSpacing( 0 );
+	bottom_layout->addWidget( m_button_toggle_open_file );
+	bottom_layout->addWidget( m_open_file_widget, 1 );
+	bottom_layout->addStretch( 0 );
+
+	QVBoxLayout* viewer_layout = new QVBoxLayout( m_viewer_widget );
+	viewer_layout->setContentsMargins( 0, 0, 0, 0 );
+	viewer_layout->addLayout( top_layout, 1 );
+	viewer_layout->addLayout( bottom_layout );
+
+	for( QWidget* widget : { static_cast<QWidget*>( m_settings_widget ), static_cast<QWidget*>( m_label_about ), static_cast<QWidget*>( m_open_file_widget ) } )
+	{
+		widget->setAttribute( Qt::WA_NoMousePropagation );		// otherwise the 3D view would get the mouse clicks, too
+	}
+	m_settings_widget->hide();
+	m_label_about->hide();
+	setOpenFileWidgetVisible( true );
+}
+
+QToolButton* MainWindow::createToolButton( const QString& object_name, const QString& icon_path, const QString& status_tip )
+{
+	QToolButton* button = new QToolButton();
+	button->setObjectName( object_name );		// see styles.css
+	button->setIcon( QIcon( icon_path ) );
+	button->setIconSize( QSize( 24, 24 ) );
+	button->setFixedSize( 24, 24 );
+	button->setStatusTip( status_tip );
+	button->setToolTip( status_tip );
+	return button;
+}
+
+void MainWindow::createActions()
+{
+	QAction* undo_action = m_system->getUndoStack()->createUndoAction( this );
+	undo_action->setShortcuts( QKeySequence::Undo );
+	addAction( undo_action );
+	QAction* redo_action = m_system->getUndoStack()->createRedoAction( this );
+	redo_action->setShortcuts( QKeySequence::Redo );
+	addAction( redo_action );
+	new QShortcut( QKeySequence::Delete, this, [this]()
+	{
+		if( !m_system->getSelectedObjects().empty() )
+		{
+			m_system->getUndoStack()->push( new CmdRemoveSelectedObjects( m_system ) );
+		}
+	} );
+	new QShortcut( Qt::Key_Home, m_viewer_widget, [this]() { m_viewer_widget->zoomToModel(); }, Qt::WidgetShortcut );		// the other widgets have their own function for this key
+}
+
+void MainWindow::createStatusBar()
+{
+	QLabel* label_coordinates = new QLabel( "0.000, 0.000, 0.000" );
+	connect( m_viewer_widget, &ViewerWidget::signalCursorCoordinates, label_coordinates, [label_coordinates]( double x, double y, double z )
+	{
+		label_coordinates->setText( QString::number( x, 'f', 4 ) + ", " + QString::number( y, 'f', 4 ) + ", " + QString::number( z, 'f', 4 ) );
+	} );
+
+	QProgressBar* progress_bar = new QProgressBar();
+	progress_bar->setRange( 0, 1000 );
+	connect( m_open_file_widget, &OpenFileWidget::signalProgressValue, progress_bar, [progress_bar]( double progress ) { progress_bar->setValue( qRound( 1000*progress ) ); } );
+
+	statusBar()->setStyleSheet( "QStatusBar{ background-color: #83a7b7; }" );
+	statusBar()->addWidget( label_coordinates, 0 );
+	statusBar()->addWidget( progress_bar, 1 );
+	statusBar()->addWidget( new QLabel( " " ), 1 );
+}
+
+void MainWindow::setOpenFileWidgetVisible( bool visible )
+{
+	m_open_file_widget->setVisible( visible );
+	m_button_toggle_open_file->setText( visible ? "<<" : ">>" );
+}
+
+void MainWindow::slotFileLoaded()
+{
+	m_viewer_widget->zoomToModel();
+	if( m_settings_widget->isAutoHideFileWidget() )
+	{
+		setOpenFileWidgetVisible( false );
+	}
+}
+
+void MainWindow::closeEvent( QCloseEvent* event )
+{
+	m_settings.setValue( "MainWindowGeometry", saveGeometry() );
+	m_settings.setValue( "mainWindowState", saveState() );
 	QMainWindow::closeEvent( event );
-
-	emit( signalMainWindowClosed() );
-}
-
-void MainWindow::resizeEvent(QResizeEvent* event)
-{
-	updateOpenFileWidget();
-}
-
-void MainWindow::showEvent(QShowEvent* e)
-{
-	updateOpenFileWidget();
-}
-
-void MainWindow::slotFileLoadingDone()
-{
-	m_viewerWidget->update();
-
-	osgViewer::View* main_view = m_viewerWidget->getMainView();
-	if (main_view)
-	{
-		osgGA::CameraManipulator* camera_manip = main_view->getCameraManipulator();
-		Orbit3DManipulator* orbit_manip = dynamic_cast<Orbit3DManipulator*>(camera_manip);
-		if (orbit_manip)
-		{
-			osg::BoundingSphere bs = m_system->getViewController()->getModelNode()->computeBound();
-			orbit_manip->zoomToBoundingSphere(bs);
-		}
-	}
-
-	if (m_autoHideFileWidget)
-	{
-		slotToggleOpenFileWidget();
-	}
-
-	m_progressBar->setValue(1000);
-	QCoreApplication::removePostedEvents(this);
-}
-
-void MainWindow::keyPressEvent(QKeyEvent* e)
-{
-	if (e->key() == Qt::Key_Control)
-	{
-		m_system->setCtrlKeyDown(true);
-	}
-}
-
-void MainWindow::keyReleaseEvent(QKeyEvent* e)
-{
-	if (e->key() == Qt::Key_Control)
-	{
-		m_system->setCtrlKeyDown(false);
-	}
-}
-
-void MainWindow::updateOpenFileWidget()
-{
-	int w = m_viewerWidget->width();
-	int h = m_viewerWidget->height();
-	int buttonToggleWidth = m_buttonToggleOpenFileWidget->width();
-
-	if (m_openFileWidget->isVisible())
-	{
-		int openFileWidgetHeight = m_openFileWidget->height();
-		if (openFileWidgetHeight < 120)
-		{
-			openFileWidgetHeight = 120;
-		}
-		m_openFileWidget->setParent(m_viewerWidget);
-		m_openFileWidget->setGeometry(buttonToggleWidth, h - openFileWidgetHeight, w- buttonToggleWidth, openFileWidgetHeight);
-	}
-
-	int openFileWidgetHeight = m_openFileWidget->height();
-	m_buttonToggleOpenFileWidget->setParent(m_viewerWidget);
-	m_buttonToggleOpenFileWidget->setGeometry(0, h - openFileWidgetHeight, 30, openFileWidgetHeight);
-}
-
-void MainWindow::slotToggleOpenFileWidget()
-{
-	if (m_openFileWidget->isVisible())
-	{
-		m_openFileWidget->hide();
-		m_buttonToggleOpenFileWidget->setText(">>");
-	}
-	else
-	{
-		m_openFileWidget->show();
-		m_buttonToggleOpenFileWidget->setText("<<");
-	}
-}
-
-void MainWindow::slotBtnZoomBoundingsClicked()
-{
-	osg::BoundingSphere bs = m_system->getViewController()->getModelNode()->computeBound();
-	
-	osgViewer::View* main_view = m_viewerWidget->getMainView();
-	if( main_view )
-	{
-		osgGA::CameraManipulator* camera_manip = main_view->getCameraManipulator();
-		Orbit3DManipulator* orbit_manip = dynamic_cast<Orbit3DManipulator*>( camera_manip );
-		if( orbit_manip )
-		{
-			orbit_manip->zoomToBoundingSphere( bs );
-		}
-	}
-}
-
-void MainWindow::slotSettingsClicked()
-{
-	if (m_settingsWidget->isVisible())
-	{
-		m_settingsWidget->hide();
-		return;
-	}
-	if (m_labelAbout->isVisible()) { m_labelAbout->hide(); }
-
-	int w = m_viewerWidget->width() - 40;
-	int h = 250;
-	m_settingsWidget->setParent(m_viewerWidget);
-	m_settingsWidget->setGeometry(40, 0, w, h);
-	m_settingsWidget->setVisible(true);
-}
-
-void MainWindow::slotBtnRemoveSelectedObjectsClicked()
-{
-	shared_ptr<CmdRemoveSelectedObjects> cmd_remove( new CmdRemoveSelectedObjects( m_system ) );
-	m_system->getCommandManager()->executeCommand( cmd_remove );
-}
-
-void MainWindow::slotClearSignalQueue()
-{
-	QCoreApplication::removePostedEvents(this);
-}
-
-void MainWindow::slotProgressValue(double progress_value_in, const std::string& progress_type)
-{
-	if (!sender())
-	{
-		return;
-	}
-
-	double progress_value = progress_value_in;
-	if (progress_value >= 0.0)
-	{
-		if (progress_type.compare("parse") == 0)
-		{
-			progress_value = progress_value*0.3;
-		}
-		else if (progress_type.compare("geometry") == 0)
-		{
-			progress_value = 0.3 + progress_value*0.6;
-		}
-		else if (progress_type.compare("scenegraph") == 0)
-		{
-			progress_value = 0.9 + progress_value*0.1;
-		}
-
-		if (abs(m_currentProgressValue - progress_value) > 0.015 || progress_value == 0.0 || progress_value == 1.0)
-		{
-			m_progressBar->setValue((int)(progress_value * 1000));
-			m_currentProgressValue = progress_value;
-		}
-	}
-}
-
-osg::Group* findNodeByIfcId(osg::Group* group, std::string ifc_guid);
-
-void MainWindow::slotZoomToObject(shared_ptr<BuildingEntity> ifc_object, osg::Group* grp)
-{
-	if (!m_viewerWidget)
-	{
-		return;
-	}
-
-	const std::string guid = getGUID(ifc_object);
-	if (!grp)
-	{
-		grp = findNodeByIfcId( m_system->getViewController()->getModelNode(), guid);
-		if (!grp)
-		{
-			return;
-		}
-	}
-
-	osgViewer::View* main_view = m_viewerWidget->getMainView();
-	if (!main_view)
-	{
-		return;
-	}
-
-	Orbit3DManipulator* orbit_manip = dynamic_cast<Orbit3DManipulator*>(main_view->getCameraManipulator());
-	if (!orbit_manip)
-	{
-		return;
-	}
-
-	orbit_manip->zoomToBoundingSphere(grp->getBound());
-}
-
-void MainWindow::slotCursorCoordinates(double x, double y, double z)
-{
-	m_labelStatusCursor->setText(QString::number(x, 'f', 4) + ", " + QString::number(y, 'f', 4) + "," + QString::number(z, 'f', 4));
 }

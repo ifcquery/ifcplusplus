@@ -3,34 +3,26 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "IfcMaterialSelect.h"
-#include "IfcObjectReferenceSelect.h"
-#include "IfcResourceObjectSelect.h"
 namespace IFC4X3
 {
 	class IFCQUERY_EXPORT IfcRelAssociatesMaterial;
 	class IFCQUERY_EXPORT IfcExternalReferenceRelationship;
 	class IFCQUERY_EXPORT IfcMaterialProperties;
 	//ENTITY
-	class IFCQUERY_EXPORT IfcMaterialDefinition : virtual public IfcMaterialSelect, virtual public IfcObjectReferenceSelect, virtual public IfcResourceObjectSelect, public BuildingEntity
+	class IFCQUERY_EXPORT IfcMaterialDefinition : public BuildingEntity
 	{
 	public:
 		IfcMaterialDefinition() = default;
-		IfcMaterialDefinition( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 0; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 760658860; }
+		IfcMaterialDefinition( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 760658860; }
+		const char* getStepClassName() const override { return "IFCMATERIALDEFINITION"; }
+		void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void clearInverseAttributes() override;
 
 		// IfcMaterialDefinition -----------------------------------------------------------
 		// inverse attributes:
-		std::vector<weak_ptr<IfcRelAssociatesMaterial> >			m_AssociatedTo_inverse;
-		std::vector<weak_ptr<IfcExternalReferenceRelationship> >	m_HasExternalReferences_inverse;
-		std::vector<weak_ptr<IfcMaterialProperties> >				m_HasProperties_inverse;
+		WeakPtrVector<IfcRelAssociatesMaterial>			m_AssociatedTo_inverse;
+		WeakPtrVector<IfcExternalReferenceRelationship>	m_HasExternalReferences_inverse;
+		WeakPtrVector<IfcMaterialProperties>			m_HasProperties_inverse;
 	};
 }

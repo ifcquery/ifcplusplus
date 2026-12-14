@@ -26,16 +26,14 @@
 
 #include <carve/carve.hpp>
 
-#include <vector>
+#include <cmath>
+#include <iomanip>
+#include <ostream>
+#include <sstream>
+#include <string>
 
 namespace carve {
 	namespace geom {
-
-		template <unsigned ndim>
-		struct aabb;
-
-		// ========================================================================
-		struct _uninitialized {};
 
 		template <unsigned ndim>
 		struct base {
@@ -70,59 +68,69 @@ namespace carve {
 			};
 		};
 
+		// ======================================================================== vector
 		template <unsigned ndim>
 		struct vector : public base<ndim> {
 			enum { __ndim = ndim };
 
-			static vector ZERO();
-			double length2() const;
-			double length() const;
-			vector<ndim>& normalize();
-			vector<ndim> normalized() const;
-			bool exactlyZero() const;
-			bool isZero(double epsilon) const;
-			void setZero();
-			void fill(double val);
-			vector<ndim>& scaleBy(double d);
-			vector<ndim>& invscaleBy(double d);
-			vector<ndim> scaled(double d) const;
-			vector<ndim> invscaled(double d) const;
-			vector<ndim>& negate();
-			vector<ndim> negated() const;
-			double& operator[](unsigned i);
-			const double& operator[](unsigned i) const;
-			template <typename assign_t>
-			vector<ndim>& operator=(const assign_t& t);
-			std::string asStr() const;
-
-			aabb<ndim> getAABB() const;
-
 			vector() { setZero(); }
-			vector(noinit_t) {}
+			explicit vector(noinit_t) {}
+
+			static vector ZERO() { return vector(); }
+
+			double& operator[](size_t i) { return this->v[i]; }
+			const double& operator[](size_t i) const { return this->v[i]; }
+
+			double length2() const { return dot(*this, *this); }
+			double length() const { return std::sqrt(length2()); }
+
+			// the result for a zero vector is a zero vector
+			vector normalized() const { return length2() == 0.0 ? *this : *this / length(); }
+			vector& normalize() { return *this = normalized(); }
+
+			void setZero() {
+				for (unsigned i = 0; i < ndim; ++i) {
+					this->v[i] = 0.0;
+				}
+			}
+
+			bool exactlyZero() const {
+				for (unsigned i = 0; i < ndim; ++i) {
+					if (this->v[i] != 0.0) {
+						return false;
+					}
+				}
+				return true;
+			}
+
+			bool isZero(double epsilon) const { return length2() < epsilon * epsilon; }
+
+			std::string asStr() const {
+				std::ostringstream out;
+				out << '<' << std::setprecision(24);
+				for (unsigned i = 0; i < ndim; ++i) {
+					out << (i > 0 ? "," : "") << this->v[i];
+				}
+				out << '>';
+				return out.str();
+			}
 		};
 
-		template <unsigned ndim>
-		vector<ndim> vector<ndim>::ZERO() {
-			vector<ndim> r;
-			r.setZero();
-			return r;
-		}
-
 		static inline vector<2> VECTOR(double x, double y) {
-			vector<2> r;
+			vector<2> r(NOINIT);
 			r.x = x;
 			r.y = y;
 			return r;
 		}
 		static inline vector<3> VECTOR(double x, double y, double z) {
-			vector<3> r;
+			vector<3> r(NOINIT);
 			r.x = x;
 			r.y = y;
 			r.z = z;
 			return r;
 		}
 		static inline vector<4> VECTOR(double x, double y, double z, double w) {
-			vector<4> r;
+			vector<4> r(NOINIT);
 			r.x = x;
 			r.y = y;
 			r.z = z;
@@ -131,214 +139,188 @@ namespace carve {
 		}
 
 		template <unsigned ndim>
-		vector<ndim> operator+(const vector<ndim>& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		vector<ndim> operator+(const vector<ndim>& a, double b);
-		template <unsigned ndim, typename val_t>
-		vector<ndim> operator+(const vector<ndim>& a, const val_t& b);
-		template <unsigned ndim, typename val_t>
-		vector<ndim> operator+(const val_t& a, const vector<ndim>& b);
+		vector<ndim> operator+(const vector<ndim>& a, const vector<ndim>& b) {
+			vector<ndim> c(NOINIT);
+			for (unsigned i = 0; i < ndim; ++i) {
+				c[i] = a[i] + b[i];
+			}
+			return c;
+		}
 
 		template <unsigned ndim>
-		vector<ndim>& operator+=(vector<ndim>& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		vector<ndim>& operator+=(vector<ndim>& a, double b);
-		template <unsigned ndim, typename val_t>
-		vector<ndim>& operator+=(vector<ndim>& a, const val_t& b);
+		vector<ndim>& operator+=(vector<ndim>& a, const vector<ndim>& b) {
+			for (unsigned i = 0; i < ndim; ++i) {
+				a[i] += b[i];
+			}
+			return a;
+		}
 
 		template <unsigned ndim>
-		vector<ndim> operator-(const vector<ndim>& a);
+		vector<ndim> operator-(const vector<ndim>& a) {
+			vector<ndim> c(NOINIT);
+			for (unsigned i = 0; i < ndim; ++i) {
+				c[i] = -a[i];
+			}
+			return c;
+		}
 
 		template <unsigned ndim>
-		vector<ndim> operator-(const vector<ndim>& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		vector<ndim> operator-(const vector<ndim>& a, double b);
-		template <unsigned ndim, typename val_t>
-		vector<ndim> operator-(const vector<ndim>& a, const val_t& b);
-		template <unsigned ndim, typename val_t>
-		vector<ndim> operator-(const val_t& a, const vector<ndim>& b);
+		vector<ndim> operator-(const vector<ndim>& a, const vector<ndim>& b) {
+			vector<ndim> c(NOINIT);
+			for (unsigned i = 0; i < ndim; ++i) {
+				c[i] = a[i] - b[i];
+			}
+			return c;
+		}
 
 		template <unsigned ndim>
-		vector<ndim>& operator-=(vector<ndim>& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		vector<ndim>& operator-=(vector<ndim>& a, double b);
-		template <unsigned ndim, typename val_t>
-		vector<ndim>& operator-=(vector<ndim>& a, const val_t& b);
+		vector<ndim>& operator-=(vector<ndim>& a, const vector<ndim>& b) {
+			for (unsigned i = 0; i < ndim; ++i) {
+				a[i] -= b[i];
+			}
+			return a;
+		}
 
 		template <unsigned ndim>
-		vector<ndim> operator*(const vector<ndim>& a, double s);
-		template <unsigned ndim>
-		vector<ndim> operator*(double s, const vector<ndim>& a);
-		template <unsigned ndim>
-		vector<ndim>& operator*=(vector<ndim>& a, double s);
+		vector<ndim> operator*(const vector<ndim>& a, double s) {
+			vector<ndim> c(NOINIT);
+			for (unsigned i = 0; i < ndim; ++i) {
+				c[i] = a[i] * s;
+			}
+			return c;
+		}
 
 		template <unsigned ndim>
-		vector<ndim> operator/(const vector<ndim>& a, double s);
-		template <unsigned ndim>
-		vector<ndim>& operator/=(vector<ndim>& a, double s);
+		vector<ndim> operator*(double s, const vector<ndim>& a) {
+			return a * s;
+		}
 
 		template <unsigned ndim>
-		bool operator==(const vector<ndim>& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator!=(const vector<ndim>& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator<(const vector<ndim>& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator<=(const vector<ndim>& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator>(const vector<ndim>& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator>=(const vector<ndim>& a, const vector<ndim>& b);
+		vector<ndim>& operator*=(vector<ndim>& a, double s) {
+			for (unsigned i = 0; i < ndim; ++i) {
+				a[i] *= s;
+			}
+			return a;
+		}
 
 		template <unsigned ndim>
-		vector<ndim> abs(const vector<ndim>& a);
+		vector<ndim> operator/(const vector<ndim>& a, double s) {
+			vector<ndim> c(NOINIT);
+			for (unsigned i = 0; i < ndim; ++i) {
+				c[i] = a[i] / s;
+			}
+			return c;
+		}
 
 		template <unsigned ndim>
-		double distance2(const vector<ndim>& a, const vector<ndim>& b);
+		vector<ndim>& operator/=(vector<ndim>& a, double s) {
+			for (unsigned i = 0; i < ndim; ++i) {
+				a[i] /= s;
+			}
+			return a;
+		}
 
 		template <unsigned ndim>
-		double distance(const vector<ndim>& a, const vector<ndim>& b);
+		bool operator==(const vector<ndim>& a, const vector<ndim>& b) {
+			for (unsigned i = 0; i < ndim; ++i) {
+				if (a[i] != b[i]) {
+					return false;
+				}
+			}
+			return true;
+		}
 
 		template <unsigned ndim>
-		bool equal(const vector<ndim>& a, const vector<ndim>& b, double CARVE_EPSILON);
+		bool operator!=(const vector<ndim>& a, const vector<ndim>& b) {
+			return !(a == b);
+		}
+
+		// lexicographic order
+		template <unsigned ndim>
+		bool operator<(const vector<ndim>& a, const vector<ndim>& b) {
+			for (unsigned i = 0; i < ndim; ++i) {
+				if (a[i] != b[i]) {
+					return a[i] < b[i];
+				}
+			}
+			return false;
+		}
 
 		template <unsigned ndim>
-		int smallestAxis(const vector<ndim>& a);
+		std::ostream& operator<<(std::ostream& o, const vector<ndim>& v) {
+			return o << v.asStr();
+		}
 
 		template <unsigned ndim>
-		int largestAxis(const vector<ndim>& a);
+		vector<ndim> abs(const vector<ndim>& a) {
+			vector<ndim> c(NOINIT);
+			for (unsigned i = 0; i < ndim; ++i) {
+				c[i] = std::fabs(a[i]);
+			}
+			return c;
+		}
 
 		template <unsigned ndim>
-		vector<2> select(const vector<ndim>& a, int a1, int a2);
+		double distance2(const vector<ndim>& a, const vector<ndim>& b) {
+			return (b - a).length2();
+		}
 
 		template <unsigned ndim>
-		vector<3> select(const vector<ndim>& a, int a1, int a2, int a3);
-
-		template <unsigned ndim, typename assign_t, typename oper_t>
-		vector<ndim>& assign_op(vector<ndim>& a, const assign_t& t, oper_t op);
-
-		template <unsigned ndim, typename assign1_t, typename assign2_t,
-			typename oper_t>
-		vector<ndim>& assign_op(vector<ndim>& a, const assign1_t& t1,
-			const assign2_t& t2, oper_t op);
-
-		template <unsigned ndim, typename iter_t>
-		void bounds(iter_t begin, iter_t end, vector<ndim>& min, vector<ndim>& max);
-
-		template <unsigned ndim, typename iter_t, typename adapt_t>
-		void bounds(iter_t begin, iter_t end, adapt_t adapt, vector<ndim>& min,
-			vector<ndim>& max);
-
-		template <unsigned ndim, typename iter_t>
-		void centroid(iter_t begin, iter_t end, vector<ndim>& c);
-
-		template <unsigned ndim, typename iter_t, typename adapt_t>
-		void centroid(iter_t begin, iter_t end, adapt_t adapt, vector<ndim>& c);
-
-		template <unsigned ndim, typename val_t>
-		double dot(const vector<ndim>& a, const val_t& b);
-
-		static inline vector<3> cross(const vector<3>& a, const vector<3>& b);
-
-		static inline double cross(const vector<2>& a, const vector<2>& b);
-
-		static inline double dotcross(const vector<3>& a, const vector<3>& b,
-			const vector<3>& c);
-
-		// ========================================================================
-		struct axis_pos {
-			int axis;
-			double pos;
-
-			axis_pos(int _axis, double _pos) : axis(_axis), pos(_pos) {}
-		};
+		double distance(const vector<ndim>& a, const vector<ndim>& b) {
+			return (b - a).length();
+		}
 
 		template <unsigned ndim>
-		double distance(const axis_pos& a, const vector<ndim>& b);
+		bool equal(const vector<ndim>& a, const vector<ndim>& b, double CARVE_EPSILON) {
+			return (b - a).isZero(CARVE_EPSILON);
+		}
 
 		template <unsigned ndim>
-		double distance2(const axis_pos& a, const vector<ndim>& b);
+		int largestAxis(const vector<ndim>& a) {
+			int idx = 0;
+			for (unsigned i = 1; i < ndim; ++i) {
+				if (std::fabs(a[i]) > std::fabs(a[idx])) {
+					idx = (int)i;
+				}
+			}
+			return idx;
+		}
 
 		template <unsigned ndim>
-		bool operator<(const axis_pos& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator<(const vector<ndim>& a, const axis_pos& b);
+		double dot(const vector<ndim>& a, const vector<ndim>& b) {
+			double r = 0.0;
+			for (unsigned i = 0; i < ndim; ++i) {
+				r += a[i] * b[i];
+			}
+			return r;
+		}
 
-		template <unsigned ndim>
-		bool operator<=(const axis_pos& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator<=(const vector<ndim>& a, const axis_pos& b);
+		static inline vector<3> cross(const vector<3>& a, const vector<3>& b) {
+			return VECTOR(+(a.y * b.z - a.z * b.y), -(a.x * b.z - a.z * b.x), +(a.x * b.y - a.y * b.x));
+		}
 
-		template <unsigned ndim>
-		bool operator>(const axis_pos& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator>(const vector<ndim>& a, const axis_pos& b);
+		static inline double cross(const vector<2>& a, const vector<2>& b) {
+			return a.x * b.y - b.x * a.y;
+		}
 
-		template <unsigned ndim>
-		bool operator>=(const axis_pos& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator>=(const vector<ndim>& a, const axis_pos& b);
+		// a . (b x c)
+		static inline double dotcross(const vector<3>& a, const vector<3>& b, const vector<3>& c) {
+			return (a.x * b.y * c.z + a.y * b.z * c.x + a.z * b.x * c.y) - (a.x * c.y * b.z + a.y * c.z * b.x + a.z * c.x * b.y);
+		}
 
-		template <unsigned ndim>
-		bool operator==(const axis_pos& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator==(const vector<ndim>& a, const axis_pos& b);
-
-		template <unsigned ndim>
-		bool operator!=(const axis_pos& a, const vector<ndim>& b);
-		template <unsigned ndim>
-		bool operator!=(const vector<ndim>& a, const axis_pos& b);
-
-		// ========================================================================
-		template <unsigned ndim>
-		struct ray {
-			typedef vector<ndim> vector_t;
-
-			vector_t D, v;
-
-			bool RayOK(double CARVE_EPSILON) const;
-
-			ray() {}
-			ray(vector_t _D, vector_t _v) : D(_D), v(_v) {}
-		};
-
-		template <unsigned ndim>
-		ray<ndim> rayThrough(const vector<ndim>& a, const vector<ndim>& b);
-
-		static inline double distance2(const ray<3>& r, const vector<3>& v);
-
-		static inline double distance(const ray<3>& r, const vector<3>& v);
-
-		static inline double distance2(const ray<2>& r, const vector<2>& v);
-
-		static inline double distance(const ray<2>& r, const vector<2>& v);
-
-		// ========================================================================
+		// ======================================================================== linesegment
 		template <unsigned ndim>
 		struct linesegment {
 			typedef vector<ndim> vector_t;
 
 			vector_t v1;
 			vector_t v2;
-			vector_t midpoint;
-			vector_t half_length;
 
-			void update();
-			bool LineSegmentOK(double CARVE_EPSILON) const;
-			void flip();
-
-			aabb<ndim> getAABB() const;
-
-			linesegment(const vector_t& _v1, const vector_t& _v2);
+			linesegment(const vector_t& _v1, const vector_t& _v2) : v1(_v1), v2(_v2) {}
 		};
 
-		template <unsigned ndim>
-		double distance2(const linesegment<ndim>& l, const vector<ndim>& v);
-
-		template <unsigned ndim>
-		double distance(const linesegment<ndim>& l, const vector<ndim>& v);
-
-		// ========================================================================
+		// ======================================================================== plane
+		// All points p with dot(N, p) + d == 0
 		template <unsigned ndim>
 		struct plane {
 			typedef vector<ndim> vector_t;
@@ -346,124 +328,25 @@ namespace carve {
 			vector_t N;
 			double d;
 
-			void negate();
-
-			plane();
-			plane(const vector_t& _N, vector_t _p);
-			plane(const vector_t& _N, double _d);
+			plane() : d(0.0) { N[0] = 1.0; }
+			plane(const vector_t& _N, const vector_t& _p) : N(_N), d(-dot(_p, _N)) {}
+			plane(const vector_t& _N, double _d) : N(_N), d(_d) {}
 		};
 
 		template <unsigned ndim>
-		inline plane<ndim> operator-(const plane<ndim>& p);
+		plane<ndim> operator-(const plane<ndim>& p) {
+			return plane<ndim>(-p.N, -p.d);
+		}
 
-		template <unsigned ndim, typename val_t>
-		double distance(const plane<ndim>& plane, const val_t& point);
-
-		template <unsigned ndim, typename val_t>
-		double distance2(const plane<ndim>& plane, const val_t& point);
+		// positive on the side of the normal vector
+		template <unsigned ndim>
+		double distance(const plane<ndim>& p, const vector<ndim>& point) {
+			return dot(p.N, point) + p.d;
+		}
 
 		template <unsigned ndim>
-		static inline vector<ndim> closestPoint(const plane<ndim>& p,
-			const vector<ndim>& v);
-
-		// ========================================================================
-		template <unsigned ndim>
-		struct sphere {
-			typedef vector<ndim> vector_t;
-
-			vector_t C;
-			double r;
-
-			aabb<ndim> getAABB() const;
-
-			sphere();
-			sphere(const vector_t& _C, double _r);
-		};
-
-		template <unsigned ndim, typename val_t>
-		double distance(const sphere<ndim>& sphere, const val_t& point);
-
-		template <unsigned ndim, typename val_t>
-		double distance2(const sphere<ndim>& sphere, const val_t& point);
-
-		template <unsigned ndim>
-		static inline vector<ndim> closestPoint(const sphere<ndim>& sphere,
-			const vector<ndim>& point);
-
-		// ========================================================================
-		template <unsigned ndim>
-		struct tri {
-			typedef vector<ndim> vector_t;
-
-			vector_t v[3];
-
-			aabb<ndim> getAABB() const;
-
-			tri() {}
-			tri(vector_t _v[3]);
-			tri(const vector_t& a, const vector_t& b, const vector_t& c);
-
-			vector_t normal() const {
-				return cross(v[1] - v[0], v[2] - v[1]).normalized();
-			}
-		};
-
-		template <unsigned ndim>
-		std::ostream& operator<<(std::ostream& o, const vector<ndim>& v);
-		template <unsigned ndim>
-		std::ostream& operator<<(std::ostream& o, const carve::geom::plane<ndim>& p);
-		template <unsigned ndim>
-		std::ostream& operator<<(std::ostream& o,
-			const carve::geom::sphere<ndim>& sphere);
-		template <unsigned ndim>
-		std::ostream& operator<<(std::ostream& o, const carve::geom::tri<ndim>& tri);
-
-		template <unsigned ndim>
-		vector<ndim> closestPoint(const tri<ndim>& tri, const vector<ndim>& pt);
-		template <unsigned ndim>
-		double distance(const tri<ndim>& tri, const vector<ndim>& pt);
-		template <unsigned ndim>
-		double distance2(const tri<ndim>& tri, const vector<ndim>& pt);
-
-		// ========================================================================
-		struct distance_functor {
-			template <typename obj1_t, typename obj2_t>
-			double operator()(const obj1_t& o1, const obj2_t& o2) {
-				return distance(o1, o2);
-			}
-		};
-
-		// ========================================================================
-		template <int base, int power>
-		struct __pow__ {
-			enum {
-				val = __pow__<base, (power >> 1)>::val *
-				__pow__<base, power - (power >> 1)>::val
-			};
-		};
-		template <int base>
-		struct __pow__<base, 1> {
-			enum { val = base };
-		};
-		template <int base>
-		struct __pow__<base, 0> {
-			enum { val = 1 };
-		};
-
-		template <unsigned base, unsigned ndigits>
-		struct quantize {
-			typedef __pow__<base, ndigits> fac;
-
-			double operator()(double in) { return round(in * fac::val) / fac::val; }
-
-			template <unsigned ndim>
-			vector<ndim> operator()(const vector<ndim>& in) {
-				vector<ndim> r(NOINIT);
-				assign_op(r, in, *this);
-				return r;
-			}
-		};
+		std::ostream& operator<<(std::ostream& o, const plane<ndim>& p) {
+			return o << p.N << ";" << p.d;
+		}
 	}  // namespace geom
 }  // namespace carve
-
-#include <carve/geom_impl.hpp>

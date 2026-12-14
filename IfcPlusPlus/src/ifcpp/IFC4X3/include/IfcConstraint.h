@@ -3,43 +3,41 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "IfcResourceObjectSelect.h"
+#include "IfcActorSelect.h"
 namespace IFC4X3
 {
 	class IFCQUERY_EXPORT IfcLabel;
 	class IFCQUERY_EXPORT IfcText;
 	class IFCQUERY_EXPORT IfcConstraintEnum;
-	class IFCQUERY_EXPORT IfcActorSelect;
 	class IFCQUERY_EXPORT IfcDateTime;
 	class IFCQUERY_EXPORT IfcExternalReferenceRelationship;
 	class IFCQUERY_EXPORT IfcResourceConstraintRelationship;
 	//ENTITY
-	class IFCQUERY_EXPORT IfcConstraint : virtual public IfcResourceObjectSelect, public BuildingEntity
+	class IFCQUERY_EXPORT IfcConstraint : public BuildingEntity
 	{
 	public:
 		IfcConstraint() = default;
-		IfcConstraint( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 7; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 1959218052; }
+		IfcConstraint( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 1959218052; }
+		const char* getStepClassName() const override { return "IFCCONSTRAINT"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 7; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void clearInverseAttributes() override;
 
 		// IfcConstraint -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcLabel>										m_Name;
-		shared_ptr<IfcText>											m_Description;				//optional
-		shared_ptr<IfcConstraintEnum>								m_ConstraintGrade;
-		shared_ptr<IfcLabel>										m_ConstraintSource;			//optional
-		shared_ptr<IfcActorSelect>									m_CreatingActor;			//optional
-		shared_ptr<IfcDateTime>										m_CreationTime;				//optional
-		shared_ptr<IfcLabel>										m_UserDefinedGrade;			//optional
+		shared_ptr<IfcLabel>								m_Name;
+		shared_ptr<IfcText>									m_Description;				//optional
+		shared_ptr<IfcConstraintEnum>						m_ConstraintGrade;
+		shared_ptr<IfcLabel>								m_ConstraintSource;			//optional
+		shared_ptr<IfcActorSelect>							m_CreatingActor;			//optional
+		shared_ptr<IfcDateTime>								m_CreationTime;				//optional
+		shared_ptr<IfcLabel>								m_UserDefinedGrade;			//optional
 		// inverse attributes:
-		std::vector<weak_ptr<IfcExternalReferenceRelationship> >	m_HasExternalReferences_inverse;
-		std::vector<weak_ptr<IfcResourceConstraintRelationship> >	m_PropertiesForConstraint_inverse;
+		WeakPtrVector<IfcExternalReferenceRelationship>		m_HasExternalReferences_inverse;
+		WeakPtrVector<IfcResourceConstraintRelationship>	m_PropertiesForConstraint_inverse;
 	};
 }

@@ -17,33 +17,22 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <ifcpp/model/BasicTypes.h>
-#include <osg/Vec3f>
-#include <osg/Group>
-#include <osgGA/GUIEventAdapter>
-#include <osgGA/GUIActionAdapter>
-#include "Command.h"
+#include <vector>
+#include <QUndoCommand>
 
 class IfcPlusPlusSystem;
-class BuildingEntity;
+struct ViewerObject;
 
-class CmdRemoveSelectedObjects : public Command
+//\brief Class CmdRemoveSelectedObjects: hides the selected objects in the 3D scene. The IFC model is not changed
+class CmdRemoveSelectedObjects : public QUndoCommand
 {
-
-protected:
-	std::map<int, shared_ptr<BuildingEntity> > m_removed_objects;
-
 public:
-	CmdRemoveSelectedObjects( IfcPlusPlusSystem* system );
-	virtual ~CmdRemoveSelectedObjects();
-	virtual shared_ptr<Command> copy() { return shared_ptr<CmdRemoveSelectedObjects>( new CmdRemoveSelectedObjects(m_system) ); }
-	virtual const char* className() const { return "CmdRemoveSelectedObjects"; }
+	explicit CmdRemoveSelectedObjects( IfcPlusPlusSystem* system );
 
-	virtual bool doCmd();
-	virtual bool undo();
-	virtual bool redo();
+	void redo() override;		// is also called when the command is added to the undo stack
+	void undo() override;
 
-	virtual bool storeInUndoList()	{ return true; }
-	virtual bool isUndoable()		{ return true; }
-	virtual bool isRepeatable()		{ return false; }
+private:
+	IfcPlusPlusSystem*			m_system;
+	std::vector<ViewerObject*>	m_objects;
 };

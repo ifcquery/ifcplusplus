@@ -3,47 +3,45 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
-#include "IfcCoordinateReferenceSystemSelect.h"
+#include "IfcAxis2Placement.h"
 #include "IfcRepresentationContext.h"
 namespace IFC4X3
 {
 	class IFCQUERY_EXPORT IfcDimensionCount;
 	class IFCQUERY_EXPORT IfcReal;
-	class IFCQUERY_EXPORT IfcAxis2Placement;
 	class IFCQUERY_EXPORT IfcDirection;
 	class IFCQUERY_EXPORT IfcGeometricRepresentationSubContext;
 	class IFCQUERY_EXPORT IfcCoordinateOperation;
 	//ENTITY
-	class IFCQUERY_EXPORT IfcGeometricRepresentationContext : virtual public IfcCoordinateReferenceSystemSelect, public IfcRepresentationContext
+	class IFCQUERY_EXPORT IfcGeometricRepresentationContext : public IfcRepresentationContext
 	{
 	public:
 		IfcGeometricRepresentationContext() = default;
-		IfcGeometricRepresentationContext( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 6; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 3448662350; }
+		IfcGeometricRepresentationContext( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 3448662350; }
+		const char* getStepClassName() const override { return "IFCGEOMETRICREPRESENTATIONCONTEXT"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 6; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void clearInverseAttributes() override;
 
 		// IfcRepresentationContext -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcLabel>											m_ContextIdentifier;		//optional
-		//  shared_ptr<IfcLabel>											m_ContextType;				//optional
+		//  shared_ptr<IfcLabel>								m_ContextIdentifier;		//optional
+		//  shared_ptr<IfcLabel>								m_ContextType;				//optional
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcRepresentation> >						m_RepresentationsInContext_inverse;
+		//  WeakPtrVector<IfcRepresentation>					m_RepresentationsInContext_inverse;
 
 		// IfcGeometricRepresentationContext -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcDimensionCount>									m_CoordinateSpaceDimension;
-		shared_ptr<IfcReal>												m_Precision;				//optional
-		shared_ptr<IfcAxis2Placement>									m_WorldCoordinateSystem;
-		shared_ptr<IfcDirection>										m_TrueNorth;				//optional
+		shared_ptr<IfcDimensionCount>						m_CoordinateSpaceDimension;
+		shared_ptr<IfcReal>									m_Precision;				//optional
+		shared_ptr<IfcAxis2Placement>						m_WorldCoordinateSystem;
+		shared_ptr<IfcDirection>							m_TrueNorth;				//optional
 		// inverse attributes:
-		std::vector<weak_ptr<IfcGeometricRepresentationSubContext> >	m_HasSubContexts_inverse;
-		std::vector<weak_ptr<IfcCoordinateOperation> >					m_HasCoordinateOperation_inverse;
+		WeakPtrVector<IfcGeometricRepresentationSubContext>	m_HasSubContexts_inverse;
+		WeakPtrVector<IfcCoordinateOperation>				m_HasCoordinateOperation_inverse;
 	};
 }

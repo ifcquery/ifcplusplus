@@ -17,128 +17,136 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <optional>
-#include <ifcpp/geometry/GeometryException.h>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
 #include <ifcpp/geometry/GeometrySettings.h>
 #include <ifcpp/model/BasicTypes.h>
+#include <ifcpp/model/GlobalDefines.h>
 #include <ifcpp/model/StatusCallback.h>
-#include <ifcpp/model/UnitConverter.h>
-#include <IfcArcIndex.h>
-#include <IfcBoolean.h>
-#include <IfcBSplineCurve.h>
-#include <IfcCartesianPoint.h>
-#include <IfcCartesianPointList2D.h>
-#include <IfcCartesianPointList3D.h>
-#include <IfcCircle.h>
-#include <IfcConic.h>
-#include <IfcCompositeCurve.h>
-#include <IfcCompositeCurveSegment.h>
-#include <IfcCurve.h>
-#include <IfcCurveSegment.h>
-#include <IfcDirection.h>
-#include <IfcEdgeCurve.h>
-#include <IfcEdgeLoop.h>
-#include <IfcEllipse.h>
-#include <IfcIndexedPolyCurve.h>
-#include <IfcLengthMeasure.h>
-#include <IfcLine.h>
-#include <IfcLineIndex.h>
-#include <IfcLoop.h>
-#include <IfcOffsetCurve2D.h>
-#include <IfcOffsetCurve3D.h>
-#include <IfcOrientedEdge.h>
-#include <IfcParameterValue.h>
-#include <IfcPcurve.h>
-#include <IfcPolyline.h>
-#include <IfcPolyLoop.h>
-#include <IfcPositiveLengthMeasure.h>
-#include <IfcSubedge.h>
-#include <IfcTrimmedCurve.h>
-#include <IfcTrimmingSelect.h>
-#include <IfcVector.h>
-#include <IfcVertexPoint.h>
-
-#include "SplineConverter.h"
-#include "GeomUtils.h"
-#include "GeomDebugDump.h"
-#include "PlacementConverter.h"
-#include "PointConverter.h"
-#include "SplineConverter.h"
 #include "IncludeCarveHeaders.h"
 
+class AlignmentCurve;
+class PlacementConverter;
+class PointConverter;
+class SplineConverter;
 
-//\brief class to convert different types of IFC curve representations into carve input geometry
-class CurveConverter : public StatusCallback
+namespace IFC4X3
 {
-protected:
+	class IfcBSplineCurve;
+	class IfcCompositeCurve;
+	class IfcConic;
+	class IfcCurve;
+	class IfcEdge;
+	class IfcIndexedPolyCurve;
+	class IfcLine;
+	class IfcLoop;
+	class IfcOffsetCurve;
+	class IfcOffsetCurveByDistances;
+	class IfcPolyline;
+	class IfcTrimmedCurve;
+}
+
+/// \brief CurveConverter: converts curves, edges and loops into points. All functions can be called by several threads at the same time, except clearCache
+class IFCQUERY_EXPORT CurveConverter : public StatusCallback
+{
+public:
+	struct CurveSegment
+	{
+		enum CurveType
+		{
+			CURVE_TYPE_LINE, CURVE_TYPE_POLYLINE, CURVE_TYPE_ARC, CURVE_TYPE_CIRCLE, CURVE_TYPE_NURBS, CURVE_TYPE_ALIGNMENT
+		};
+		explicit CurveSegment(CurveType type) : m_type(type) {}
+		void reverseOrientation();
+
+		CurveType m_type;
+		std::vector<vec3> m_points;
+		vec3 arcOrCircleCenter;			// only in case of arc and circle
+		vec3 arcOrCircleAxis;
+		double arcOrCircleRadius = 0;	// 0 in case of an ellipse
+		double arcStartAngle = 0;
+		double arcOpeningAngle = 0;		// positive: counter clockwise around the axis
+	};
+
+	CurveConverter(const shared_ptr<GeometrySettings>& gs, const shared_ptr<PlacementConverter>& placement_converter, const shared_ptr<PointConverter>& pc, const shared_ptr<SplineConverter>& sc);
+	~CurveConverter() override;
+
+	const shared_ptr<GeometrySettings>& getGeomSettings() const { return m_geom_settings; }
+	const shared_ptr<PlacementConverter>& getPlacementConverter() const { return m_placement_converter; }
+	const shared_ptr<PointConverter>& getPointConverter() const { return m_point_converter; }
+	const shared_ptr<SplineConverter>& getSplineConverter() const { return m_spline_converter; }
+
+	/// Adds the segments of a curve, in the order of the curve
+	/// \param senseAgreement: if it is false, the result begins at the end of the curve
+	void convertIfcCurve(const shared_ptr<IFC4X3::IfcCurve>& curve, std::vector<CurveSegment>& segments, bool senseAgreement = true);
+
+	/// Returns the points of all segments. The connection of two segments is only one point
+	std::vector<vec3> getCurvePoints(const shared_ptr<IFC4X3::IfcCurve>& curve);
+
+	/// Returns the points between two parameters, same as for an IfcTrimmedCurve. The parameters are angles in case of a circle or ellipse, a multiple of the direction vector in case of a line, and the number of lines in case of a polyline
+	std::vector<vec3> getCurvePoints(const shared_ptr<IFC4X3::IfcCurve>& curve, double beginParameter, double endParameter);
+
+	/// Same as getCurvePoints, for curves in the xy plane, for example the boundary of a profile
+	std::vector<vec2> getCurvePoints2D(const shared_ptr<IFC4X3::IfcCurve>& curve);
+
+	/// Returns the points of the outer boundary of a profile, and then of each inner boundary. Arcs with the same center get the same number of points
+	std::vector<std::vector<vec2> > getBoundaries2D(const shared_ptr<IFC4X3::IfcCurve>& outerCurve, const std::vector<shared_ptr<IFC4X3::IfcCurve> >& innerCurves);
+
+	/// Adds the points from the start to the end of an edge
+	/// \param isCompleteLoop: true if the edge is the only one of its loop, so that it begins and ends at the same position
+	void convertIfcEdge(const shared_ptr<IFC4X3::IfcEdge>& edge, std::vector<vec3>& points, bool isCompleteLoop = false);
+
+	/// Adds the points of a loop. The first point is not repeated at the end
+	void convertIfcLoop(const shared_ptr<IFC4X3::IfcLoop>& loop, std::vector<vec3>& points);
+
+	/// Number of points that replace an arc, including both end points
+	int getNumArcPoints(double radius, double openingAngle) const;
+
+	/// Returns an object that computes positions on the curve, or nullptr if the curve is not valid. It is stored until clearCache is called, because usually many objects are placed on the same curve
+	shared_ptr<const AlignmentCurve> getAlignmentCurve(const shared_ptr<IFC4X3::IfcCurve>& curve);
+	void clearCache();
+
+private:
+	/// Position on a curve: a point or a parameter
+	struct TrimPosition
+	{
+		bool m_isPoint = false;
+		vec3 m_point;
+		double m_parameter = 0;
+	};
+
+	/// Part of a curve. It goes from m_begin to m_end, also if this is opposite to the direction of the curve
+	struct Trim
+	{
+		TrimPosition m_begin;
+		TrimPosition m_end;
+	};
+
+	/// Adds a curve or a part of it
+	/// \param trim: nullptr for the complete curve
+	/// \param sense: true if the result has the same direction as the curve
+	void addCurve(const shared_ptr<IFC4X3::IfcCurve>& curve, const Trim* trim, bool sense, std::vector<CurveSegment>& segments);
+	void addBSplineCurve(IFC4X3::IfcBSplineCurve& curve, const Trim* trim, bool sense, std::vector<CurveSegment>& segments);
+	void addConic(const IFC4X3::IfcConic& conic, const Trim* trim, bool sense, std::vector<CurveSegment>& segments) const;
+	void addLine(const IFC4X3::IfcLine& line, const Trim* trim, bool sense, std::vector<CurveSegment>& segments) const;
+	void addPolyline(const IFC4X3::IfcPolyline& polyline, const Trim* trim, bool sense, std::vector<CurveSegment>& segments) const;
+
+	// Curves that consist of other curves
+	void addAlignment(const shared_ptr<IFC4X3::IfcCurve>& curve, std::vector<CurveSegment>& segments);
+	void addCompositeCurve(const IFC4X3::IfcCompositeCurve& curve, std::vector<CurveSegment>& segments);
+	void addIndexedPolyCurve(IFC4X3::IfcIndexedPolyCurve& curve, std::vector<CurveSegment>& segments);
+	void addOffsetCurve(const IFC4X3::IfcOffsetCurve& curve, std::vector<CurveSegment>& segments);
+	void addOffsetCurveByDistances(const IFC4X3::IfcOffsetCurveByDistances& curve, std::vector<CurveSegment>& segments);
+
+	void addArc(const vec3& point0, const vec3& point1, const vec3& point2, std::vector<CurveSegment>& segments) const;
+	bool getTrim(const IFC4X3::IfcTrimmedCurve& curve, Trim& trim) const;
+
 	shared_ptr<GeometrySettings>	m_geom_settings;
 	shared_ptr<PlacementConverter>	m_placement_converter;
 	shared_ptr<PointConverter>		m_point_converter;
 	shared_ptr<SplineConverter>		m_spline_converter;
-	bool m_debugDumpGeometry = false;
 
-public:
-	CurveConverter(shared_ptr<GeometrySettings>& gs, shared_ptr<PlacementConverter>& placement_converter, shared_ptr<PointConverter>& pc, shared_ptr<SplineConverter>& sc);
-
-	virtual ~CurveConverter();
-
-	struct CurveSegment
-	{
-		void reverseOrientation()
-		{
-			std::reverse(m_points.begin(), m_points.end());
-			if (m_type == CURVE_TYPE_ARC)
-			{
-				arcStartAngle += arcOpeningAngle;
-				arcOpeningAngle = -arcOpeningAngle;
-			}
-		}
-		enum CurveType
-		{
-			CURVE_TYPE_LINE, CURVE_TYPE_POLYLINE, CURVE_TYPE_ARC, CURVE_TYPE_CIRCLE, CURVE_TYPE_NURBS
-		};
-		CurveSegment(CurveType t) { m_type = t; }
-		CurveType m_type;
-		std::vector<vec3> m_points;
-		vec3 arcOrCircleCenter, arcOrCircleAxis;  // only in case of arc and circle
-		double arcStartAngle = 0, arcOpeningAngle = 0;
-	};
-
-	static void appendSegments(const std::vector<CurveSegment>& segmentsToAppend, std::vector<CurveSegment>& target_vec, double epsilonMergePoints);
-	
-	const shared_ptr<GeometrySettings>& getGeomSettings() { return m_geom_settings; }
-	const shared_ptr<PlacementConverter>& getPlacementConverter() { return m_placement_converter; }
-	const shared_ptr<PointConverter>& getPointConverter() { return m_point_converter; }
-	const shared_ptr<SplineConverter>& getSplineConverter() { return m_spline_converter; }
-
-	void convertIfcCurve2D(const shared_ptr<IfcCurve>& ifc_curve, std::vector<vec2>& loops, std::vector<vec2>& segment_start_points, bool senseAgreement) const;
-
-	void convertIfcCurve2D(const shared_ptr<IfcCurve>& ifc_curve, std::vector<vec2>& target_vec, std::vector<vec2>& segment_start_points,
-		std::vector<shared_ptr<IfcTrimmingSelect> >& trim1_vec, std::vector<shared_ptr<IfcTrimmingSelect> >& trim2_vec, bool senseAgreement) const;
-
-	void convertIfcCurve(const shared_ptr<IfcCurve>& ifc_curve, std::vector<CurveSegment>& segments,
-		bool senseAgreement) const;
-
-	void convertIfcCurve(const shared_ptr<IfcCurve>& ifc_curve, std::vector<CurveSegment>& resultSegments,
-		std::vector<shared_ptr<IfcTrimmingSelect> >& trim1_vec, std::vector<shared_ptr<IfcTrimmingSelect> >& trim2_vec, bool senseAgreement) const;
-	
-	void getTrimAngle(const std::vector<shared_ptr<IfcTrimmingSelect> >& trimSelect1, const vec3& circleCenter, double radius1, double radius2,
-		double& trimAngle1, const carve::math::Matrix& circlePlacement, const carve::math::Matrix& circlePlacementInverse) const;
-
-	void getTrimPoints(const std::vector<shared_ptr<IfcTrimmingSelect> >& trim1_vec, const std::vector<shared_ptr<IfcTrimmingSelect> >& trim2_vec,
-		const carve::math::Matrix& circlePosition, double circleRadius, double circleRadius2, bool senseAgreement, std::optional<vec3>& trimPoint1,
-		std::optional<vec3>& trimPoint2) const;
-
-	void getTrimPoints(const std::vector<shared_ptr<IfcTrimmingSelect> >& trim1_vec, const std::vector<shared_ptr<IfcTrimmingSelect> >& trim2_vec, std::optional<vec3>& trimPoint1, std::optional<vec3>& trimPoint2) const;
-
-	void convertIfcPolyline(const shared_ptr<IfcPolyline>& polyLine, std::vector<vec3>& loop) const
-	{
-		m_point_converter->convertIfcCartesianPointVector(polyLine->m_Points, loop);
-	}
-
-	void convertIfcEdge(const shared_ptr<IfcEdge>& edge, std::vector<vec3>& resultPoints, double lengthFactor) const;
-
-	void convertIfcLoop(const shared_ptr<IfcLoop>& loop, std::vector<vec3>& loopPoints) const;
-
-	static void computeOpeningAngle(double startAngle, double endAngle, double eps, bool senseAgreement, double& openingAngle);
+	std::unordered_map<const IFC4X3::IfcCurve*, shared_ptr<const AlignmentCurve> > m_alignment_curves;
+	std::recursive_mutex			m_mutex_alignment_curves;	// an alignment can be defined by another one
 };

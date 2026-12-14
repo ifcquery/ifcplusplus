@@ -17,120 +17,27 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <map>
+#include <shared_mutex>
+#include <unordered_map>
 #include <ifcpp/model/BasicTypes.h>
+#include <ifcpp/model/GlobalDefines.h>
 #include <ifcpp/model/StatusCallback.h>
 #include "ProfileConverter.h"
-#include "CurveConverter.h"
-#include "SplineConverter.h"
 
-class ProfileCache : public StatusCallback
+/// \brief ProfileCache: converts profiles, and stores the result if a profile is used several times. getProfile can be called by several threads at the same time
+class IFCQUERY_EXPORT ProfileCache : public StatusCallback
 {
-protected:
-	shared_ptr<CurveConverter>					m_curve_converter;
-	shared_ptr<SplineConverter>					m_spline_converter;
-	std::map<int,shared_ptr<ProfileConverter> >	m_profile_cache;
-
-	std::mutex m_writelock_profile_cache;
-
 public:
-	ProfileCache( shared_ptr<CurveConverter>& cc, shared_ptr<SplineConverter>& sc )
-		: m_curve_converter( cc ), m_spline_converter( sc )
-	{
-	}
+	using ProfileLoops = ProfileConverter::ProfileLoops;
 
-	virtual ~ProfileCache()
-	{
-	}
+	explicit ProfileCache(const shared_ptr<CurveConverter>& curveConverter);
 
-	void clearProfileCache()
-	{
-		m_profile_cache.clear();
-	}
+	/// Returns the parts of a profile with their boundaries, see ProfileConverter. The result is empty if the profile is not valid
+	shared_ptr<const std::vector<ProfileLoops> > getProfile(const shared_ptr<IFC4X3::IfcProfileDef>& profile);
+	void clearProfileCache();
 
-	shared_ptr<ProfileConverter> getProfileConverter( const shared_ptr<IfcProfileDef>& ifc_profile, bool simplifyPaths)
-	{
-		if( !ifc_profile )
-		{
-			return shared_ptr<ProfileConverter>();
-		}
-		const int profile_id = ifc_profile->m_tag;
-		if( profile_id < 0 )
-		{
-			std::stringstream strs;
-			strs << "Entity ID is invalid, type: " << ifc_profile->classID();
-			throw BuildingException( strs.str().c_str(), __FUNC__ );
-		}
-
-		{
-			std::lock_guard<std::mutex> lock(m_writelock_profile_cache);
-			auto it_profile_cache = m_profile_cache.find( profile_id );
-			if( it_profile_cache != m_profile_cache.end() )
-			{
-				if( it_profile_cache->second->m_simplifyPathsByDefault == simplifyPaths )
-				{
-					return it_profile_cache->second;
-				}
-			}
-		}
-
-		double eps = m_curve_converter->getGeomSettings()->getEpsilonMergePoints();
-		int numVerticesPerCircle = m_curve_converter->getGeomSettings()->getNumVerticesPerCircle();
-		shared_ptr<ProfileConverter> profile_converter = shared_ptr<ProfileConverter>(new ProfileConverter(m_curve_converter, m_spline_converter));
-		profile_converter->m_simplifyPathsByDefault = simplifyPaths;
-		profile_converter->computeProfile(ifc_profile);
-
-		for (size_t retryCount = 0; retryCount < 5; ++retryCount)
-		{
-			bool selfintersectionFound = false;
-			const std::vector<std::vector<vec2> >& coords = profile_converter->getCoordinates();
-
-			if (coords.size() > 5000)
-			{
-				// too slow
-				continue;
-			}
-
-			for (size_t ii = 0; ii < coords.size(); ++ii)
-			{
-				const std::vector<vec2>& loop = coords[ii];
-				if (GeomUtils::isPolygonSelfIntersecting(loop, eps))
-				{
-#ifdef _DEBUG
-					vec4 color(0.4, 0.6, 0.6, 1.0);
-					GeomDebugDump::dumpLocalCoordinateSystem();
-					GeomDebugDump::dumpPolyline(loop, color, 1.0, true, false);
-#endif
-
-					selfintersectionFound = true;
-					break;
-				}
-			}
-
-			// TODO: check if discretization changed number of points in polygon. If not, break
-			// TODO: performance improvement: throw exception in earcut upon self intersection detection. catch and restart higher up
-
-			if (selfintersectionFound)
-			{
-				numVerticesPerCircle += 10;
-				// retry with higher accuracy, on a private copy of the settings: the shared GeometrySettings is read concurrently by other worker threads
-				shared_ptr<GeometrySettings> retry_settings(new GeometrySettings(m_curve_converter->getGeomSettings()));
-				retry_settings->setNumVerticesPerCircle(numVerticesPerCircle);
-				shared_ptr<PlacementConverter> placement_converter = m_curve_converter->getPlacementConverter();
-				shared_ptr<PointConverter> point_converter = m_curve_converter->getPointConverter();
-				shared_ptr<CurveConverter> retry_curve_converter(new CurveConverter(retry_settings, placement_converter, point_converter, m_spline_converter));
-				profile_converter = shared_ptr<ProfileConverter>(new ProfileConverter(retry_curve_converter, m_spline_converter));
-				profile_converter->computeProfile(ifc_profile);
-			}
-			else
-			{
-				break;
-			}
-		}
-
-		std::lock_guard<std::mutex> lock(m_writelock_profile_cache);
-		m_profile_cache[profile_id] = profile_converter;
-
-		return profile_converter;
-	}
+private:
+	ProfileConverter m_profile_converter;
+	std::unordered_map<shared_ptr<IFC4X3::IfcProfileDef>, shared_ptr<const std::vector<ProfileLoops> > > m_profiles;
+	std::shared_mutex m_mutex_profiles;
 };

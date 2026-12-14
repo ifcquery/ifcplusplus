@@ -1,8 +1,6 @@
 <RCC>
     <qresource prefix="/">
-        <file>appicon.rc</file>
         <file>styles.css</file>
-        <file>img/appicon.ico</file>
         <file>img/dropDownArrow.png</file>
         <file>img/IfcPlusPlusViewerWindowIcon.png</file>
         <file>img/bounds32.png</file>

@@ -3,54 +3,51 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
+#include "IfcValue.h"
+#include "IfcUnit.h"
 #include "IfcSimpleProperty.h"
 namespace IFC4X3
 {
-	class IFCQUERY_EXPORT IfcValue;
 	class IFCQUERY_EXPORT IfcText;
-	class IFCQUERY_EXPORT IfcUnit;
 	class IFCQUERY_EXPORT IfcCurveInterpolationEnum;
 	//ENTITY
 	class IFCQUERY_EXPORT IfcPropertyTableValue : public IfcSimpleProperty
 	{
 	public:
 		IfcPropertyTableValue() = default;
-		IfcPropertyTableValue( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 8; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 110355661; }
+		IfcPropertyTableValue( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 110355661; }
+		const char* getStepClassName() const override { return "IFCPROPERTYTABLEVALUE"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 8; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcPropertyAbstraction -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcExternalReferenceRelationship> >	m_HasExternalReferences_inverse;
+		//  WeakPtrVector<IfcExternalReferenceRelationship>		m_HasExternalReferences_inverse;
 
 		// IfcProperty -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcIdentifier>									m_Name;
-		//  shared_ptr<IfcText>											m_Specification;			//optional
+		//  shared_ptr<IfcIdentifier>							m_Name;
+		//  shared_ptr<IfcText>									m_Specification;			//optional
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcPropertySet> >						m_PartOfPset_inverse;
-		//  std::vector<weak_ptr<IfcPropertyDependencyRelationship> >	m_PropertyForDependance_inverse;
-		//  std::vector<weak_ptr<IfcPropertyDependencyRelationship> >	m_PropertyDependsOn_inverse;
-		//  std::vector<weak_ptr<IfcComplexProperty> >					m_PartOfComplex_inverse;
-		//  std::vector<weak_ptr<IfcResourceConstraintRelationship> >	m_HasConstraints_inverse;
-		//  std::vector<weak_ptr<IfcResourceApprovalRelationship> >		m_HasApprovals_inverse;
+		//  WeakPtrVector<IfcPropertySet>						m_PartOfPset_inverse;
+		//  WeakPtrVector<IfcPropertyDependencyRelationship>	m_PropertyForDependance_inverse;
+		//  WeakPtrVector<IfcPropertyDependencyRelationship>	m_PropertyDependsOn_inverse;
+		//  WeakPtrVector<IfcComplexProperty>					m_PartOfComplex_inverse;
+		//  WeakPtrVector<IfcResourceConstraintRelationship>	m_HasConstraints_inverse;
+		//  WeakPtrVector<IfcResourceApprovalRelationship>		m_HasApprovals_inverse;
 
 		// IfcSimpleProperty -----------------------------------------------------------
 
 		// IfcPropertyTableValue -----------------------------------------------------------
 		// attributes:
-		std::vector<shared_ptr<IfcValue> >							m_DefiningValues;			//optional
-		std::vector<shared_ptr<IfcValue> >							m_DefinedValues;			//optional
-		shared_ptr<IfcText>											m_Expression;				//optional
-		shared_ptr<IfcUnit>											m_DefiningUnit;				//optional
-		shared_ptr<IfcUnit>											m_DefinedUnit;				//optional
-		shared_ptr<IfcCurveInterpolationEnum>						m_CurveInterpolation;		//optional
+		std::vector<shared_ptr<IfcValue> >					m_DefiningValues;			//optional
+		std::vector<shared_ptr<IfcValue> >					m_DefinedValues;			//optional
+		shared_ptr<IfcText>									m_Expression;				//optional
+		shared_ptr<IfcUnit>									m_DefiningUnit;				//optional
+		shared_ptr<IfcUnit>									m_DefinedUnit;				//optional
+		shared_ptr<IfcCurveInterpolationEnum>				m_CurveInterpolation;		//optional
 	};
 }

@@ -15,2238 +15,1189 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
-#include <ifcpp/geometry/GeometrySettings.h>
-#include <ifcpp/model/BasicTypes.h>
-#include <ifcpp/model/StatusCallback.h>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <unordered_set>
+
 #include <ifcpp/model/UnitConverter.h>
+#include <ifcpp/IFC4X3/include/IfcAdvancedBrepWithVoids.h>
+#include <ifcpp/IFC4X3/include/IfcAxis1Placement.h>
+#include <ifcpp/IFC4X3/include/IfcAxis2Placement3D.h>
+#include <ifcpp/IFC4X3/include/IfcAxis2PlacementLinear.h>
+#include <ifcpp/IFC4X3/include/IfcBlock.h>
+#include <ifcpp/IFC4X3/include/IfcBoolean.h>
+#include <ifcpp/IFC4X3/include/IfcBooleanOperand.h>
+#include <ifcpp/IFC4X3/include/IfcBooleanOperator.h>
+#include <ifcpp/IFC4X3/include/IfcBooleanResult.h>
+#include <ifcpp/IFC4X3/include/IfcBoundedCurve.h>
+#include <ifcpp/IFC4X3/include/IfcCartesianPoint.h>
+#include <ifcpp/IFC4X3/include/IfcCartesianPointList3D.h>
+#include <ifcpp/IFC4X3/include/IfcClosedShell.h>
+#include <ifcpp/IFC4X3/include/IfcCompositeCurve.h>
+#include <ifcpp/IFC4X3/include/IfcConic.h>
+#include <ifcpp/IFC4X3/include/IfcCsgPrimitive3D.h>
+#include <ifcpp/IFC4X3/include/IfcCsgSelect.h>
+#include <ifcpp/IFC4X3/include/IfcCsgSolid.h>
+#include <ifcpp/IFC4X3/include/IfcCurveMeasureSelect.h>
+#include <ifcpp/IFC4X3/include/IfcDirection.h>
+#include <ifcpp/IFC4X3/include/IfcExtrudedAreaSolidTapered.h>
+#include <ifcpp/IFC4X3/include/IfcFace.h>
+#include <ifcpp/IFC4X3/include/IfcFacetedBrepWithVoids.h>
+#include <ifcpp/IFC4X3/include/IfcFixedReferenceSweptAreaSolid.h>
+#include <ifcpp/IFC4X3/include/IfcIndexedPolygonalFaceWithVoids.h>
+#include <ifcpp/IFC4X3/include/IfcLengthMeasure.h>
+#include <ifcpp/IFC4X3/include/IfcLine.h>
+#include <ifcpp/IFC4X3/include/IfcNonNegativeLengthMeasure.h>
+#include <ifcpp/IFC4X3/include/IfcParameterValue.h>
+#include <ifcpp/IFC4X3/include/IfcPlane.h>
+#include <ifcpp/IFC4X3/include/IfcPlaneAngleMeasure.h>
+#include <ifcpp/IFC4X3/include/IfcPolygonalBoundedHalfSpace.h>
+#include <ifcpp/IFC4X3/include/IfcPolygonalFaceSet.h>
+#include <ifcpp/IFC4X3/include/IfcPositiveLengthMeasure.h>
+#include <ifcpp/IFC4X3/include/IfcProfileDef.h>
+#include <ifcpp/IFC4X3/include/IfcRectangularPyramid.h>
+#include <ifcpp/IFC4X3/include/IfcRevolvedAreaSolid.h>
+#include <ifcpp/IFC4X3/include/IfcRevolvedAreaSolidTapered.h>
+#include <ifcpp/IFC4X3/include/IfcRightCircularCone.h>
+#include <ifcpp/IFC4X3/include/IfcRightCircularCylinder.h>
+#include <ifcpp/IFC4X3/include/IfcSectionedSolidHorizontal.h>
+#include <ifcpp/IFC4X3/include/IfcSectionedSpine.h>
+#include <ifcpp/IFC4X3/include/IfcSphere.h>
+#include <ifcpp/IFC4X3/include/IfcSurfaceCurveSweptAreaSolid.h>
+#include <ifcpp/IFC4X3/include/IfcSurfaceOfLinearExtrusion.h>
+#include <ifcpp/IFC4X3/include/IfcSweptDiskSolid.h>
+#include <ifcpp/IFC4X3/include/IfcSweptDiskSolidPolygonal.h>
+#include <ifcpp/IFC4X3/include/IfcTriangulatedIrregularNetwork.h>
 
-#include <IfcAdvancedBrepWithVoids.h>
-#include <IfcBlock.h>
-#include <IfcBooleanResult.h>
-#include <IfcBooleanOperand.h>
-#include <IfcBooleanOperator.h>
-#include <IfcBooleanClippingResult.h>
-#include <IfcBoundingBox.h>
-#include <IfcBoxedHalfSpace.h>
-#include <IfcClosedShell.h>
-#include <IfcCsgPrimitive3D.h>
-#include <IfcCsgSolid.h>
-#include <IfcExtrudedAreaSolid.h>
-#include <IfcFacetedBrep.h>
-#include <IfcFixedReferenceSweptAreaSolid.h>
-#include <IfcHalfSpaceSolid.h>
-#include <IfcIndexedPolygonalFaceWithVoids.h>
-#include <IfcManifoldSolidBrep.h>
-#include <IfcPolygonalBoundedHalfSpace.h>
-#include <IfcPolygonalFaceSet.h>
-#include <IfcRectangularPyramid.h>
-#include <IfcRevolvedAreaSolid.h>
-#include <IfcRightCircularCone.h>
-#include <IfcRightCircularCylinder.h>
-#include <IfcSectionedSpine.h>
-#include <IfcSolidModel.h>
-#include <IfcSphere.h>
-#include <IfcSurfaceCurveSweptAreaSolid.h>
-#include <IfcSweptDiskSolid.h>
-#include <IfcTessellatedFaceSet.h>
-#include <IfcTransitionCode.h>
-#include <IfcTriangulatedFaceSet.h>
-
-#include "GeomDebugDump.h"
-#include "GeometryInputData.h"
-#include "MeshOps.h"
+#include "AlignmentCurve.h"
+#include "CSG_Adapter.h"
+#include "CurveConverter.h"
+#include "FaceBuilder.h"
+#include "FaceConverter.h"
+#include "GeomUtils.h"
+#include "PlacementConverter.h"
 #include "PointConverter.h"
 #include "ProfileCache.h"
-#include "FaceConverter.h"
-#include "CurveConverter.h"
+#include "RecursionGuard.h"
+#include "SolidModelConverter.h"
 #include "StylesConverter.h"
 #include "Sweeper.h"
-#include "CSG_Adapter.h"
-#include "IncludeCarveHeaders.h"
-#include "SolidModelConverter.h"
 
-SolidModelConverter::SolidModelConverter( shared_ptr<GeometrySettings>& gs, shared_ptr<PointConverter>&	pc, shared_ptr<CurveConverter>& cc,
-	shared_ptr<FaceConverter>& fc, shared_ptr<ProfileCache>& pcache, shared_ptr<Sweeper>& sw, shared_ptr<StylesConverter>& styles_converter )
-	: m_geom_settings( gs ), m_point_converter( pc ), m_curve_converter( cc ), m_face_converter( fc ), m_profile_cache( pcache ),
-	m_sweeper( sw ), m_styles_converter(styles_converter)
+using namespace IFC4X3;
+
+namespace
 {
-}
+	using carve::geom::VECTOR;
+	using carve::math::Matrix;
+	using MeshSet3 = carve::mesh::MeshSet<3>;
 
-SolidModelConverter::~SolidModelConverter()
-{
-}
+	const double MIN_POINT_DISTANCE = 1e-6;		// [m]
 
-// ENTITY IfcSolidModel ABSTRACT SUPERTYPE OF(ONEOF(IfcCsgSolid, IfcManifoldSolidBrep, IfcSweptAreaSolid, IfcSweptDiskSolid))
-void SolidModelConverter::convertIfcSolidModel( const shared_ptr<IfcSolidModel>& solid_model, shared_ptr<ItemShapeData> item_data)
-{
-	double eps = m_geom_settings->getEpsilonMergePoints();
-	shared_ptr<IfcSweptAreaSolid> swept_area_solid = dynamic_pointer_cast<IfcSweptAreaSolid>( solid_model );
-	if( swept_area_solid )
+	// If the plane of a polygonal half space is nearly parallel to the axis of its boundary, the boundary is not projected to the plane
+	const double MIN_COS_PRISM_PLANE = 1e-3;
+
+	vec3 getAxis(const Matrix& matrix, int axis) { return VECTOR(matrix.m[axis][0], matrix.m[axis][1], matrix.m[axis][2]); }
+	vec3 getTranslation(const Matrix& matrix) { return getAxis(matrix, 3); }
+	vec3 rotate(const Matrix& matrix, const vec3& direction) { return getAxis(matrix, 0) * direction.x + getAxis(matrix, 1) * direction.y + getAxis(matrix, 2) * direction.z; }
+
+	/// \brief reflect: mirrors a direction, so that the axis is the bisecting line between the original and the mirrored direction
+	vec3 reflect(const vec3& direction, const vec3& axis) { return axis * (2.0 * dot(direction, axis)) - direction; }
+
+	std::vector<vec2> getRectangle(double minX, double minY, double maxX, double maxY)
 	{
-		//ENTITY IfcSweptAreaSolid
-		//	ABSTRACT SUPERTYPE OF(ONEOF(IfcExtrudedAreaSolid, IfcFixedReferenceSweptAreaSolid, IfcRevolvedAreaSolid, IfcSurfaceCurveSweptAreaSolid))
-		//	SUBTYPE OF IfcSolidModel;
-		//	SweptArea	 :	IfcProfileDef;
-		//	Position	 :	OPTIONAL IfcAxis2Placement3D;
-		//	WHERE
-		//	SweptAreaType	 :	SweptArea.ProfileType = IfcProfileTypeEnum.Area;
-		//END_ENTITY;
+		return { VECTOR(minX, minY), VECTOR(maxX, minY), VECTOR(maxX, maxY), VECTOR(minX, maxY) };
+	}
 
-		shared_ptr<IfcProfileDef>& swept_area = swept_area_solid->m_SweptArea;
-		if( !swept_area )
+	std::vector<vec2> getCircle(double radius, int numPoints)
+	{
+		std::vector<vec2> points;
+		for (int ii = 0; ii < numPoints; ++ii)
 		{
-			messageCallback( "SweptArea not valid", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, swept_area_solid.get() );
-			return;
+			const double angle = 2.0 * M_PI * ii / numPoints;
+			points.push_back(VECTOR(radius * cos(angle), radius * sin(angle)));
 		}
-			
-		shared_ptr<ItemShapeData> item_data_solid( new ItemShapeData() );
+		return points;
+	}
 
-		// check if local coordinate system is specified for extrusion
-		shared_ptr<TransformData> swept_area_pos;
-		if( swept_area_solid->m_Position )
+	/// \param base: points in the xy plane, counter clockwise
+	shared_ptr<carve::input::PolyhedronData> createPyramid(const std::vector<vec2>& base, const vec3& apex)
+	{
+		shared_ptr<carve::input::PolyhedronData> mesh = std::make_shared<carve::input::PolyhedronData>();
+		const int numPoints = static_cast<int>(base.size());
+		std::vector<int> bottom;
+		for (int ii = 0; ii < numPoints; ++ii)
 		{
-			shared_ptr<IfcAxis2Placement3D> swept_area_position = swept_area_solid->m_Position;
-			m_curve_converter->getPlacementConverter()->convertIfcAxis2Placement3D( swept_area_position, swept_area_pos );
+			mesh->addVertex(VECTOR(base[ii].x, base[ii].y, 0));
+			mesh->addFace(ii, (ii + 1) % numPoints, numPoints);
+			bottom.push_back(numPoints - 1 - ii);
+		}
+		mesh->addVertex(apex);
+		mesh->addFace(bottom.begin(), bottom.end());
+		return mesh;
+	}
+
+	std::vector<vec3> getCornerPoints(const carve::geom::aabb<3>& bbox)
+	{
+		std::vector<vec3> corners;
+		for (int ii = 0; ii < 8; ++ii)
+		{
+			corners.push_back(bbox.pos + VECTOR(ii & 1 ? bbox.extent.x : -bbox.extent.x, ii & 2 ? bbox.extent.y : -bbox.extent.y, ii & 4 ? bbox.extent.z : -bbox.extent.z));
+		}
+		return corners;
+	}
+
+	/// \brief PointMap: adds the points of an indexed face set to a mesh when they are used the first time
+	class PointMap
+	{
+	public:
+		PointMap(const List2D<double>& coordinates, const std::vector<int>& pointNumbers, double lengthFactor, PolyInputCache3D& mesh)
+			: m_coordinates(coordinates), m_pointNumbers(pointNumbers), m_lengthFactor(lengthFactor), m_mesh(mesh), m_meshIndices(coordinates.size(), NOT_USED)
+		{
 		}
 
-		shared_ptr<IfcExtrudedAreaSolid> extruded_area = dynamic_pointer_cast<IfcExtrudedAreaSolid>( swept_area_solid );
-		if( extruded_area )
+		/// \param index: index of a point, beginning with 1. Returns false if there is no such point
+		bool getMeshIndex(int index, uint32_t& meshIndex)
 		{
-			convertIfcExtrudedAreaSolid( extruded_area, item_data_solid );
-			item_data->addItemData( item_data_solid );
-			if (swept_area_pos)
+			if (m_pointNumbers.size() > 0)
 			{
-				item_data->applyTransformToItem(swept_area_pos->m_matrix, eps, false);
+				index = index > 0 && static_cast<size_t>(index) <= m_pointNumbers.size() ? m_pointNumbers[index - 1] : 0;
 			}
-			return;
+			if (index < 1 || static_cast<size_t>(index) > m_meshIndices.size() || m_coordinates[index - 1].size() < 3)
+			{
+				++m_numInvalidIndices;
+				return false;
+			}
+			uint32_t& storedIndex = m_meshIndices[index - 1];
+			if (storedIndex == NOT_USED)
+			{
+				const auto point = m_coordinates[index - 1];
+				storedIndex = m_mesh.addPoint(VECTOR(point[0] * m_lengthFactor, point[1] * m_lengthFactor, point[2] * m_lengthFactor));
+			}
+			meshIndex = storedIndex;
+			return true;
 		}
 
-		shared_ptr<ProfileConverter> profile_converter = m_profile_cache->getProfileConverter( swept_area, true );
-		if (profile_converter)
+		template<typename Loop>
+		void addLoop(const Loop& loop, FaceBuilder& faceBuilder)
 		{
-			profile_converter->simplifyPaths();
-			const std::vector<std::vector<vec2> >& profile_paths = profile_converter->getCoordinates();
-
-			shared_ptr<IfcFixedReferenceSweptAreaSolid> fixed_reference_swept_area_solid = dynamic_pointer_cast<IfcFixedReferenceSweptAreaSolid>(swept_area_solid);
-			if (fixed_reference_swept_area_solid)
+			m_loop.clear();
+			for (const int index : loop)
 			{
-				//Directrix	 : OPTIONAL IfcCurve;
-				//StartParam	 : OPTIONAL IfcParameterValue;
-				//EndParam	 : OPTIONAL IfcParameterValue;
-				//FixedReference	 : IfcDirection;
-
-				shared_ptr<IfcCurve>& ifc_directrix_curve = fixed_reference_swept_area_solid->m_Directrix;
-				//shared_ptr<IfcParameterValue>& ifc_start_param = fixed_reference_swept_area_solid->m_StartParam;				//optional
-				//shared_ptr<IfcParameterValue>& ifc_end_param = fixed_reference_swept_area_solid->m_EndParam;					//optional
-				//shared_ptr<IfcDirection>& ifc_fixed_reference = fixed_reference_swept_area_solid->m_FixedReference;				// TODO: apply fixed reference
-				messageCallback("IfcFixedReferenceSweptAreaSolid: Fixed reference not implemented", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, fixed_reference_swept_area_solid.get());
-
-				std::vector<CurveConverter::CurveSegment> segments;
-				m_curve_converter->convertIfcCurve(ifc_directrix_curve, segments, true);
-				std::vector<vec3> basis_curve_points;
-				for (auto& seg : segments)
+				uint32_t meshIndex = 0;
+				if (getMeshIndex(index, meshIndex))
 				{
-					std::copy(seg.m_points.begin(), seg.m_points.end(), std::back_inserter(basis_curve_points));
+					m_loop.push_back(meshIndex);
 				}
-
-				GeomProcessingParams params(m_geom_settings, fixed_reference_swept_area_solid.get(), this);
-				m_sweeper->sweepArea(basis_curve_points, profile_paths, item_data_solid, params);
-				item_data->addItemData(item_data_solid);
-				if (swept_area_pos)
-				{
-					item_data->applyTransformToItem(swept_area_pos->m_matrix, eps, false);
-				}
-
-				return;
 			}
+			faceBuilder.addLoop(m_loop.data(), m_loop.size());
+		}
 
-			shared_ptr<IfcRevolvedAreaSolid> revolved_area_solid = dynamic_pointer_cast<IfcRevolvedAreaSolid>(swept_area_solid);
-			if (revolved_area_solid)
+		size_t m_numInvalidIndices = 0;
+
+	private:
+		static constexpr uint32_t NOT_USED = 0xFFFFFFFF;
+		const List2D<double>& m_coordinates;
+		const std::vector<int>& m_pointNumbers;
+		const double m_lengthFactor;
+		PolyInputCache3D& m_mesh;
+		std::vector<uint32_t> m_meshIndices;
+		std::vector<uint32_t> m_loop;
+	};
+
+	struct CurvePoint
+	{
+		vec3 point;
+		vec3 directionBefore;
+		vec3 directionAfter;
+	};
+
+	/// \brief getCurvePoints: points of all segments, with the directions of the curve before and after each point
+	std::vector<CurvePoint> getCurvePoints(const std::vector<CurveConverter::CurveSegment>& segments)
+	{
+		std::vector<CurvePoint> curvePoints;
+		for (const CurveConverter::CurveSegment& segment : segments)
+		{
+			std::vector<vec3> points(segment.m_points);
+			GeomUtils::removeDuplicates(points, MIN_POINT_DISTANCE);
+			const size_t numPoints = points.size();
+			if (numPoints < 2)
 			{
-				convertIfcRevolvedAreaSolid(revolved_area_solid, item_data_solid);
-				item_data->addItemData(item_data_solid);
-				if (swept_area_pos)
-				{
-					item_data->applyTransformToItem(swept_area_pos->m_matrix, eps, false);
-				}
-				return;
-			}
-
-			shared_ptr<IfcSurfaceCurveSweptAreaSolid> surface_curve_swept_area_solid = dynamic_pointer_cast<IfcSurfaceCurveSweptAreaSolid>(swept_area_solid);
-			if (surface_curve_swept_area_solid)
-			{
-				shared_ptr<IfcCurve>& ifc_directrix_curve = surface_curve_swept_area_solid->m_Directrix;
-				//shared_ptr<IfcParameterValue>& ifc_start_param = surface_curve_swept_area_solid->m_StartParam;				//optional
-				//shared_ptr<IfcParameterValue>& ifc_end_param = surface_curve_swept_area_solid->m_EndParam;					//optional
-				shared_ptr<IfcSurface>& ifc_reference_surface = surface_curve_swept_area_solid->m_ReferenceSurface;			// TODO: apply start_param, end_param
-				messageCallback("IfcSurfaceCurveSweptAreaSolid: StartParam and EndParam not implemented", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, surface_curve_swept_area_solid.get());
-
-				std::vector<CurveConverter::CurveSegment> segments;
-				m_curve_converter->convertIfcCurve(ifc_directrix_curve, segments, true);
-				std::vector<vec3> directrix_curve_points;
-				for (auto& seg : segments)
-				{
-					std::copy(seg.m_points.begin(), seg.m_points.end(), std::back_inserter(directrix_curve_points));
-				}
-
-				// apply reference curve
-				//shared_ptr<carve::input::PolylineSetData> reference_surface_data( new carve::input::PolylineSetData() );
-				shared_ptr<SurfaceProxy> surface_proxy;
-				m_face_converter->convertIfcSurface(ifc_reference_surface, item_data_solid, surface_proxy);
-
-				if (surface_proxy)
-				{
-					for (size_t ii = 0; ii < directrix_curve_points.size(); ++ii)
-					{
-						//vec3& point_3d = directrix_curve_points[ii];
-						//vec2 point_2d( carve::geom::VECTOR( point_3d.x, point_3d.y ) );
-						//surface_proxy->computePointOnSurface( point_3d, point_3d );
-						// TODO: implement
-					}
-				}
-
-				GeomProcessingParams params(m_geom_settings, surface_curve_swept_area_solid.get(), this);
-				m_sweeper->sweepArea(directrix_curve_points, profile_paths, item_data_solid, params);
-				item_data->addItemData(item_data_solid);
-				if (swept_area_pos)
-				{
-					item_data->applyTransformToItem(swept_area_pos->m_matrix, eps, false);
-				}
-
-				return;
-			}
-		}
-
-		messageCallback( "Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, solid_model.get() );
-	}
-
-	shared_ptr<IfcManifoldSolidBrep> manifold_solid_brep = dynamic_pointer_cast<IfcManifoldSolidBrep>( solid_model );
-	if( manifold_solid_brep )
-	{
-		//ENTITY IfcManifoldSolidBrep 
-		//	ABSTRACT SUPERTYPE OF(ONEOF(IfcAdvancedBrep, IfcFacetedBrep))
-		//	SUBTYPE OF IfcSolidModel;
-		//		Outer	 :	IfcClosedShell;
-		//END_ENTITY;
-
-		shared_ptr<IfcClosedShell>& outer_shell = manifold_solid_brep->m_Outer;
-		if( outer_shell )
-		{
-			// first convert outer shell
-			std::vector<shared_ptr<IfcFace> >& vec_faces_outer_shell = outer_shell->m_CfsFaces;
-			m_face_converter->convertIfcFaceList( vec_faces_outer_shell, item_data, FaceConverter::CLOSED_SHELL );
-		}
-
-		shared_ptr<IfcFacetedBrep> faceted_brep = dynamic_pointer_cast<IfcFacetedBrep>( manifold_solid_brep );
-		if( faceted_brep )
-		{
-			// no additional attributes
-			return;
-		}
-
-		shared_ptr<IfcAdvancedBrep> advanced_brep = dynamic_pointer_cast<IfcAdvancedBrep>( manifold_solid_brep );
-		if( advanced_brep )
-		{
-			// ENTITY IfcAdvancedBrep	SUPERTYPE OF(IfcAdvancedBrepWithVoids)
-			shared_ptr<IfcAdvancedBrepWithVoids> brep_with_voids = dynamic_pointer_cast<IfcAdvancedBrepWithVoids>( solid_model );
-			if( brep_with_voids )
-			{
-					
-				//std::vector<shared_ptr<IfcClosedShell> >& vec_voids = advanced_brep_with_voids->m_Voids;
-
-				// TODO: subtract voids from outer shell
-#ifdef _DEBUG
-				std::cout << "IfcAdvancedBrep not implemented" << std::endl;
-#endif
-			}
-			return;
-		}
-
-		messageCallback( "Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, solid_model.get() );
-	}
-
-	shared_ptr<IfcCsgSolid> csg_solid = dynamic_pointer_cast<IfcCsgSolid>( solid_model );
-	if( csg_solid )
-	{
-		shared_ptr<IfcCsgSelect> csg_select = csg_solid->m_TreeRootExpression;
-
-		shared_ptr<IfcBooleanResult> csg_select_boolean_result = dynamic_pointer_cast<IfcBooleanResult>( csg_select );
-		if( csg_select_boolean_result )
-		{
-			convertIfcBooleanResult( csg_select_boolean_result, item_data);
-		}
-		else
-		{
-			shared_ptr<IfcCsgPrimitive3D> csg_select_primitive_3d = dynamic_pointer_cast<IfcCsgPrimitive3D>( csg_select );
-			if( csg_select_primitive_3d )
-			{
-				convertIfcCsgPrimitive3D( csg_select_primitive_3d, item_data );
-			}
-		}
-		return;
-	}
-
-	shared_ptr<IfcSectionedSpine> spine = dynamic_pointer_cast<IfcSectionedSpine>(solid_model);
-	if( spine )
-	{
-		convertIfcSectionedSpine( spine, item_data );
-		return;
-	}
-
-	shared_ptr<IfcSweptDiskSolid> swept_disp_solid = dynamic_pointer_cast<IfcSweptDiskSolid>( solid_model );
-	if( swept_disp_solid )
-	{
-		//ENTITY IfcSweptDiskSolid;
-		//	ENTITY IfcRepresentationItem;
-		//	INVERSE
-		//		LayerAssignments	 : 	SET OF IfcPresentationLayerAssignment FOR AssignedItems;
-		//		StyledByItem	 : 	SET [0:1] OF IfcStyledItem FOR Item;
-		//	ENTITY IfcGeometricRepresentationItem;
-		//	ENTITY IfcSolidModel;
-		//		DERIVE
-		//		Dim	 : 	IfcDimensionCount :=  3;
-		//	ENTITY IfcSweptDiskSolid;
-		//		Directrix	 : 	IfcCurve;
-		//		Radius	 : 	IfcPositiveLengthMeasure;
-		//		InnerRadius	 : 	OPTIONAL IfcPositiveLengthMeasure;
-		//		StartParam	 : 	OPTIONAL IfcParameterValue;
-		//		EndParam	 : 	OPTIONAL IfcParameterValue;
-		//END_ENTITY;	
-
-		shared_ptr<IfcCurve>& directrix_curve = swept_disp_solid->m_Directrix;
-		double radius = 0.0;
-		const double length_in_meter = m_curve_converter->getPointConverter()->getUnitConverter()->getLengthInMeterFactor();
-		if( swept_disp_solid->m_Radius )
-		{
-			radius = swept_disp_solid->m_Radius->m_value*length_in_meter;
-		}
-
-		double radius_inner = -1.0;
-		if( swept_disp_solid->m_InnerRadius )
-		{
-			radius_inner = swept_disp_solid->m_InnerRadius->m_value*length_in_meter;
-		}
-
-		// TODO: handle start param, end param
-
-		std::vector<CurveConverter::CurveSegment> segments;
-		m_curve_converter->convertIfcCurve( directrix_curve, segments, true );
-		std::vector<vec3> basis_curve_points;
-		for (auto& seg : segments)
-		{
-			std::copy(seg.m_points.begin(), seg.m_points.end(), std::back_inserter(basis_curve_points));
-		}
-		GeomUtils::removeDuplicates(basis_curve_points, eps);
-
-		shared_ptr<ItemShapeData> item_data_solid( new ItemShapeData() );
-		const int nvc = m_geom_settings->getNumVerticesPerCircleWithRadius(radius);
-		int nvc_disk = nvc;
-		if( radius < 0.1 )
-		{
-			nvc_disk = std::min(12, nvc);
-			if( radius < 0.05 )
-			{
-				nvc_disk = std::min(8, nvc);
-			}
-		}
-			
-		GeomProcessingParams params( m_geom_settings, swept_disp_solid.get(),  this );
-		m_sweeper->sweepDisk( basis_curve_points, item_data_solid, params, nvc_disk, radius, radius_inner );
-		item_data->addItemData( item_data_solid );
-
-		return;
-	}
-
-	messageCallback( "Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, solid_model.get() );
-}
-
-void SolidModelConverter::convertIfcExtrudedAreaSolid( const shared_ptr<IfcExtrudedAreaSolid>& extruded_area, shared_ptr<ItemShapeData> item_data )
-{
-	if( !extruded_area->m_ExtrudedDirection )
-	{
-		messageCallback( "Invalid ExtrudedDirection", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, extruded_area.get() );
-		return;
-	}
-
-	if( !extruded_area->m_Depth )
-	{
-		messageCallback( "Invalid Depth", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, extruded_area.get() );
-		return;
-	}
-	double length_factor = m_point_converter->getUnitConverter()->getLengthInMeterFactor();
-
-	// direction and length of extrusion
-	const double depth = extruded_area->m_Depth->m_value*length_factor;
-	vec3  extrusion_vector;
-	std::vector<shared_ptr<IfcReal> >& vec_direction = extruded_area->m_ExtrudedDirection->m_DirectionRatios;
-	if( GeomUtils::allPointersValid( vec_direction ) )
-	{
-		if( vec_direction.size() > 2 )
-		{
-			extrusion_vector = carve::geom::VECTOR( vec_direction[0]->m_value * depth, vec_direction[1]->m_value * depth, vec_direction[2]->m_value * depth );
-		}
-		else if( vec_direction.size() > 1 )
-		{
-			extrusion_vector = carve::geom::VECTOR( vec_direction[0]->m_value * depth, vec_direction[1]->m_value * depth, 0 );
-		}
-	}
-
-	// swept area
-	shared_ptr<IfcProfileDef>	swept_area = extruded_area->m_SweptArea;
-	if( !swept_area )
-	{
-		messageCallback( "Invalid SweptArea", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, extruded_area.get() );
-		return;
-	}
-
-	shared_ptr<ProfileConverter> profile_converter = m_profile_cache->getProfileConverter( swept_area, true );
-	if (profile_converter)
-	{
-		profile_converter->simplifyPaths();
-		const std::vector<std::vector<vec2> >& paths = profile_converter->getCoordinates();
-
-		if (paths.size() == 0)
-		{
-			return;
-		}
-		GeomProcessingParams params(m_geom_settings, extruded_area.get(), this);
-		m_sweeper->extrude(paths, extrusion_vector, item_data, params);
-	}
-}
-
-void SolidModelConverter::convertRevolvedAreaSolid( const std::vector<std::vector<vec2> >& profile_coords_unchecked, const vec3& axis_location, const vec3& axis_direction, double revolution_angle, shared_ptr<ItemShapeData> item_data, BuildingEntity* entity_of_origin )
-{
-	bool warning_small_loop_detected = false;
-	std::vector<std::vector<vec2> > profile_coords;
-	for( size_t ii = 0; ii < profile_coords_unchecked.size(); ++ii )
-	{
-		const std::vector<vec2>& profile_loop_unchecked = profile_coords_unchecked[ii];
-		vec3 normal_2d = GeomUtils::computePolygon2DNormal( profile_loop_unchecked );
-		bool reverse_loop = false;
-		if( ii == 0 )
-		{
-			if( normal_2d.z < 0 )
-			{
-				reverse_loop = true;
-			}
-		}
-		else
-		{
-			if( normal_2d.z > 0 )
-			{
-				reverse_loop = true;
-			}
-		}
-
-		double signed_area = carve::geom2d::signedArea( profile_loop_unchecked );
-		if( std::abs( signed_area ) < 0.000001 )
-		{
-			warning_small_loop_detected = true;
-			continue;
-		}
-
-		profile_coords.push_back( std::vector<vec2>() );
-		std::vector<vec2>& profile_loop = profile_coords.back();
-
-		if( reverse_loop )
-		{
-			std::copy( profile_loop_unchecked.rbegin(), profile_loop_unchecked.rend(), std::back_inserter( profile_loop ) );
-		}
-		else
-		{
-			std::copy( profile_loop_unchecked.begin(), profile_loop_unchecked.end(), std::back_inserter( profile_loop ) );
-		}
-	}
-
-	if( warning_small_loop_detected )
-	{
-		std::stringstream err;
-		err << "std::abs( signed_area ) < 1.e-6";
-		messageCallback( err.str().c_str(), StatusCallback::MESSAGE_TYPE_MINOR_WARNING, __FUNC__, entity_of_origin );
-	}
-
-	// triangulate
-	double eps = m_geom_settings->getEpsilonMergePoints();
-	std::vector<vec2> path_merged;
-	std::vector<std::pair<size_t, size_t> > path_incorporated_holes;
-	std::vector<carve::triangulate::tri_idx> triangulated;
-	try
-	{
-		path_incorporated_holes = carve::triangulate::incorporateHolesIntoPolygon( profile_coords );	// first is loop index, second is vertex index in loop
-		path_merged.reserve( path_incorporated_holes.size() );
-		for( size_t i = 0; i < path_incorporated_holes.size(); ++i )
-		{
-			size_t loop_number = path_incorporated_holes[i].first;
-			size_t index_in_loop = path_incorporated_holes[i].second;
-
-			if( loop_number >= profile_coords.size() )
-			{
-				messageCallback( "loop_number >= profile_coords.size()", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
 				continue;
 			}
+			const size_t begin = curvePoints.size();
+			for (size_t ii = 0; ii < numPoints; ++ii)
+			{
+				const size_t before = ii > 0 ? ii - 1 : 0;
+				const size_t after = std::min(ii, numPoints - 2);
+				curvePoints.push_back({ points[ii], (points[before + 1] - points[before]).normalized(), (points[after + 1] - points[after]).normalized() });
+			}
 
-			const std::vector<vec2>& loop_2d = profile_coords[loop_number];
+			if (numPoints > 2 && segment.m_type != CurveConverter::CurveSegment::CURVE_TYPE_LINE && segment.m_type != CurveConverter::CurveSegment::CURVE_TYPE_POLYLINE)
+			{
+				// tangents of the curve instead of the directions of the first and last line
+				const CurvePoint& second = curvePoints[begin + 1];
+				const CurvePoint& secondLast = curvePoints[curvePoints.size() - 2];
+				curvePoints[begin].directionAfter = reflect((second.directionBefore + second.directionAfter).normalized(), second.directionBefore);
+				curvePoints.back().directionBefore = reflect((secondLast.directionBefore + secondLast.directionAfter).normalized(), secondLast.directionAfter);
+			}
 
-			const vec2 & point_2d = loop_2d[index_in_loop];
-			path_merged.push_back( point_2d );
+			if (begin > 0 && (curvePoints[begin].point - curvePoints[begin - 1].point).length2() < MIN_POINT_DISTANCE * MIN_POINT_DISTANCE)
+			{
+				curvePoints[begin - 1].directionAfter = curvePoints[begin].directionAfter;
+				curvePoints.erase(curvePoints.begin() + begin);
+			}
 		}
-		carve::triangulate::triangulate( path_merged, triangulated, eps );
-		carve::triangulate::improve( path_merged, triangulated );
-	}
-	catch( ... )
-	{
-#ifdef _DEBUG
-		messageCallback( "carve::triangulate failed", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
-#endif
-		return;
+		return curvePoints;
 	}
 
-	if( profile_coords.size() == 0 )
+	/// \brief findClosestPoint: index of the first point with the lowest distance to the given point
+	size_t findClosestPoint(const std::vector<CurvePoint>& curvePoints, size_t begin, const vec3& point)
 	{
-		messageCallback( "profile_coords.size() == 0", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
-		return;
-	}
-	if( profile_coords[0].size() < 3 )
-	{
-		messageCallback( "profile_coords[0].size() < 3", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
-		return;
-	}
-		
-
-	if( revolution_angle > M_PI * 2 ) revolution_angle = M_PI * 2;
-	if( revolution_angle < -M_PI * 2 ) revolution_angle = M_PI * 2;
-
-	// TODO: calculate num segments according to length/width/height ratio and overall size of the object
-	int num_segments = m_geom_settings->getNumVerticesPerCircle()*(std::abs( revolution_angle ) / (2.0*M_PI));
-	if( num_segments < 6 )
-	{
-		num_segments = 6;
-	}
-	double angle = 0.0;
-	double d_angle = revolution_angle / num_segments;
-
-	// rotation base point is the one with the smallest distance from origin to the rotation axis
-	vec3  origin;
-	vec3  base_point;
-	GeomUtils::closestPointOnLine( origin, axis_location, axis_direction, base_point );
-	base_point *= -1.0;
-
-	// check if we have to change the direction
-	vec3  polygon_normal = GeomUtils::computePolygon2DNormal( profile_coords[0] );
-	const vec2&  pt0_2d = profile_coords[0][0];
-	vec3  pt0_3d( carve::geom::VECTOR( pt0_2d.x, pt0_2d.y, 0 ) );
-	vec3  pt0 = carve::math::Matrix::ROT( d_angle, axis_direction, eps )*(pt0_3d + base_point);
-	if( polygon_normal.z*pt0.z > 0 )
-	{
-		angle = revolution_angle;
-		d_angle = -d_angle;
-	}
-
-	// TODO: use m_sweeper->sweepArea
-
-	shared_ptr<carve::input::PolyhedronData> polyhedron_data( new carve::input::PolyhedronData() );
-
-	// create vertices
-	carve::math::Matrix m;
-	for( int ii = 0; ii <= num_segments; ++ii )
-	{
-		m = carve::math::Matrix::ROT( angle, -axis_direction, eps );
-		for( size_t jj = 0; jj < profile_coords.size(); ++jj )
+		size_t closest = begin;
+		for (size_t ii = begin + 1; ii < curvePoints.size(); ++ii)
 		{
-			const std::vector<vec2>& loop = profile_coords[jj];
-
-			for( size_t kk = 0; kk < loop.size(); ++kk )
+			if ((curvePoints[ii].point - point).length() < (curvePoints[closest].point - point).length() - MIN_POINT_DISTANCE)
 			{
-				const vec2& point = loop[kk];
-				vec3  vertex = m*(carve::geom::VECTOR( point.x, point.y, 0 ) + base_point) - base_point;
-				polyhedron_data->addVertex( vertex );
+				closest = ii;
 			}
 		}
-		angle += d_angle;
+		return closest;
 	}
 
-	int num_vertices_per_section = 0;
-	for( size_t j = 0; j < profile_coords.size(); ++j )
+	/// \brief rotateTo: smallest rotation that turns one direction into another one, applied to a vector
+	vec3 rotateTo(const vec3& vector, const vec3& from, const vec3& to)
 	{
-		const std::vector<vec2>& loop = profile_coords[j];
-		num_vertices_per_section += loop.size();
+		const double cosAngle = dot(from, to);
+		return cosAngle > -0.999 ? vector - (from + to) * (dot(from + to, vector) / (1.0 + cosAngle)) + to * (2.0 * dot(from, vector)) : vector;
 	}
 
-	if( num_vertices_per_section < 3 )
+	Matrix createMatrix(const vec3 (&axes)[3], const vec3& origin)
 	{
-		messageCallback( "num_vertices_per_section < 3", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
-		return;
+		return Matrix(axes[0].x, axes[1].x, axes[2].x, origin.x, axes[0].y, axes[1].y, axes[2].y, origin.y, axes[0].z, axes[1].z, axes[2].z, origin.z, 0, 0, 0, 1);
 	}
 
-	const size_t num_vertices_in_poly = polyhedron_data->getVertexCount();
-	if( num_vertices_in_poly <= num_vertices_per_section )
+	/// \brief getRotation: angle of the rotation between two positions
+	/// \param axis: direction of the rotation axis, with the length 1
+	double getRotation(const Matrix& first, const Matrix& second, vec3& axis)
 	{
-		messageCallback( "num_vertices_in_poly <= num_vertices_per_section", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
-		return;
-	}
-	// compute normal of front cap
-	const vec3& vertex0_section0 = polyhedron_data->getVertex( 0 );
-	const vec3& vertex0_section1 = polyhedron_data->getVertex( num_vertices_per_section );
-	vec3 normal_front_cap = (vertex0_section0 - vertex0_section1).normalize();
-
-	//if( std::abs( fmod( revolution_angle, 2.0*M_PI ) ) > 0.0001 )
-	{
-		// in case of a full circle, there are no front and back caps necessary
-		// front cap
-		int back_cap_offset = num_vertices_per_section*(num_segments);
-		bool flip_faces = false;
-		for( size_t ii = 0; ii != triangulated.size(); ++ii )
+		axis = vec3();
+		double cosAngle = -0.5;
+		for (int ii = 0; ii < 3; ++ii)
 		{
-			const carve::triangulate::tri_idx& triangle = triangulated[ii];
-			const size_t vertex_id_a_triangulated = triangle.a;
-			const size_t vertex_id_b_triangulated = triangle.b;
-			const size_t vertex_id_c_triangulated = triangle.c;
-
-			if( vertex_id_a_triangulated >= path_incorporated_holes.size() || vertex_id_b_triangulated >= path_incorporated_holes.size() || vertex_id_c_triangulated >= path_incorporated_holes.size() )
-			{
-				messageCallback( "error in revolved area mesh", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
-				continue;
-			}
-
-			std::pair<size_t, size_t>& vertex_a_pair = path_incorporated_holes[vertex_id_a_triangulated];
-			size_t loop_idx_a = vertex_a_pair.first;
-			size_t vertex_idx_a = vertex_a_pair.second;
-
-			std::pair<size_t, size_t>& vertex_b_pair = path_incorporated_holes[vertex_id_b_triangulated];
-			size_t loop_idx_b = vertex_b_pair.first;
-			size_t vertex_idx_b = vertex_b_pair.second;
-
-			std::pair<size_t, size_t>& vertex_c_pair = path_incorporated_holes[vertex_id_c_triangulated];
-			size_t loop_idx_c = vertex_c_pair.first;
-			size_t vertex_idx_c = vertex_c_pair.second;
-
-			size_t loop_offset_a = 0;
-			size_t loop_offset_b = 0;
-			size_t loop_offset_c = 0;
-			if( loop_idx_a > 0 )
-			{
-				if( loop_idx_a < profile_coords.size() )
-				{
-					loop_offset_a = profile_coords[loop_idx_a].size();
-				}
-			}
-			if( loop_idx_b > 0 )
-			{
-				if( loop_idx_b < profile_coords.size() )
-				{
-					loop_offset_b = profile_coords[loop_idx_b].size();
-				}
-			}
-			if( loop_idx_c > 0 )
-			{
-				if( loop_idx_c < profile_coords.size() )
-				{
-					loop_offset_c = profile_coords[loop_idx_c].size();
-				}
-			}
-
-			const size_t vertex_id_a = loop_offset_a + vertex_idx_a;
-			const size_t vertex_id_b = loop_offset_b + vertex_idx_b;
-			const size_t vertex_id_c = loop_offset_c + vertex_idx_c;
-
-			if( vertex_id_a == vertex_id_b || vertex_id_a == vertex_id_c || vertex_id_b == vertex_id_c )
-			{
-				messageCallback( "error in revolved area mesh", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
-				continue;
-			}
-
-			const int vertex_id_a_top = vertex_id_a + back_cap_offset;
-			const int vertex_id_b_top = vertex_id_b + back_cap_offset;
-			const int vertex_id_c_top = vertex_id_c + back_cap_offset;
-
-			if( vertex_id_a_top >= num_vertices_in_poly || vertex_id_b_top >= num_vertices_in_poly || vertex_id_c_top >= num_vertices_in_poly )
-			{
-				messageCallback( "error in revolved area mesh", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
-				continue;
-			}
-
-			if( ii == 0 )
-			{
-				std::vector<vec3> vec_triangle;
-				vec_triangle.push_back( polyhedron_data->getVertex( vertex_id_a ) );
-				vec_triangle.push_back( polyhedron_data->getVertex( vertex_id_b ) );
-				vec_triangle.push_back( polyhedron_data->getVertex( vertex_id_c ) );
-				vec3 normal_first_triangle = GeomUtils::computePolygonNormal( vec_triangle, eps );
-
-				if( dot( normal_first_triangle, normal_front_cap ) < 0 )
-				{
-					flip_faces = true;
-				}
-			}
-
-#ifdef _DEBUG
-			const carve::poly::Vertex<3>& v_a = polyhedron_data->getVertex( vertex_id_a );
-			const carve::poly::Vertex<3>& v_b = polyhedron_data->getVertex( vertex_id_b );
-			const carve::poly::Vertex<3>& v_c = polyhedron_data->getVertex( vertex_id_c );
-
-			vec3 pa( carve::geom::VECTOR( v_a.v[0], v_a.v[1], v_a.v[2] ) );
-			vec3 pb( carve::geom::VECTOR( v_b.v[0], v_b.v[1], v_b.v[2] ) );
-			vec3 pc( carve::geom::VECTOR( v_c.v[0], v_c.v[1], v_c.v[2] ) );
-
-			double A = 0.5*(cross( pa - pb, pa - pc ).length());
-			if( std::abs( A ) < 0.000000001 )
-			{
-				messageCallback( "std::abs(A) < 0.000000001", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
-			}
-#endif
-
-			if( flip_faces )
-			{
-				polyhedron_data->addFace( vertex_id_a, vertex_id_c, vertex_id_b );		// bottom cap
-				polyhedron_data->addFace( vertex_id_a_top, vertex_id_b_top, vertex_id_c_top );	// top cap, flipped outward
-			}
-			else
-			{
-				polyhedron_data->addFace( vertex_id_a, vertex_id_b, vertex_id_c );		// bottom cap
-				polyhedron_data->addFace( vertex_id_a_top, vertex_id_c_top, vertex_id_b_top );	// top cap, flipped outward
-			}
+			axis += cross(getAxis(first, ii), getAxis(second, ii)) * 0.5;
+			cosAngle += dot(getAxis(first, ii), getAxis(second, ii)) * 0.5;
 		}
-	}
-
-	// faces of revolved shape
-	size_t segment_offset = 0;
-	for( int ii = 0; ii < num_segments; ++ii )
-	{
-		size_t loop_offset = segment_offset;
-		for( size_t jj = 0; jj < profile_coords.size(); ++jj )
+		const double sinAngle = axis.length();
+		if (sinAngle < 1e-14)
 		{
-			const std::vector<vec2>& loop = profile_coords[jj];
-			const size_t num_points_in_loop = loop.size();
-
-			for( size_t kk = 0; kk < num_points_in_loop; ++kk )
-			{
-				size_t triangle_idx = loop_offset + kk;
-				size_t triangle_idx_up = triangle_idx + num_vertices_per_section;
-				size_t triangle_idx_next = loop_offset + (kk + 1)%num_points_in_loop;
-				size_t triangle_idx_next_up = triangle_idx_next + num_vertices_per_section;
-
-				if( triangle_idx >= num_vertices_in_poly || triangle_idx_up >= num_vertices_in_poly
-					|| triangle_idx_next >= num_vertices_in_poly || triangle_idx_next_up >= num_vertices_in_poly )
-				{
-					messageCallback( "error in revolved area mesh", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, entity_of_origin );
-					continue;
-				}
-
-				polyhedron_data->addFace( triangle_idx, triangle_idx_next, triangle_idx_next_up );
-				polyhedron_data->addFace( triangle_idx_next_up, triangle_idx_up, triangle_idx );
-			}
-			loop_offset += num_points_in_loop;
+			return 0;
 		}
-		segment_offset += num_vertices_per_section;
+		axis /= sinAngle;
+		return std::atan2(sinAngle, cosAngle);
 	}
 
-	GeomProcessingParams params(m_geom_settings, false);
-	item_data->addOpenOrClosedPolyhedron( polyhedron_data, params );
-}
-
-void SolidModelConverter::convertIfcRevolvedAreaSolid( const shared_ptr<IfcRevolvedAreaSolid>& revolved_area, shared_ptr<ItemShapeData> item_data )
-{
-	// TODO: use Sweeper::sweepArea
-	if( !revolved_area )
+	/// \brief interpolate: position between two positions, t = 0 is the first one, t = 1 the second one. The rotation angle and the movement are proportional to t
+	Matrix interpolate(const Matrix& first, const Matrix& second, double t)
 	{
-		messageCallback( "Invalid IfcRevolvedAreaSolid", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, revolved_area.get() );
-		return;
-	}
-	if( !revolved_area->m_Angle )
-	{
-		messageCallback( "Invalid SweptArea", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, revolved_area.get() );
-		return;
-	}
-	shared_ptr<IfcProfileDef> swept_area_profile = revolved_area->m_SweptArea;
-	if( !swept_area_profile )
-	{
-		messageCallback( "Invalid SweptArea", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, revolved_area.get() );
-		return;
-	}
-
-	// revolution angle
-	double angle_factor = m_point_converter->getUnitConverter()->getAngleInRadiantFactor();
-	if( m_point_converter->getUnitConverter()->getAngularUnit() == UnitConverter::UNDEFINED )
-	{
-		// angular unit definition not found in model, default to radian
-		angle_factor = 1.0;
-
-		if( revolved_area->m_Angle->m_value > M_PI )
+		vec3 rotationAxis;
+		const double angle = getRotation(first, second, rotationAxis) * t;
+		vec3 axes[3];
+		for (int ii = 0; ii < 3; ++ii)
 		{
-			// assume degree
-			angle_factor = M_PI / 180.0;
+			const vec3 axis = getAxis(first, ii);
+			axes[ii] = axis * cos(angle) + cross(rotationAxis, axis) * sin(angle) + rotationAxis * (dot(rotationAxis, axis) * (1.0 - cos(angle)));
 		}
-	}
-	double revolution_angle = revolved_area->m_Angle->m_value*angle_factor;
-	const double length_factor = m_point_converter->getUnitConverter()->getLengthInMeterFactor();
-
-	// revolution axis
-	vec3  axis_location;
-	vec3  axis_direction;
-	if( revolved_area->m_Axis )
-	{
-		shared_ptr<IfcAxis1Placement> axis_placement = revolved_area->m_Axis;
-
-		if( axis_placement->m_Location )
-		{
-			shared_ptr<IfcCartesianPoint> location_point = dynamic_pointer_cast<IfcCartesianPoint>(axis_placement->m_Location);
-			if( location_point )
-			{
-				PointConverter::convertIfcCartesianPoint(location_point, axis_location, length_factor);
-			}
-		}
-
-		if( axis_placement->m_Axis )
-		{
-			shared_ptr<IfcDirection> axis = axis_placement->m_Axis;
-			axis_direction = carve::geom::VECTOR( axis->m_DirectionRatios[0]->m_value, axis->m_DirectionRatios[1]->m_value, axis->m_DirectionRatios[2]->m_value );
-		}
+		return createMatrix(axes, getTranslation(first) * (1.0 - t) + getTranslation(second) * t);
 	}
 
-	// swept area
-	shared_ptr<ProfileConverter> profile_converter = m_profile_cache->getProfileConverter( swept_area_profile, true );
-	if (profile_converter)
+	MeshBoolean::Operation getOperation(const IfcBooleanOperator& booleanOperator)
 	{
-		profile_converter->simplifyPaths();
-		const std::vector<std::vector<vec2> >& profile_coords_unchecked = profile_converter->getCoordinates();
-		convertRevolvedAreaSolid(profile_coords_unchecked, axis_location, axis_direction, revolution_angle, item_data);
+		switch (booleanOperator.m_enum)
+		{
+		case IfcBooleanOperator::ENUM_UNION: return MeshBoolean::Operation::UNION;
+		case IfcBooleanOperator::ENUM_INTERSECTION: return MeshBoolean::Operation::INTERSECTION;
+		default: return MeshBoolean::Operation::A_MINUS_B;
+		}
 	}
 }
 
-void SolidModelConverter::convertIfcBooleanResult( const shared_ptr<IfcBooleanResult>& bool_result, shared_ptr<ItemShapeData> item_data )
+SolidModelConverter::SolidModelConverter(const shared_ptr<GeometrySettings>& gs, const shared_ptr<PointConverter>& pc, const shared_ptr<CurveConverter>& cc, const shared_ptr<FaceConverter>& fc,
+	const shared_ptr<ProfileCache>& pcache, const shared_ptr<Sweeper>& sw, const shared_ptr<StylesConverter>& styles_converter)
+	: m_geom_settings(gs), m_point_converter(pc), m_curve_converter(cc), m_face_converter(fc), m_profile_cache(pcache), m_sweeper(sw), m_styles_converter(styles_converter)
 {
-	shared_ptr<IfcBooleanOperator>& ifc_boolean_operator = bool_result->m_Operator;
-	shared_ptr<IfcBooleanOperand> ifc_first_operand = bool_result->m_FirstOperand;
-	shared_ptr<IfcBooleanOperand> ifc_second_operand = bool_result->m_SecondOperand;
-	if( !ifc_boolean_operator || !ifc_first_operand || !ifc_second_operand )
-	{
-		messageCallback( "Invalid IfcBooleanOperator or IfcBooleanOperand", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, bool_result.get() );
-		return;
-	}
-	carve::csg::CSG::OP csg_operation = carve::csg::CSG::A_MINUS_B;
+}
 
-	if (ifc_boolean_operator->m_enum == IfcBooleanOperator::ENUM_DIFFERENCE)
+SolidModelConverter::~SolidModelConverter() = default;
+
+void SolidModelConverter::convertIfcSolidModel(const shared_ptr<IfcSolidModel>& solid_model, shared_ptr<ItemShapeData> item_data)
+{
+	if (const shared_ptr<IfcSweptAreaSolid> sweptAreaSolid = dynamic_pointer_cast<IfcSweptAreaSolid>(solid_model))
 	{
-		csg_operation = carve::csg::CSG::A_MINUS_B;
+		convertIfcSweptAreaSolid(sweptAreaSolid, item_data);
 	}
-	else if( ifc_boolean_operator->m_enum == IfcBooleanOperator::ENUM_UNION )
+	else if (const shared_ptr<IfcManifoldSolidBrep> brep = dynamic_pointer_cast<IfcManifoldSolidBrep>(solid_model))
 	{
-		csg_operation = carve::csg::CSG::UNION;
+		convertIfcManifoldSolidBrep(brep, item_data);
 	}
-	else if( ifc_boolean_operator->m_enum == IfcBooleanOperator::ENUM_INTERSECTION )
+	else if (const shared_ptr<IfcSweptDiskSolid> sweptDiskSolid = dynamic_pointer_cast<IfcSweptDiskSolid>(solid_model))
 	{
-		csg_operation = carve::csg::CSG::INTERSECTION;
+		convertIfcSweptDiskSolid(sweptDiskSolid, item_data);
+	}
+	else if (const shared_ptr<IfcSectionedSolidHorizontal> sectionedSolid = dynamic_pointer_cast<IfcSectionedSolidHorizontal>(solid_model))
+	{
+		convertIfcSectionedSolidHorizontal(sectionedSolid, item_data);
+	}
+	else if (const shared_ptr<IfcCsgSolid> csgSolid = dynamic_pointer_cast<IfcCsgSolid>(solid_model))
+	{
+		addOperandStyles(csgSolid->m_TreeRootExpression, *item_data);
+		convertIfcBooleanOperand(csgSolid->m_TreeRootExpression, item_data, nullptr);
 	}
 	else
 	{
-		messageCallback( "Invalid IfcBooleanOperator", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, bool_result.get() );
+		messageCallback("Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, solid_model.get());
+	}
+}
+
+void SolidModelConverter::convertIfcSweptAreaSolid(const shared_ptr<IfcSweptAreaSolid>& solid, shared_ptr<ItemShapeData>& item_data)
+{
+	const shared_ptr<const ProfileParts> profile = m_profile_cache->getProfile(solid->m_SweptArea);
+	if (profile->empty())
+	{
+		messageCallback("SweptArea not valid", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, solid.get());
+		return;
+	}
+	const GeomProcessingParams params(m_geom_settings, solid.get(), this);
+	shared_ptr<ItemShapeData> solidData = std::make_shared<ItemShapeData>();
+
+	if (const IfcExtrudedAreaSolid* extrusion = dynamic_cast<const IfcExtrudedAreaSolid*>(solid.get()))
+	{
+		extrudeProfile(*extrusion, *profile, solidData, params);
+	}
+	else if (const IfcRevolvedAreaSolid* revolution = dynamic_cast<const IfcRevolvedAreaSolid*>(solid.get()))
+	{
+		revolveProfile(*revolution, *profile, solidData, params);
+	}
+	else if (const IfcDirectrixCurveSweptAreaSolid* sweptArea = dynamic_cast<const IfcDirectrixCurveSweptAreaSolid*>(solid.get()))
+	{
+		vec3 direction;
+		bool hasDirection = false;
+		if (const IfcSurfaceCurveSweptAreaSolid* surfaceCurveSweptArea = dynamic_cast<const IfcSurfaceCurveSweptAreaSolid*>(sweptArea))
+		{
+			hasDirection = getReferenceDirection(surfaceCurveSweptArea->m_ReferenceSurface, direction);
+		}
+		else if (const IfcFixedReferenceSweptAreaSolid* fixedReferenceSweptArea = dynamic_cast<const IfcFixedReferenceSweptAreaSolid*>(sweptArea))
+		{
+			hasDirection = fixedReferenceSweptArea->m_FixedReference && PointConverter::convertIfcDirection(fixedReferenceSweptArea->m_FixedReference, direction);
+		}
+		const bool hasCant = sweptArea->classID() == IFCDIRECTRIXDERIVEDREFERENCESWEPTAREASOLID && sweptArea->m_Directrix && sweptArea->m_Directrix->classID() == IFCSEGMENTEDREFERENCECURVE;
+		if (hasDirection && hasCant)
+		{
+			sweepProfileWithCant(*sweptArea, direction, *profile, solidData, params);
+		}
+		else
+		{
+			const std::vector<vec3> curvePoints = getDirectrixPoints(*sweptArea, params);
+			for (const Sweeper::ProfileLoops& part : *profile)
+			{
+				m_sweeper->sweepArea(curvePoints, part, solidData, params, hasDirection ? &direction : nullptr);
+			}
+		}
+	}
+	else
+	{
+		messageCallback("Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, solid.get());
 		return;
 	}
 
-	// convert the first operand
-	shared_ptr<ItemShapeData> first_operand_data( new ItemShapeData() );
-	shared_ptr<ItemShapeData> empty_operand;
-	convertIfcBooleanOperand( ifc_first_operand, first_operand_data, empty_operand );
+	solidData->applyTransformToItem(m_curve_converter->getPlacementConverter()->getMatrix(solid->m_Position), params.epsMergePoints, false);
+	item_data->addItemData(solidData);
+}
 
-	// convert the second operand
-	shared_ptr<ItemShapeData> second_operand_data( new ItemShapeData() );
-	convertIfcBooleanOperand( ifc_second_operand, second_operand_data, first_operand_data );
-
-	//vec4 color(0.5, 0.5, 0.5, 1.);
-	//GeomDebugDump::dumpItemShapeInputData(first_operand_data, color);
-	//GeomDebugDump::dumpItemShapeInputData(second_operand_data, color);
-	//GeomDebugDump::moveOffset(1);
-
-#if defined(_DEBUG) || defined(_DEBUG_RELEASE)
-	int tag = -1;
-	std::string className = IFC4X3::EntityFactory::getStringForClassID(ifc_second_operand->classID());
-	if (dynamic_pointer_cast<IfcBooleanResult>(ifc_second_operand))
+/// \brief getEndProfile: returns the profile at the end of a tapered solid, or nullptr if it doesn't match the profile at the begin
+shared_ptr<const SolidModelConverter::ProfileParts> SolidModelConverter::getEndProfile(const shared_ptr<IfcProfileDef>& endProfile, const ProfileParts& profile, const GeomProcessingParams& params)
+{
+	const shared_ptr<const ProfileParts> result = m_profile_cache->getProfile(endProfile);
+	if (result->size() == profile.size() && std::equal(profile.begin(), profile.end(), result->begin(), [](const Sweeper::ProfileLoops& first, const Sweeper::ProfileLoops& second) { return first.size() == second.size(); }))
 	{
-		tag = dynamic_pointer_cast<IfcBooleanResult>(ifc_second_operand)->m_tag;
+		return result;
 	}
-	else if (dynamic_pointer_cast<IfcFacetedBrep>(ifc_second_operand))
-	{
-		tag = dynamic_pointer_cast<IfcFacetedBrep>(ifc_second_operand)->m_tag;
-	}
-	else if (dynamic_pointer_cast<IfcExtrudedAreaSolid>(ifc_second_operand))
-	{
-		tag = dynamic_pointer_cast<IfcExtrudedAreaSolid>(ifc_second_operand)->m_tag;
-	}
-#endif
+	messageCallback("SweptArea and EndSweptArea don't match, EndSweptArea is ignored", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, params.ifc_entity);
+	return nullptr;
+}
 
-	// for every first operand polyhedrons, apply all second operand polyhedrons
-	std::vector<shared_ptr<carve::mesh::MeshSet<3> > >& vec_first_operand_meshsets = first_operand_data->m_meshsets;
-	for( size_t i_meshset_first = 0; i_meshset_first < vec_first_operand_meshsets.size(); ++i_meshset_first )
+void SolidModelConverter::extrudeProfile(const IfcExtrudedAreaSolid& solid, const ProfileParts& profile, shared_ptr<ItemShapeData>& item_data, const GeomProcessingParams& params)
+{
+	vec3 extrusionVector;
+	if (!solid.m_Depth || !solid.m_ExtrudedDirection || !PointConverter::convertIfcDirection(solid.m_ExtrudedDirection, extrusionVector))
 	{
-		shared_ptr<carve::mesh::MeshSet<3> >& first_operand_meshset = vec_first_operand_meshsets[i_meshset_first];
+		messageCallback("Invalid ExtrudedDirection or Depth", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, params.ifc_entity);
+		return;
+	}
+	extrusionVector *= solid.m_Depth->m_value * m_point_converter->getUnitConverter()->getLengthInMeterFactor();
 
-		if (!first_operand_meshset)
+	const IfcExtrudedAreaSolidTapered* taperedSolid = dynamic_cast<const IfcExtrudedAreaSolidTapered*>(&solid);
+	const shared_ptr<const ProfileParts> endProfile = taperedSolid ? getEndProfile(taperedSolid->m_EndSweptArea, profile, params) : nullptr;
+	for (size_t ii = 0; ii < profile.size(); ++ii)
+	{
+		if (!endProfile || !m_sweeper->connectProfiles({ profile[ii], (*endProfile)[ii] }, { Matrix(), Matrix::TRANS(extrusionVector) }, item_data, params))
 		{
+			m_sweeper->extrude(profile[ii], extrusionVector, item_data, params);
+		}
+	}
+}
+
+void SolidModelConverter::revolveProfile(const IfcRevolvedAreaSolid& solid, const ProfileParts& profile, shared_ptr<ItemShapeData>& item_data, const GeomProcessingParams& params)
+{
+	if (!solid.m_Angle)
+	{
+		messageCallback("Invalid Angle", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, params.ifc_entity);
+		return;
+	}
+	const shared_ptr<UnitConverter>& unitConverter = m_point_converter->getUnitConverter();
+	const double angle = solid.m_Angle->m_value * unitConverter->getAngleInRadiantFactor(solid.m_Angle->m_value);
+
+	vec3 axisLocation;
+	vec3 axisDirection = VECTOR(0, 0, 1);
+	if (solid.m_Axis)
+	{
+		if (const shared_ptr<IfcCartesianPoint> location = dynamic_pointer_cast<IfcCartesianPoint>(solid.m_Axis->m_Location))
+		{
+			PointConverter::convertIfcCartesianPoint(location, axisLocation, unitConverter->getLengthInMeterFactor());
+		}
+		if (solid.m_Axis->m_Axis)
+		{
+			PointConverter::convertIfcDirection(solid.m_Axis->m_Axis, axisDirection);
+		}
+	}
+	const IfcRevolvedAreaSolidTapered* taperedSolid = dynamic_cast<const IfcRevolvedAreaSolidTapered*>(&solid);
+	const shared_ptr<const ProfileParts> endProfile = taperedSolid ? getEndProfile(taperedSolid->m_EndSweptArea, profile, params) : nullptr;
+	for (size_t ii = 0; ii < profile.size(); ++ii)
+	{
+		m_sweeper->revolve(profile[ii], axisLocation, axisDirection, angle, item_data, params, 0, endProfile ? &(*endProfile)[ii] : nullptr);
+	}
+}
+
+/// \brief sweepProfileWithCant: moves a profile along an alignment. The x-axis of the profile has the given direction, as far as it is perpendicular to the curve, and is rotated by the cant
+void SolidModelConverter::sweepProfileWithCant(const IfcDirectrixCurveSweptAreaSolid& solid, const vec3& referenceDirection, const ProfileParts& profile, shared_ptr<ItemShapeData>& item_data, const GeomProcessingParams& params)
+{
+	std::vector<Matrix> positions;
+	if (const shared_ptr<const AlignmentCurve> curve = m_curve_converter->getAlignmentCurve(solid.m_Directrix))
+	{
+		for (const double distance : getDirectrixDistances(solid, *curve))
+		{
+			// coordinates of the reference direction in the coordinate system of the curve without cant
+			const Matrix position = curve->getSectionMatrix(distance);
+			const vec3 direction = getAxis(position, 0);
+			const vec3 left = VECTOR(-direction.y, direction.x, 0).normalized();
+			const vec2 xAxis = VECTOR(dot(referenceDirection, left), dot(referenceDirection, cross(direction, left))).normalized();
+			positions.push_back(position * Matrix(0, 0, 1, 0, xAxis.x, -xAxis.y, 0, 0, xAxis.y, xAxis.x, 0, 0, 0, 0, 0, 1));
+		}
+	}
+	for (const Sweeper::ProfileLoops& part : profile)
+	{
+		if (!m_sweeper->connectProfiles(std::vector<Sweeper::ProfileLoops>(positions.size(), part), positions, item_data, params))
+		{
+			messageCallback("Swept area: invalid directrix", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, params.ifc_entity);
+		}
+	}
+}
+
+/// \brief getReferenceDirection: direction of the x-axis of a profile that is moved along a curve on the surface
+bool SolidModelConverter::getReferenceDirection(const shared_ptr<IfcSurface>& referenceSurface, vec3& direction) const
+{
+	const shared_ptr<PlacementConverter>& placementConverter = m_curve_converter->getPlacementConverter();
+	if (const shared_ptr<IfcPlane> plane = dynamic_pointer_cast<IfcPlane>(referenceSurface))
+	{
+		direction = getAxis(placementConverter->getMatrix(plane->m_Position), 2);
+		return true;
+	}
+	const shared_ptr<IfcSurfaceOfLinearExtrusion> extrusion = dynamic_pointer_cast<IfcSurfaceOfLinearExtrusion>(referenceSurface);
+	if (extrusion && extrusion->m_ExtrudedDirection && PointConverter::convertIfcDirection(extrusion->m_ExtrudedDirection, direction))
+	{
+		// According to the specification, the x-axis is the normal vector of the surface. But Revit, the main source of such solids, exports profiles with the x-axis opposite to the
+		// direction of the extrusion. With the normal vector, pipe bends from Revit would be rotated by 90 degrees compared to the adjacent pipes
+		direction = rotate(placementConverter->getMatrix(extrusion->m_Position), direction) * -1.0;
+		return true;
+	}
+	return false;
+}
+
+/// \brief getDirectrixDistances: positions between StartParam and EndParam that are necessary to replace the curve by straight lines. The parameters are only used if they are given as a length
+std::vector<double> SolidModelConverter::getDirectrixDistances(const IfcDirectrixCurveSweptAreaSolid& solid, const AlignmentCurve& curve) const
+{
+	const double lengthFactor = m_point_converter->getUnitConverter()->getLengthInMeterFactor();
+	const IfcLengthMeasure* startLength = dynamic_cast<const IfcLengthMeasure*>(solid.m_StartParam.get());
+	const IfcLengthMeasure* endLength = dynamic_cast<const IfcLengthMeasure*>(solid.m_EndParam.get());
+	const double begin = startLength ? std::max(startLength->m_value * lengthFactor, 0.0) : 0.0;
+	const double end = endLength ? std::min(endLength->m_value * lengthFactor, curve.getLength()) : curve.getLength();
+	return begin < end ? curve.getDistances(begin, end) : std::vector<double>();
+}
+
+std::vector<vec3> SolidModelConverter::getDirectrixPoints(const IfcDirectrixCurveSweptAreaSolid& solid, const GeomProcessingParams& params)
+{
+	if (!dynamic_cast<const IfcLengthMeasure*>(solid.m_StartParam.get()) && !dynamic_cast<const IfcLengthMeasure*>(solid.m_EndParam.get()))
+	{
+		return getDirectrixPoints(solid.m_Directrix, dynamic_cast<const IfcParameterValue*>(solid.m_StartParam.get()), dynamic_cast<const IfcParameterValue*>(solid.m_EndParam.get()), params);
+	}
+
+	std::vector<vec3> points;
+	if (const shared_ptr<const AlignmentCurve> curve = m_curve_converter->getAlignmentCurve(solid.m_Directrix))
+	{
+		for (const double distance : getDirectrixDistances(solid, *curve))
+		{
+			points.push_back(getTranslation(curve->getMatrix(distance)));
+		}
+	}
+	return points;
+}
+
+/// \brief getDirectrixPoints: the parameters of lines, circles and ellipses are used in the same way as in an IfcTrimmedCurve. All other curves are usually complete, and applications use different
+/// parameters for the end: 1, the number of segments, the number of points, the sum of the parameter lengths of all segments, or the length of the curve. If the parameters don't match any of them,
+/// they can only be a part of the curve. This is supported for polylines. In all other cases, the result is the complete curve, and a message is sent
+std::vector<vec3> SolidModelConverter::getDirectrixPoints(const shared_ptr<IfcCurve>& directrix, const IfcParameterValue* startParam, const IfcParameterValue* endParam, const GeomProcessingParams& params)
+{
+	const double begin = startParam ? startParam->m_value : 0.0;
+	const double end = endParam ? endParam->m_value : 0.0;
+	if (endParam && (fastDynamicCast<IfcLine>(directrix.get()) || fastDynamicCast<IfcConic>(directrix.get())))
+	{
+		return m_curve_converter->getCurvePoints(directrix, begin, end);
+	}
+	const std::vector<vec3> points = m_curve_converter->getCurvePoints(directrix);
+	const double range = end - begin;
+	if (points.empty() || (begin == 0.0 && (!endParam || std::abs(range - 1.0) < 1e-6)))
+	{
+		return points;
+	}
+
+	const shared_ptr<UnitConverter>& unitConverter = m_point_converter->getUnitConverter();
+	std::vector<CurveConverter::CurveSegment> segments;
+	m_curve_converter->convertIfcCurve(directrix, segments);
+	double numLines = 0;
+	double lineLength = 0;
+	double angles = 0;
+	double arcLength = 0;
+	for (const CurveConverter::CurveSegment& segment : segments)
+	{
+		if (segment.m_type == CurveConverter::CurveSegment::CURVE_TYPE_ARC || segment.m_type == CurveConverter::CurveSegment::CURVE_TYPE_CIRCLE)
+		{
+			angles += std::abs(segment.arcOpeningAngle);
+			arcLength += std::abs(segment.arcOpeningAngle) * (segment.m_points.front() - segment.arcOrCircleCenter).length();
 			continue;
 		}
-		std::vector<shared_ptr<carve::mesh::MeshSet<3> > >& vec_second_operand_meshsets = second_operand_data->m_meshsets;
-		GeomProcessingParams params(m_geom_settings);
-		params.callbackFunc = this;
-		params.ifc_entity = bool_result.get();
-		CSG_Adapter::computeCSG(first_operand_meshset, vec_second_operand_meshsets, csg_operation, params);
-	}
-
-	// now copy processed first operands to result input data. An INTERSECTION of operands that don't touch leaves the first operand null
-	for (const shared_ptr<carve::mesh::MeshSet<3> >& first_operand_meshset : first_operand_data->m_meshsets)
-	{
-		if (first_operand_meshset)
+		for (size_t ii = 1; ii < segment.m_points.size(); ++ii)
 		{
-			item_data->m_meshsets.push_back(first_operand_meshset);
+			numLines += 1.0;
+			lineLength += (segment.m_points[ii] - segment.m_points[ii - 1]).length();
 		}
 	}
-
-	// copy also styles from operands, if any
-	std::copy(first_operand_data->m_styles.begin(), first_operand_data->m_styles.end(), std::back_inserter(item_data->m_styles));
-
-	//GeomDebugDump::dumpItemShapeInputData(first_operand_data, color);
-
-	shared_ptr<IfcBooleanClippingResult> boolean_clipping_result = dynamic_pointer_cast<IfcBooleanClippingResult>( bool_result );
-	if( boolean_clipping_result )
+	const double angleFactor = angles > 0 ? unitConverter->getAngleInRadiantFactor(range) : 1.0;
+	const double lengthFactor = unitConverter->getLengthInMeterFactor();
+	const double completeRanges[] = { static_cast<double>(segments.size()), numLines, numLines + 1.0, numLines + angles / angleFactor, (lineLength + arcLength) / lengthFactor,
+		lineLength / lengthFactor + angles / angleFactor, lineLength / lengthFactor + angles };
+	const bool isComplete = std::any_of(std::begin(completeRanges), std::end(completeRanges), [&](double completeRange)
 	{
-		// no additional attributes, just the type of operands and operator is restricted:
-		// WHERE
-		// FirstOperand is IFCSWEPTAREASOLID or IFCSWEPTDISCSOLID or IFCBOOLEANCLIPPINGRESULT
-		// SecondOperand is IFCHALFSPACESOLID
-		// OperatorType	 :	Operator = DIFFERENCE;
+		// an arc can also go from 270 to 45 degree
+		const double tolerance = 1e-3 * completeRange;
+		return std::abs(range - completeRange) < tolerance || std::abs(range + 2.0 * M_PI / angleFactor - completeRange) < tolerance;
+	});
+	if (!isComplete)
+	{
+		if (directrix->classID() == IFCPOLYLINE && begin >= 0 && begin < end && end <= numLines)
+		{
+			return m_curve_converter->getCurvePoints(directrix, begin, end);
+		}
+		messageCallback("StartParam and EndParam are not supported, the complete curve is used", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, params.ifc_entity);
 	}
+	return points;
 }
 
-void SolidModelConverter::convertIfcCsgPrimitive3D( const shared_ptr<IfcCsgPrimitive3D>& csg_primitive, shared_ptr<ItemShapeData> item_data )
+void SolidModelConverter::convertIfcSweptDiskSolid(const shared_ptr<IfcSweptDiskSolid>& solid, shared_ptr<ItemShapeData>& item_data)
 {
-	shared_ptr<carve::input::PolyhedronData> polyhedron_data( new carve::input::PolyhedronData() );
-	const double length_factor = m_point_converter->getUnitConverter()->getLengthInMeterFactor();
-	GeomProcessingParams params(m_geom_settings, false);
+	const GeomProcessingParams params(m_geom_settings, solid.get(), this);
+	const double lengthFactor = m_point_converter->getUnitConverter()->getLengthInMeterFactor();
+	const double radius = solid->m_Radius ? solid->m_Radius->m_value * lengthFactor : 0.0;
+	const double innerRadius = solid->m_InnerRadius ? solid->m_InnerRadius->m_value * lengthFactor : -1.0;
 
-	// ENTITY IfcCsgPrimitive3D  ABSTRACT SUPERTYPE OF(ONEOF(IfcBlock, IfcRectangularPyramid, IfcRightCircularCone, IfcRightCircularCylinder, IfcSphere
-	shared_ptr<TransformData> primitive_placement_transform;
-	shared_ptr<IfcAxis2Placement3D>& primitive_placement = csg_primitive->m_Position;
-	if( primitive_placement )
+	// less points for thin disks, since models can have a huge number of reinforcing bars
+	int numVerticesPerCircle = m_geom_settings->getNumVerticesPerCircleWithRadius(radius);
+	if (radius < 0.1)
 	{
-		m_curve_converter->getPlacementConverter()->convertIfcAxis2Placement3D( primitive_placement, primitive_placement_transform );
+		numVerticesPerCircle = std::min(radius < 0.05 ? 8 : 12, numVerticesPerCircle);
 	}
-
-	carve::math::Matrix primitive_placement_matrix;
-	if( primitive_placement_transform )
+	std::vector<vec3> curvePoints = getDirectrixPoints(solid->m_Directrix, solid->m_StartParam.get(), solid->m_EndParam.get(), params);
+	const IfcSweptDiskSolidPolygonal* polygonalSolid = dynamic_cast<const IfcSweptDiskSolidPolygonal*>(solid.get());
+	if (polygonalSolid && polygonalSolid->m_FilletRadius)
 	{
-		primitive_placement_matrix = primitive_placement_transform->m_matrix;
+		const std::vector<double> radii(curvePoints.size(), polygonalSolid->m_FilletRadius->m_value * lengthFactor);
+		curvePoints = GeomUtils::roundCorners(curvePoints, radii, false, [this](double arcRadius, double openingAngle) { return m_curve_converter->getNumArcPoints(arcRadius, openingAngle); });
 	}
+	m_sweeper->sweepDisk(curvePoints, item_data, params, numVerticesPerCircle, radius, innerRadius);
+}
 
-	if( !item_data )
+void SolidModelConverter::convertIfcManifoldSolidBrep(const shared_ptr<IfcManifoldSolidBrep>& brep, shared_ptr<ItemShapeData>& item_data)
+{
+	if (!brep->m_Outer)
 	{
-		messageCallback( "Invalid item_data", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
+		messageCallback("Brep has no outer shell", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, brep.get());
 		return;
 	}
+	shared_ptr<ItemShapeData> solidData = std::make_shared<ItemShapeData>();
+	m_face_converter->convertIfcFaceList(brep->m_Outer->m_CfsFaces, solidData, FaceConverter::CLOSED_SHELL);
 
-	shared_ptr<IfcBlock> block = dynamic_pointer_cast<IfcBlock>( csg_primitive );
-	if( block )
+	std::vector<shared_ptr<IfcClosedShell> > voids;
+	if (const shared_ptr<IfcFacetedBrepWithVoids> facetedBrep = dynamic_pointer_cast<IfcFacetedBrepWithVoids>(brep))
 	{
-		if( !block->m_XLength )
-		{
-			messageCallback( "Invalid XLength", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-		if( !block->m_YLength )
-		{
-			messageCallback( "Invalid YLength", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-		if( !block->m_ZLength )
-		{
-			messageCallback( "Invalid ZLength", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-
-		const double x_length = block->m_XLength->m_value*0.5*length_factor;
-		const double y_length = block->m_YLength->m_value*0.5*length_factor;
-		const double z_length = block->m_ZLength->m_value*0.5*length_factor;
-
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( x_length, y_length, z_length ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( -x_length, y_length, z_length ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( -x_length, -y_length, z_length ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( x_length, -y_length, z_length ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( x_length, y_length, -z_length ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( -x_length, y_length, -z_length ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( -x_length, -y_length, -z_length ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( x_length, -y_length, -z_length ) );
-
-		polyhedron_data->addFace( 0, 1, 2 );
-		polyhedron_data->addFace( 2, 3, 0 );
-
-		polyhedron_data->addFace( 7, 6, 5 );
-		polyhedron_data->addFace( 5, 4, 7 );
-
-		polyhedron_data->addFace( 0, 4, 5 );
-		polyhedron_data->addFace( 5, 1, 0 );
-
-		polyhedron_data->addFace( 1, 5, 6 );
-		polyhedron_data->addFace( 6, 2, 1 );
-
-		polyhedron_data->addFace( 2, 6, 7 );
-		polyhedron_data->addFace( 7, 3, 2 );
-
-		polyhedron_data->addFace( 3, 7, 4 );
-		polyhedron_data->addFace( 4, 0, 3 );
-
-		item_data->addOpenOrClosedPolyhedron( polyhedron_data, params );
-		return;
+		voids = facetedBrep->m_Voids;
 	}
-
-	shared_ptr<IfcRectangularPyramid> rectangular_pyramid = dynamic_pointer_cast<IfcRectangularPyramid>( csg_primitive );
-	if( rectangular_pyramid )
+	else if (const shared_ptr<IfcAdvancedBrepWithVoids> advancedBrep = dynamic_pointer_cast<IfcAdvancedBrepWithVoids>(brep))
 	{
-		if( !rectangular_pyramid->m_XLength )
-		{
-			messageCallback( "Invalid XLength", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-		if( !rectangular_pyramid->m_YLength )
-		{
-			messageCallback( "Invalid YLength", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-		if( !rectangular_pyramid->m_Height )
-		{
-			messageCallback( "Invalid Height", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-
-		const double x_length = rectangular_pyramid->m_XLength->m_value*0.5*length_factor;
-		const double y_length = rectangular_pyramid->m_YLength->m_value*0.5*length_factor;
-		const double height = rectangular_pyramid->m_Height->m_value*0.5*length_factor;
-
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( 0, 0, height ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( x_length, -y_length, 0.0 ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( -x_length, -y_length, 0.0 ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( -x_length, y_length, 0.0 ) );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( x_length, y_length, 0.0 ) );
-
-		polyhedron_data->addFace( 1, 2, 3 );
-		polyhedron_data->addFace( 3, 4, 1 );
-		polyhedron_data->addFace( 0, 2, 1 );
-		polyhedron_data->addFace( 0, 1, 4 );
-		polyhedron_data->addFace( 0, 4, 3 );
-		polyhedron_data->addFace( 0, 3, 2 );
-
-		item_data->addOpenOrClosedPolyhedron( polyhedron_data, params );
-		return;
+		voids = advancedBrep->m_Voids;
 	}
-
-	shared_ptr<IfcRightCircularCone> right_circular_cone = dynamic_pointer_cast<IfcRightCircularCone>( csg_primitive );
-	if( right_circular_cone )
+	if (voids.size() > 0)
 	{
-		if( !right_circular_cone->m_Height )
+		ItemShapeData voidData;
+		for (const shared_ptr<IfcClosedShell>& shell : voids)
 		{
-			messageCallback( "Invalid Height", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-		if( !right_circular_cone->m_BottomRadius )
-		{
-			messageCallback( "Invalid BottomRadius", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-
-		const double height = right_circular_cone->m_Height->m_value*length_factor;
-		const double radius = right_circular_cone->m_BottomRadius->m_value*length_factor;
-
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( 0.0, 0.0, height ) ); // top
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( 0.0, 0.0, 0.0 ) ); // bottom center
-
-		double angle = 0;
-		double d_angle = 2.0*M_PI / double(m_geom_settings->getNumVerticesPerCircleWithRadius(radius) );
-		for( int i = 0; i < m_geom_settings->getNumVerticesPerCircleWithRadius(radius); ++i )
-		{
-			polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( sin( angle )*radius, cos( angle )*radius, 0.0 ) );
-			angle += d_angle;
-		}
-
-		// outer shape
-		for( int i = 0; i < m_geom_settings->getNumVerticesPerCircleWithRadius(radius) - 1; ++i )
-		{
-			polyhedron_data->addFace( 0, i + 3, i + 2 );
-		}
-		polyhedron_data->addFace( 0, 2, m_geom_settings->getNumVerticesPerCircleWithRadius(radius) + 1 );
-
-		// bottom circle
-		for( int i = 0; i < m_geom_settings->getNumVerticesPerCircleWithRadius(radius) - 1; ++i )
-		{
-			polyhedron_data->addFace( 1, i + 2, i + 3 );
-		}
-		polyhedron_data->addFace( 1, m_geom_settings->getNumVerticesPerCircleWithRadius(radius) + 1, 2 );
-
-		item_data->addOpenOrClosedPolyhedron( polyhedron_data, params );
-		return;
-	}
-
-	shared_ptr<IfcRightCircularCylinder> right_circular_cylinder = dynamic_pointer_cast<IfcRightCircularCylinder>( csg_primitive );
-	if( right_circular_cylinder )
-	{
-		if( !right_circular_cylinder->m_Height )
-		{
-			messageCallback( "Invalid Height", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-
-		if( !right_circular_cylinder->m_Radius )
-		{
-			messageCallback( "Invalid Radius", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-
-		double height = right_circular_cylinder->m_Height->m_value*length_factor;
-		double radius = right_circular_cylinder->m_Radius->m_value*length_factor;
-
-		double angle = 0;
-		const size_t num_points = m_geom_settings->getNumVerticesPerCircleWithRadius(radius);
-		const double d_angle = 2.0*M_PI / double( num_points );	// TODO: adapt to model size and complexity
-		for( int i = 0; i < num_points; ++i )
-		{
-			double x = cos( angle )*radius;
-			double y = sin( angle )*radius;
-			polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( x, y, height ) );
-			polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( x, y, 0.0 ) );
-			angle += d_angle;
-		}
-
-		for( size_t i = 0; i < num_points; ++i )
-		{
-			size_t idx_next = ( i + 1 )%num_points;
-			size_t idx_next_top = idx_next*2;
-			size_t idx_next_bottom = idx_next_top + 1;
-			polyhedron_data->addFace( i*2, i*2 + 1, idx_next_bottom );		// side
-			polyhedron_data->addFace( idx_next_bottom, idx_next_top, i*2 );	// side
-		}
-
-		for( size_t i = 0; i < num_points-2; ++i )
-		{
-			polyhedron_data->addFace( 0, i*2 + 2, i*2 + 4 );	// top cap:		0-2-4	0-4-6		0-6-8
-			polyhedron_data->addFace( 1, i*2 + 5, i*2 + 3 );	// bottom cap:	1-5-3	1-7-5		1-9-7
-		}
-
-		item_data->addOpenOrClosedPolyhedron( polyhedron_data, params );
-		return;
-	}
-
-	shared_ptr<IfcSphere> sphere = dynamic_pointer_cast<IfcSphere>( csg_primitive );
-	if( sphere )
-	{
-		if( !sphere->m_Radius )
-		{
-			messageCallback( "Invalid Radius", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
-			return;
-		}
-
-		double radius = sphere->m_Radius->m_value;
-
-		//        \   |   /
-		//         2- 1 -nvc
-		//        / \ | / \
-				//    ---3--- 0 ---7---
-		//       \  / | \ /
-		//         4- 5 -6
-		//        /   |   \
-
-		shared_ptr<carve::input::PolyhedronData> polyhedron_data( new carve::input::PolyhedronData() );
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( 0.0, 0.0, radius ) ); // top
-
-		const int nvc = m_geom_settings->getNumVerticesPerCircleWithRadius(radius);
-		const int num_vertical_edges = nvc*0.5;
-		double d_vertical_angle = M_PI / double( num_vertical_edges - 1 );	// TODO: adapt to model size and complexity
-		double vertical_angle = d_vertical_angle;
-
-		for( int vertical = 1; vertical < num_vertical_edges - 1; ++vertical )
-		{
-			// for each vertical angle, add one horizontal circle
-			double vertical_level = cos( vertical_angle )*radius;
-			double radius_at_level = sin( vertical_angle )*radius;
-			double horizontal_angle = 0;
-			double d_horizontal_angle = 2.0*M_PI / double( nvc );
-			for( int i = 0; i < nvc; ++i )
+			if (shell)
 			{
-				polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( sin( horizontal_angle )*radius_at_level, cos( horizontal_angle )*radius_at_level, vertical_level ) );
-				horizontal_angle += d_horizontal_angle;
+				shared_ptr<ItemShapeData> shellData = std::make_shared<ItemShapeData>();
+				m_face_converter->convertIfcFaceList(shell->m_CfsFaces, shellData, FaceConverter::CLOSED_SHELL);
+				voidData.addItemData(shellData);
 			}
-			vertical_angle += d_vertical_angle;
 		}
-		polyhedron_data->addVertex( primitive_placement_matrix*carve::geom::VECTOR( 0.0, 0.0, -radius ) ); // bottom
-
-		// upper triangle fan
-		for( int i = 0; i < nvc - 1; ++i )
-		{
-			polyhedron_data->addFace( 0, i + 2, i + 1 );
-		}
-		polyhedron_data->addFace( 0, 1, nvc );
-
-		for( int vertical = 1; vertical < num_vertical_edges - 2; ++vertical )
-		{
-			int offset_inner = nvc*( vertical - 1 ) + 1;
-			int offset_outer = nvc*vertical + 1;
-			for( int i = 0; i < nvc - 1; ++i )
-			{
-				polyhedron_data->addFace( offset_inner + i, offset_inner + 1 + i, offset_outer + 1 + i );
-				polyhedron_data->addFace( offset_outer + 1 + i, offset_outer + i, offset_inner + i );
-			}
-			polyhedron_data->addFace( offset_inner + nvc - 1, offset_inner, offset_outer );
-			polyhedron_data->addFace( offset_outer, offset_outer + nvc - 1, offset_inner + nvc - 1 );
-
-		}
-
-		// lower triangle fan
-		int last_index = ( num_vertical_edges - 2 )*nvc + 1;
-		for( int i = 0; i < nvc - 1; ++i )
-		{
-			polyhedron_data->addFace( last_index, last_index - ( i + 2 ), last_index - ( i + 1 ) );
-		}
-		polyhedron_data->addFace( last_index, last_index - 1, last_index - nvc );
-		item_data->addOpenOrClosedPolyhedron( polyhedron_data, params );
-		return;
+		computeBoolean(*solidData, voidData, MeshBoolean::Operation::A_MINUS_B, GeomProcessingParams(m_geom_settings, brep.get(), this));
 	}
-	messageCallback( "Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get() );
+	item_data->addItemData(solidData);
 }
 
-void SolidModelConverter::extrudeBox( const std::vector<vec3>& boundary_points, const vec3& extrusion_vector, shared_ptr<carve::input::PolyhedronData>& box_data )
+/// \brief addOperandStyles: adds the styles of an operand. They have a lower priority than the existing styles: the last style in the list is used
+void SolidModelConverter::addOperandStyles(const shared_ptr<IfcBooleanOperand>& operand, ItemShapeData& item_data)
 {
-	box_data->addVertex( boundary_points[0] );
-	box_data->addVertex( boundary_points[1] );
-	box_data->addVertex( boundary_points[2] );
-	box_data->addVertex( boundary_points[3] );
-	box_data->addVertex( boundary_points[0] + extrusion_vector );
-	box_data->addVertex( boundary_points[1] + extrusion_vector );
-	box_data->addVertex( boundary_points[2] + extrusion_vector );
-	box_data->addVertex( boundary_points[3] + extrusion_vector );
-	box_data->addFace( 0, 1, 2 );
-	box_data->addFace( 2, 3, 0 );
-	box_data->addFace( 1, 5, 6 );
-	box_data->addFace( 6, 2, 1 );
-	box_data->addFace( 5, 4, 7 );
-	box_data->addFace( 7, 6, 5 );
-	box_data->addFace( 0, 3, 7 );
-	box_data->addFace( 7, 4, 0 );
-	box_data->addFace( 0, 4, 5 );
-	box_data->addFace( 5, 1, 0 );
-	box_data->addFace( 2, 6, 7 );
-	box_data->addFace( 7, 3, 2 );
+	if (operand && m_geom_settings->handleStyledItems())
+	{
+		std::vector<shared_ptr<StyleData> > styles;
+		m_styles_converter->convertRepresentationStyle(operand, styles);
+		item_data.m_styles.insert(item_data.m_styles.begin(), styles.begin(), styles.end());
+	}
 }
 
-void SolidModelConverter::convertIfcHalfSpaceSolid( const shared_ptr<IfcHalfSpaceSolid>& half_space_solid, shared_ptr<ItemShapeData>& item_data, const shared_ptr<ItemShapeData>& other_operand )
+void SolidModelConverter::convertIfcBooleanResult(const shared_ptr<IfcBooleanResult>& bool_result, shared_ptr<ItemShapeData> item_data)
 {
-	//ENTITY IfcHalfSpaceSolid SUPERTYPE OF(ONEOF(IfcBoxedHalfSpace, IfcPolygonalBoundedHalfSpace))
-	double length_factor = m_point_converter->getUnitConverter()->getLengthInMeterFactor();
-	shared_ptr<IfcSurface> base_surface = half_space_solid->m_BaseSurface;
-	GeomProcessingParams params(m_geom_settings, false);
-	double eps = params.epsMergePoints;
+	const RecursionGuard recursionGuard("IfcBooleanResult contains itself");
 
-	// base surface
-	shared_ptr<IfcElementarySurface> elem_base_surface = dynamic_pointer_cast<IfcElementarySurface>( base_surface );
-	if( !elem_base_surface )
+	// Find all operations, beginning with the last one. The first operand of an operation is the result of the operation before
+	std::vector<shared_ptr<IfcBooleanResult> > results;
+	std::unordered_set<const IfcBooleanResult*> visitedResults;
+	shared_ptr<IfcBooleanOperand> firstOperand;
+	for (shared_ptr<IfcBooleanResult> result = bool_result; result; result = dynamic_pointer_cast<IfcBooleanResult>(firstOperand))
 	{
-		messageCallback( "The base surface shall be an unbounded surface (subtype of IfcElementarySurface)", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, half_space_solid.get() );
-		return;
-	}
-	shared_ptr<IfcAxis2Placement3D>& base_surface_pos = elem_base_surface->m_Position;
-	carve::geom::plane<3> base_surface_plane;
-	vec3 base_surface_position;
-	shared_ptr<TransformData> base_position_transform;
-	shared_ptr<TransformData> base_position_rotate;
-	if( base_surface_pos )
-	{
-		m_curve_converter->getPlacementConverter()->getPlane( base_surface_pos, base_surface_plane, base_surface_position );
-		m_curve_converter->getPlacementConverter()->convertIfcAxis2Placement3D( base_surface_pos, base_position_transform );
-		m_curve_converter->getPlacementConverter()->convertIfcAxis2Placement3D(base_surface_pos, base_position_rotate, true);
-	}
-	carve::math::Matrix base_position_matrix = carve::math::Matrix::IDENT();
-	if( base_position_transform )
-	{
-		base_position_matrix = base_position_transform->m_matrix;
-	}
-	carve::math::Matrix base_rotate_matrix = carve::math::Matrix::IDENT();
-	if (base_position_rotate)
-	{
-		base_rotate_matrix = base_position_rotate->m_matrix;
-	}
-
-	// If the agreement flag is TRUE, then the subset is the one the normal points away from
-	bool agreement = half_space_solid->m_AgreementFlag->m_value;
-	if( !agreement )
-	{
-		base_surface_plane.negate();
-	}
-
-	shared_ptr<IfcBoxedHalfSpace> boxed_half_space = dynamic_pointer_cast<IfcBoxedHalfSpace>( half_space_solid );
-	if( boxed_half_space )
-	{
-		shared_ptr<IfcBoundingBox> bbox = boxed_half_space->m_Enclosure;
-		if( !bbox )
+		if (!visitedResults.insert(result.get()).second)
 		{
-			messageCallback( "Enclosure not given", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, half_space_solid.get() );
-			return;
+			throw BuildingException("IfcBooleanResult contains itself", __FUNC__);
 		}
-
-		if( !bbox->m_Corner || !bbox->m_XDim || !bbox->m_YDim || !bbox->m_ZDim )
+		if (result->m_Operator && result->m_SecondOperand)
 		{
-			messageCallback( "Enclosure not valid", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, half_space_solid.get() );
-			return;
+			results.push_back(result);
 		}
-		shared_ptr<IfcCartesianPoint>&			bbox_corner = bbox->m_Corner;
-		shared_ptr<IfcPositiveLengthMeasure>&	bbox_x_dim = bbox->m_XDim;
-		shared_ptr<IfcPositiveLengthMeasure>&	bbox_y_dim = bbox->m_YDim;
-		shared_ptr<IfcPositiveLengthMeasure>&	bbox_z_dim = bbox->m_ZDim;
-
-		vec3 corner;
-		PointConverter::convertIfcCartesianPoint( bbox_corner, corner, length_factor );
-		carve::math::Matrix box_position_matrix = base_position_matrix*carve::math::Matrix::TRANS( corner );
-
-		// else, its an unbounded half space solid, create simple box
-		shared_ptr<carve::input::PolyhedronData> polyhedron_data( new carve::input::PolyhedronData() );
-		polyhedron_data->addVertex( carve::geom::VECTOR( bbox_x_dim->m_value, bbox_y_dim->m_value, bbox_z_dim->m_value ) );
-		polyhedron_data->addVertex( carve::geom::VECTOR( -bbox_x_dim->m_value, bbox_y_dim->m_value, bbox_z_dim->m_value ) );
-		polyhedron_data->addVertex( carve::geom::VECTOR( -bbox_x_dim->m_value, -bbox_y_dim->m_value, bbox_z_dim->m_value ) );
-		polyhedron_data->addVertex( carve::geom::VECTOR( bbox_x_dim->m_value, -bbox_y_dim->m_value, bbox_z_dim->m_value ) );
-		polyhedron_data->addVertex( carve::geom::VECTOR( bbox_x_dim->m_value, bbox_y_dim->m_value, -bbox_z_dim->m_value ) );
-		polyhedron_data->addVertex( carve::geom::VECTOR( -bbox_x_dim->m_value, bbox_y_dim->m_value, -bbox_z_dim->m_value ) );
-		polyhedron_data->addVertex( carve::geom::VECTOR( -bbox_x_dim->m_value, -bbox_y_dim->m_value, -bbox_z_dim->m_value ) );
-		polyhedron_data->addVertex( carve::geom::VECTOR( bbox_x_dim->m_value, -bbox_y_dim->m_value, -bbox_z_dim->m_value ) );
-
-		polyhedron_data->addFace( 0, 1, 2 );
-		polyhedron_data->addFace( 2, 3, 0 );
-		polyhedron_data->addFace( 7, 6, 5 );
-		polyhedron_data->addFace( 5, 4, 7 );
-		polyhedron_data->addFace( 0, 4, 5 );
-		polyhedron_data->addFace( 5, 1, 0 );
-		polyhedron_data->addFace( 1, 5, 6 );
-		polyhedron_data->addFace( 6, 2, 1 );
-		polyhedron_data->addFace( 2, 6, 7 );
-		polyhedron_data->addFace( 7, 3, 2 );
-		polyhedron_data->addFace( 3, 7, 4 );
-		polyhedron_data->addFace( 4, 0, 3 );
-
-		// apply box coordinate system
-		for( std::vector<vec3>::iterator it_points = polyhedron_data->points.begin(); it_points != polyhedron_data->points.end(); ++it_points )
+		if (!result->m_Operator || !result->m_FirstOperand || !result->m_SecondOperand)
 		{
-			vec3 & poly_point = ( *it_points );
-			poly_point = box_position_matrix*poly_point;
+			messageCallback("Invalid IfcBooleanOperator or IfcBooleanOperand", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, result.get());
 		}
-
-		item_data->addOpenOrClosedPolyhedron( polyhedron_data, params );
+		firstOperand = result->m_FirstOperand;
+		addOperandStyles(firstOperand, *item_data);
+	}
+	if (!firstOperand)
+	{
 		return;
 	}
 
-	// check dimensions of other operand
-	carve::geom::aabb<3> bbox_other_operand;
-	double extrusion_depth = HALF_SPACE_BOX_SIZE*m_point_converter->getUnitConverter()->getCustomLengthFactor();
-	vec3 extrusion_extent = carve::geom::VECTOR(0, 0, extrusion_depth);
-	if( other_operand )
+	shared_ptr<ItemShapeData> firstData = std::make_shared<ItemShapeData>();
+	convertIfcBooleanOperand(firstOperand, firstData, nullptr);
+	while (results.size() > 0)
 	{
+		// If a solid is clipped several times, or if several solids are added, the second operands are collected, so that the solid is processed only once
+		const MeshBoolean::Operation operation = getOperation(*results.back()->m_Operator);
+		const BuildingEntity* lastResult = nullptr;
+		shared_ptr<ItemShapeData> secondData = std::make_shared<ItemShapeData>();
+		do
+		{
+			convertIfcBooleanOperand(results.back()->m_SecondOperand, secondData, firstData);
+			lastResult = results.back().get();
+			results.pop_back();
+		} while (operation != MeshBoolean::Operation::INTERSECTION && results.size() > 0 && getOperation(*results.back()->m_Operator) == operation);
+		computeBoolean(*firstData, *secondData, operation, GeomProcessingParams(m_geom_settings, const_cast<BuildingEntity*>(lastResult), this));
+	}
+	item_data->m_styles.insert(item_data->m_styles.begin(), firstData->m_styles.begin(), firstData->m_styles.end());
+	firstData->m_styles.clear();
+	item_data->addItemData(firstData);
+}
+
+void SolidModelConverter::computeBoolean(ItemShapeData& firstOperand, const ItemShapeData& secondOperand, MeshBoolean::Operation operation, const GeomProcessingParams& params)
+{
+	std::vector<shared_ptr<MeshSet3> > secondMeshSets(secondOperand.m_meshsets);
+	secondMeshSets.insert(secondMeshSets.end(), secondOperand.m_meshsets_open.begin(), secondOperand.m_meshsets_open.end());
+	if (secondMeshSets.empty())
+	{
+		messageCallback("Boolean operation: second operand has no geometry", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, params.ifc_entity);
+		return;
+	}
+
+	if (operation == MeshBoolean::Operation::UNION)
+	{
+		// the result is one mesh set
+		secondMeshSets.insert(secondMeshSets.begin(), firstOperand.m_meshsets_open.begin(), firstOperand.m_meshsets_open.end());
+		secondMeshSets.insert(secondMeshSets.begin(), firstOperand.m_meshsets.begin(), firstOperand.m_meshsets.end());
+		shared_ptr<MeshSet3> result = secondMeshSets[0];
+		secondMeshSets.erase(secondMeshSets.begin());
+		CSG_Adapter::computeCSG(result, secondMeshSets, operation, params);
+		firstOperand.m_meshsets.clear();
+		firstOperand.m_meshsets_open.clear();
+		if (result)
+		{
+			(result->isClosed() ? firstOperand.m_meshsets : firstOperand.m_meshsets_open).push_back(result);
+		}
+		return;
+	}
+
+	if (operation == MeshBoolean::Operation::INTERSECTION && secondMeshSets.size() > 1)
+	{
+		// the second operand is the union of its parts
+		const std::vector<shared_ptr<MeshSet3> > otherParts(secondMeshSets.begin() + 1, secondMeshSets.end());
+		secondMeshSets.resize(1);
+		CSG_Adapter::computeCSG(secondMeshSets[0], otherParts, MeshBoolean::Operation::UNION, params);
+	}
+
+	CSG_Adapter::computeCSG(firstOperand, secondMeshSets, operation, params);
+}
+
+void SolidModelConverter::convertIfcBooleanOperand(const shared_ptr<IfcBooleanOperand>& operand, shared_ptr<ItemShapeData>& item_data, const shared_ptr<ItemShapeData>& other_operand)
+{
+	if (const shared_ptr<IfcHalfSpaceSolid> halfSpace = dynamic_pointer_cast<IfcHalfSpaceSolid>(operand))
+	{
+		convertIfcHalfSpaceSolid(halfSpace, item_data, other_operand);
+	}
+	else if (const shared_ptr<IfcSolidModel> solidModel = dynamic_pointer_cast<IfcSolidModel>(operand))
+	{
+		convertIfcSolidModel(solidModel, item_data);
+	}
+	else if (const shared_ptr<IfcBooleanResult> booleanResult = dynamic_pointer_cast<IfcBooleanResult>(operand))
+	{
+		convertIfcBooleanResult(booleanResult, item_data);
+	}
+	else if (const shared_ptr<IfcCsgPrimitive3D> primitive = dynamic_pointer_cast<IfcCsgPrimitive3D>(operand))
+	{
+		convertIfcCsgPrimitive3D(primitive, item_data);
+	}
+	else if (const shared_ptr<IfcTessellatedFaceSet> faceSet = dynamic_pointer_cast<IfcTessellatedFaceSet>(operand))
+	{
+		convertTesselatedItem(faceSet, item_data);
+	}
+	else
+	{
+		messageCallback("Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, operand.get());
+	}
+}
+
+void SolidModelConverter::convertIfcCsgPrimitive3D(const shared_ptr<IfcCsgPrimitive3D>& csg_primitive, shared_ptr<ItemShapeData> item_data)
+{
+	const double lengthFactor = m_point_converter->getUnitConverter()->getLengthInMeterFactor();
+	const auto getLength = [lengthFactor](const shared_ptr<IfcPositiveLengthMeasure>& measure) { return measure ? measure->m_value * lengthFactor : 0.0; };
+	const GeomProcessingParams params(m_geom_settings, csg_primitive.get(), this);
+	shared_ptr<ItemShapeData> primitiveData = std::make_shared<ItemShapeData>();
+
+	if (const shared_ptr<IfcBlock> block = dynamic_pointer_cast<IfcBlock>(csg_primitive))
+	{
+		m_sweeper->extrude({ getRectangle(0, 0, getLength(block->m_XLength), getLength(block->m_YLength)) }, VECTOR(0, 0, getLength(block->m_ZLength)), primitiveData, params);
+	}
+	else if (const shared_ptr<IfcRightCircularCylinder> cylinder = dynamic_pointer_cast<IfcRightCircularCylinder>(csg_primitive))
+	{
+		const double radius = getLength(cylinder->m_Radius);
+		m_sweeper->extrude({ getCircle(radius, m_geom_settings->getNumVerticesPerCircleWithRadius(radius)) }, VECTOR(0, 0, getLength(cylinder->m_Height)), primitiveData, params);
+	}
+	else if (const shared_ptr<IfcRightCircularCone> cone = dynamic_pointer_cast<IfcRightCircularCone>(csg_primitive))
+	{
+		const double radius = getLength(cone->m_BottomRadius);
+		primitiveData->addClosedPolyhedron(createPyramid(getCircle(radius, m_geom_settings->getNumVerticesPerCircleWithRadius(radius)), VECTOR(0, 0, getLength(cone->m_Height))), params);
+	}
+	else if (const shared_ptr<IfcRectangularPyramid> pyramid = dynamic_pointer_cast<IfcRectangularPyramid>(csg_primitive))
+	{
+		const double lengthX = getLength(pyramid->m_XLength);
+		const double lengthY = getLength(pyramid->m_YLength);
+		primitiveData->addClosedPolyhedron(createPyramid(getRectangle(0, 0, lengthX, lengthY), VECTOR(0.5 * lengthX, 0.5 * lengthY, getLength(pyramid->m_Height))), params);
+	}
+	else if (const shared_ptr<IfcSphere> sphere = dynamic_pointer_cast<IfcSphere>(csg_primitive))
+	{
+		// rotate a half circle around the y-axis, then turn the poles to the z-axis
+		const double radius = getLength(sphere->m_Radius);
+		const int numVerticesPerCircle = m_geom_settings->getNumVerticesPerCircleWithRadius(radius);
+		const int numSegments = std::max(3, numVerticesPerCircle / 2);
+		std::vector<vec2> halfCircle;
+		for (int ii = 0; ii <= numSegments; ++ii)
+		{
+			halfCircle.push_back(VECTOR(radius * sin(M_PI * ii / numSegments), radius * cos(M_PI * ii / numSegments)));
+		}
+		m_sweeper->revolve({ halfCircle }, vec3(), VECTOR(0, 1, 0), 2.0 * M_PI, primitiveData, params, numVerticesPerCircle);
+		primitiveData->applyTransformToItem(Matrix(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1), params.epsMergePoints, false);
+	}
+	else
+	{
+		messageCallback("Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, csg_primitive.get());
+		return;
+	}
+
+	primitiveData->applyTransformToItem(m_curve_converter->getPlacementConverter()->getMatrix(csg_primitive->m_Position), params.epsMergePoints, false);
+	item_data->addItemData(primitiveData);
+}
+
+void SolidModelConverter::convertIfcHalfSpaceSolid(const shared_ptr<IfcHalfSpaceSolid>& half_space_solid, shared_ptr<ItemShapeData>& item_data, const shared_ptr<ItemShapeData>& other_operand)
+{
+	const shared_ptr<IfcPlane> basePlane = dynamic_pointer_cast<IfcPlane>(half_space_solid->m_BaseSurface);
+	if (!basePlane)
+	{
+		messageCallback("Half space: only a plane is supported as base surface", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, half_space_solid.get());
+		return;
+	}
+	const GeomProcessingParams params(m_geom_settings, half_space_solid.get(), this);
+	const shared_ptr<PlacementConverter>& placementConverter = m_curve_converter->getPlacementConverter();
+	const Matrix planePosition = placementConverter->getMatrix(basePlane->m_Position);
+	const vec3 planeOrigin = getTranslation(planePosition);
+
+	// If the agreement flag is true, the normal vector of the plane points away from the solid
+	const bool agreement = !half_space_solid->m_AgreementFlag || half_space_solid->m_AgreementFlag->m_value;
+	const vec3 solidDirection = getAxis(planePosition, 2) * (agreement ? -1.0 : 1.0);
+
+	// The solid only needs to cover the other operand
+	const double defaultSize = HALF_SPACE_BOX_SIZE * m_point_converter->getUnitConverter()->getCustomLengthFactor();
+	carve::geom::aabb<3> bbox(planeOrigin, VECTOR(defaultSize, defaultSize, defaultSize));
+	if (other_operand)
+	{
+		carve::geom::aabb<3> bboxOperand;
 		std::unordered_set<ItemShapeData*> setVisited;
-		carve::math::Matrix matrixIdentity;
-		other_operand->computeItemBoundingBox(bbox_other_operand, /*matrixIdentity,*/ setVisited);
-		extrusion_extent = bbox_other_operand.extent;
+		other_operand->computeItemBoundingBox(bboxOperand, setVisited);
+		if (!bboxOperand.isEmpty())
+		{
+			bbox = bboxOperand;
+		}
+	}
+	const std::vector<vec3> corners = getCornerPoints(bbox);
+	const double radius = bbox.extent.length();
+	const double margin = 0.2 * radius;
 
-		extrusion_depth = 2.1 * extrusion_extent.z;
+	const auto createBox = [&]()
+	{
+		double depth = 0;
+		for (const vec3& corner : corners)
+		{
+			depth = std::max(depth, dot(corner - planeOrigin, solidDirection));
+		}
+		const double x = dot(bbox.pos - planeOrigin, getAxis(planePosition, 0));
+		const double y = dot(bbox.pos - planeOrigin, getAxis(planePosition, 1));
+		const double size = radius + margin;
+		shared_ptr<ItemShapeData> box = std::make_shared<ItemShapeData>();
+		m_sweeper->extrude({ getRectangle(x - size, y - size, x + size, y + size) }, VECTOR(0, 0, agreement ? -depth - margin : depth + margin), box, params);
+		box->applyTransformToItem(planePosition, params.epsMergePoints, false);
+		return box;
+	};
+
+	const shared_ptr<IfcPolygonalBoundedHalfSpace> polygonalHalfSpace = dynamic_pointer_cast<IfcPolygonalBoundedHalfSpace>(half_space_solid);
+	if (!polygonalHalfSpace)
+	{
+		// the enclosing box of an IfcBoxedHalfSpace is only a hint for the size
+		item_data->addItemData(createBox());
+		return;
 	}
 
-	shared_ptr<IfcPolygonalBoundedHalfSpace> polygonal_half_space = dynamic_pointer_cast<IfcPolygonalBoundedHalfSpace>( half_space_solid );
-	if( polygonal_half_space )
+	// The boundary is extruded along the z-axis of its position
+	std::vector<vec2> polygon = m_curve_converter->getCurvePoints2D(polygonalHalfSpace->m_PolygonalBoundary);
+	GeomUtils::simplifyClosedPolygon(polygon, params.epsMergePoints);
+	const Matrix prismPosition = placementConverter->getMatrix(polygonalHalfSpace->m_Position);
+	const vec3 prismOrigin = getTranslation(prismPosition);
+	const vec3 prismAxis = getAxis(prismPosition, 2);
+	double minHeight = std::numeric_limits<double>::max();
+	double maxHeight = std::numeric_limits<double>::lowest();
+	for (const vec3& corner : corners)
 	{
-		// ENTITY IfcPolygonalBoundedHalfSpace 
-		//	SUBTYPE OF IfcHalfSpaceSolid;
-		//	Position	 :	IfcAxis2Placement3D;
-		//	PolygonalBoundary	 :	IfcBoundedCurve;
+		const double height = dot(corner - prismOrigin, prismAxis);
+		minHeight = std::min(minHeight, height);
+		maxHeight = std::max(maxHeight, height);
+	}
 
-		shared_ptr<TransformData> boundary_transform;
-		carve::math::Matrix boundary_position_matrix( carve::math::Matrix::IDENT() );
-		vec3 boundary_plane_normal( carve::geom::VECTOR( 0, 0, 1 ) );
-		vec3 boundary_position;
-		if( polygonal_half_space->m_Position )
-		{
-			m_curve_converter->getPlacementConverter()->convertIfcAxis2Placement3D( polygonal_half_space->m_Position, boundary_transform );
-			if( boundary_transform )
-			{
-				boundary_position_matrix = boundary_transform->m_matrix;
-			}
-			boundary_plane_normal = carve::geom::VECTOR( boundary_position_matrix._31, boundary_position_matrix._32, boundary_position_matrix._33 );
-			boundary_position = carve::geom::VECTOR( boundary_position_matrix._41, boundary_position_matrix._42, boundary_position_matrix._43 );
-
-			extrusion_extent = boundary_position_matrix * extrusion_extent;
-			extrusion_depth = 2.1 * extrusion_extent.z;
-		}
-
-		// PolygonalBoundary is given in 2D
-		std::vector<vec2> polygonal_boundary;
-		std::vector<vec2> segment_start_points_2d;
-		shared_ptr<IfcBoundedCurve> bounded_curve = polygonal_half_space->m_PolygonalBoundary;
-		m_curve_converter->convertIfcCurve2D( bounded_curve, polygonal_boundary, segment_start_points_2d, true );
-		GeomUtils::unClosePolygon( polygonal_boundary, m_geom_settings->getEpsilonMergePoints());
-		ProfileConverter::simplifyPath( polygonal_boundary, m_geom_settings->getEpsilonMergePoints(), m_geom_settings->getEpsilonCoplanarAngle() );
-
-		vec3 solid_extrusion_direction = boundary_plane_normal;
-		double agreement_check = dot( base_surface_plane.N, boundary_plane_normal );
-		if( agreement_check > 0 )
-		{
-			solid_extrusion_direction = -solid_extrusion_direction;
-		}
-
-		std::vector<std::vector<vec2> > paths;
-		paths.push_back( polygonal_boundary );
-		shared_ptr<ItemShapeData> polygonal_halfspace_item_data( new ItemShapeData );
-		GeomProcessingParams params( m_geom_settings, polygonal_half_space.get(),  this );
-		vec3 extrusionVector = carve::geom::VECTOR(0, 0, extrusion_depth);
-		m_sweeper->extrude( paths, extrusionVector, polygonal_halfspace_item_data, params );
-
-		if( polygonal_halfspace_item_data->m_meshsets.size() != 1 )
-		{
-#ifdef _DEBUG
-			vec4 color(0.5, 0.5, 0.5, 1);
-			GeomDebugDump::dumpPolyline(paths, color, true, false);
-#endif
-			messageCallback( "polygonal_halfspace_item_data->meshsets.size() != 1", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, polygonal_half_space.get() );
-			return;
-		}
-
-		// apply position of PolygonalBoundary
-		polygonal_halfspace_item_data->applyTransformToItem( boundary_position_matrix, eps, false );
-
-		shared_ptr<carve::mesh::MeshSet<3> > polygonal_halfspace_meshset = polygonal_halfspace_item_data->m_meshsets[0];
-		if( !polygonal_halfspace_meshset )
-		{
-			return;
-		}
-		const size_t num_poly_points = polygonal_halfspace_meshset->vertex_storage.size();
-
-		if( num_poly_points % 2 )
-		{
-			// num_poly_points is odd
-			messageCallback( "num_poly_points should be an even number", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, polygonal_half_space.get() );
-			return;
-		}
-
-		const size_t num_poly_boundary_points = num_poly_points / 2;
-
-		// project to base surface
-		for( size_t i_base_point = 0; i_base_point < polygonal_halfspace_meshset->vertex_storage.size(); ++i_base_point )
-		{
-			carve::mesh::Vertex<3>& poly_vert = polygonal_halfspace_meshset->vertex_storage[i_base_point];
-			vec3& poly_point = poly_vert.v;
-
-			// points below the base surface are projected into plane
-			vec3 v;
-			double t;
-			carve::IntersectionClass intersect = carve::geom3d::rayPlaneIntersection( base_surface_plane, poly_point, poly_point + boundary_plane_normal, v, t, eps );
-			if( intersect > 0 )
-			{
-				if( agreement_check > 0 )
-				{
-					if( i_base_point < num_poly_boundary_points )
-					{
-						poly_point = v + solid_extrusion_direction*extrusion_depth;
-					}
-					else
-					{
-						poly_point = v;
-					}
-				}
-				else
-				{
-					if( i_base_point < num_poly_boundary_points )
-					{
-						poly_point = v;
-					}
-					else
-					{
-						poly_point = v + solid_extrusion_direction*extrusion_depth;
-					}
-				}
-			}
-			else
-			{
-				messageCallback( "no intersection found", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, polygonal_half_space.get() );
-			}
-		}
-
-		for( size_t i_mesh = 0; i_mesh < polygonal_halfspace_meshset->meshes.size(); ++i_mesh )
-		{
-			polygonal_halfspace_meshset->meshes[i_mesh]->recalc(eps);
-		}
-
-		item_data->m_meshsets.push_back( polygonal_halfspace_meshset );
-
-#ifdef _DEBUG
-		bool isClosed = polygonal_halfspace_meshset->isClosed();
-		if( !isClosed || polygonal_half_space->m_tag == 754980 )
-		{
-			std::cout << "!polygonal_halfspace_meshset->isClosed()" << std::endl;
-			bool drawNormals = true;
-			GeomDebugDump::dumpMeshset(polygonal_halfspace_meshset, vec4(0.7, 0.7, 0.7, 1), drawNormals, true);
-		}
-#endif
+	shared_ptr<ItemShapeData> prism = std::make_shared<ItemShapeData>();
+	const double cosAngle = dot(solidDirection, prismAxis);
+	if (std::abs(cosAngle) < MIN_COS_PRISM_PLANE)
+	{
+		m_sweeper->connectProfiles({ { polygon }, { polygon } }, { Matrix::TRANS(VECTOR(0, 0, minHeight - margin)), Matrix::TRANS(VECTOR(0, 0, maxHeight + margin)) }, prism, params);
+		prism->applyTransformToItem(prismPosition, params.epsMergePoints, false);
+		computeBoolean(*prism, *createBox(), MeshBoolean::Operation::INTERSECTION, params);
 	}
 	else
 	{
-		// else, its an unbounded half space solid, create simple box
-
-		if (!bbox_other_operand.isEmpty())
+		// the prism begins at the plane, where z = height + slopeX*x + slopeY*y
+		const double height = dot(solidDirection, planeOrigin - prismOrigin) / cosAngle;
+		const double slopeX = -dot(solidDirection, getAxis(prismPosition, 0)) / cosAngle;
+		const double slopeY = -dot(solidDirection, getAxis(prismPosition, 1)) / cosAngle;
+		for (const vec2& point : polygon)
 		{
-			double max_extent = std::max(bbox_other_operand.extent.x, std::max(bbox_other_operand.extent.y, bbox_other_operand.extent.z));
-			if (std::abs(max_extent) > eps)
-			{
-				extrusion_depth = 2.1 * max_extent;
-			}
+			const double planeHeight = height + slopeX * point.x + slopeY * point.y;
+			minHeight = std::min(minHeight, planeHeight);
+			maxHeight = std::max(maxHeight, planeHeight);
 		}
-
-		{
-			// project center of other operand onto plane, create box there
-			vec3 v;
-			vec3 poly_point = bbox_other_operand.pos;
-			const vec3& base_surface_normal = base_surface_plane.N;
-			double t;
-			carve::IntersectionClass intersect = carve::geom3d::rayPlaneIntersection(base_surface_plane, poly_point, poly_point + base_surface_normal, v, t, eps);
-			if (intersect > 0)
-			{
-				vec3 localZ = carve::geom::VECTOR(0, 0, 1);
-				localZ = base_rotate_matrix * localZ;
-				double dotProduct = dot(localZ, base_surface_normal);
-										
-				vec3 posX = carve::geom::VECTOR(extrusion_depth, 0, 0);
-				posX = base_rotate_matrix * posX;
-				vec3 posY = carve::geom::VECTOR(0, extrusion_depth, 0);
-				posY = base_rotate_matrix * posY;
-
-				std::vector<vec3> base_surface_points = { v + posX + posY, v - posX + posY, v - posX - posY, v + posX - posY };
-				if (dotProduct < 0)
-				{
-					std::reverse(base_surface_points.begin(), base_surface_points.end());
-				}
-				vec3  half_space_extrusion_direction = -base_surface_normal;
-				vec3  half_space_extrusion_vector = half_space_extrusion_direction * extrusion_depth;
-				shared_ptr<carve::input::PolyhedronData> half_space_box_data(new carve::input::PolyhedronData());
-				extrudeBox(base_surface_points, half_space_extrusion_vector, half_space_box_data);
-				item_data->addOpenOrClosedPolyhedron(half_space_box_data, params);
-			}
-		}
-			
-		return;
+		const Matrix beginPosition(1, 0, 0, 0, 0, 1, 0, 0, slopeX, slopeY, 1, height, 0, 0, 0, 1);
+		const Matrix endPosition = Matrix::TRANS(VECTOR(0, 0, cosAngle > 0 ? maxHeight + margin : minHeight - margin));
+		m_sweeper->connectProfiles({ { polygon }, { polygon } }, { beginPosition, endPosition }, prism, params);
+		prism->applyTransformToItem(prismPosition, params.epsMergePoints, false);
 	}
+	item_data->addItemData(prism);
 }
 
-void SolidModelConverter::copyIndexedFaceLoop(const std::vector<shared_ptr<IfcPositiveInteger> >& vecIdx, const std::vector<vec3>& vecPointsIn, std::vector<vec3>& vecOut)
+void SolidModelConverter::convertTesselatedItem(const shared_ptr<IfcTessellatedItem>& tessellatedItem, shared_ptr<ItemShapeData>& item_data)
 {
-	for( size_t ii = 0; ii < vecIdx.size(); ++ii )
+	const shared_ptr<IfcTessellatedFaceSet> faceSet = dynamic_pointer_cast<IfcTessellatedFaceSet>(tessellatedItem);
+	if (!faceSet || !faceSet->m_Coordinates)
 	{
-		const shared_ptr<IfcPositiveInteger>& positiveInt = vecIdx[ii];
-		if( !positiveInt )
+		messageCallback("Tessellated item without coordinates", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, tessellatedItem.get());
+		return;
+	}
+	const GeomProcessingParams params(m_geom_settings, faceSet.get(), this);
+	const double lengthFactor = m_point_converter->getUnitConverter()->getLengthInMeterFactor();
+	const List2D<double>& coordinates = faceSet->m_Coordinates->m_CoordList;
+	PolyInputCache3D mesh(params.epsMergePoints);
+	shared_ptr<IfcBoolean> isClosed;
+	size_t numInvalidIndices = 0;
+
+	if (const shared_ptr<IfcPolygonalFaceSet> polygonalFaceSet = dynamic_pointer_cast<IfcPolygonalFaceSet>(faceSet))
+	{
+		PointMap pointMap(coordinates, polygonalFaceSet->m_PnIndex, lengthFactor, mesh);
+		FaceBuilder faceBuilder(mesh);
+		for (const shared_ptr<IfcIndexedPolygonalFace>& face : polygonalFaceSet->m_Faces)
 		{
-			continue;
+			if (!face)
+			{
+				continue;
+			}
+			pointMap.addLoop(face->m_CoordIndex, faceBuilder);
+			if (const IfcIndexedPolygonalFaceWithVoids* faceWithVoids = fastDynamicCast<IfcIndexedPolygonalFaceWithVoids>(face.get()))
+			{
+				for (const auto innerLoop : faceWithVoids->m_InnerCoordIndices)
+				{
+					pointMap.addLoop(innerLoop, faceBuilder);
+				}
+			}
+			faceBuilder.createFace();
 		}
-		size_t idx = (size_t)positiveInt->m_value - 1;  // 1 based index in IfcIndexedPolygonalFace
-		if( idx >= vecPointsIn.size() )
+		isClosed = polygonalFaceSet->m_Closed;
+		numInvalidIndices = pointMap.m_numInvalidIndices;
+	}
+	else if (const shared_ptr<IfcTriangulatedFaceSet> triangulatedFaceSet = dynamic_pointer_cast<IfcTriangulatedFaceSet>(faceSet))
+	{
+		// triangles of a terrain model are holes if they have a negative flag
+		const IfcTriangulatedIrregularNetwork* network = dynamic_cast<const IfcTriangulatedIrregularNetwork*>(triangulatedFaceSet.get());
+		const List2D<int>& triangles = triangulatedFaceSet->m_CoordIndex;
+		PointMap pointMap(coordinates, triangulatedFaceSet->m_PnIndex, lengthFactor, mesh);
+		mesh.m_poly_data->reserveFaces(static_cast<int>(triangles.size()), 3);
+		for (size_t ii = 0; ii < triangles.size(); ++ii)
 		{
-			std::cout << "copyIndexedFaceLoop: invalid index" << std::endl;
-			continue;
+			const auto triangle = triangles[ii];
+			const bool isHole = network && ii < network->m_Flags.size() && network->m_Flags[ii] < 0;
+			uint32_t indices[3];
+			if (!isHole && triangle.size() > 2 && pointMap.getMeshIndex(triangle[0], indices[0]) && pointMap.getMeshIndex(triangle[1], indices[1]) && pointMap.getMeshIndex(triangle[2], indices[2]))
+			{
+				mesh.addFaceCheckIndexes(indices[0], indices[1], indices[2]);
+			}
 		}
-		vecOut.push_back(vecPointsIn[idx]);
+		isClosed = triangulatedFaceSet->m_Closed;
+		numInvalidIndices = pointMap.m_numInvalidIndices;
+	}
+	else
+	{
+		messageCallback("Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, tessellatedItem.get());
+		return;
+	}
+
+	if (numInvalidIndices > 0)
+	{
+		messageCallback("Tessellated item has " + std::to_string(numInvalidIndices) + " invalid point indices", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, tessellatedItem.get());
+	}
+	if (isClosed && isClosed->m_value)
+	{
+		item_data->addClosedPolyhedron(mesh.m_poly_data, params);
+	}
+	else
+	{
+		item_data->addOpenOrClosedPolyhedron(mesh.m_poly_data, params);
 	}
 }
 
-void SolidModelConverter::convertIndexedPolygonalFace(shared_ptr<IfcIndexedPolygonalFace>& polygonalFace, std::vector<vec3>& pointStorage, PolyInputCache3D& poly_cache)
+/// \brief getCrossSections: returns the profiles of a sectioned solid, with the same numbers of points in all cross sections. The first index of the result is the part of the profile, and the second
+/// one the cross section. The result is empty if the profiles are not valid
+std::vector<SolidModelConverter::ProfileParts> SolidModelConverter::getCrossSections(const std::vector<shared_ptr<IfcProfileDef> >& crossSections, size_t numSections, const GeomProcessingParams& params)
 {
-	// IfcIndexedPolygonalFace -----------------------------------------------------------
-	// std::vector<shared_ptr<IfcPositiveInteger> >			m_CoordIndex;
-
-	std::vector<vec3> faceOuterBound;
-	copyIndexedFaceLoop(polygonalFace->m_CoordIndex, pointStorage, faceOuterBound);
-
-	std::vector<std::vector<vec3> > face_loops;
-	face_loops.push_back(faceOuterBound);
-
-	shared_ptr<IfcIndexedPolygonalFaceWithVoids> faceWithVoids = dynamic_pointer_cast<IfcIndexedPolygonalFaceWithVoids>(polygonalFace);
-	if( faceWithVoids )
+	std::vector<ProfileParts> parts;
+	for (size_t ii = 0; ii < numSections; ++ii)
 	{
-		for( auto innerLoop : faceWithVoids->m_InnerCoordIndices )
+		const shared_ptr<const ProfileParts> profile = m_profile_cache->getProfile(crossSections[ii]);
+		if (profile->empty())
 		{
-			std::vector<vec3> faceInnerLoop;
-			copyIndexedFaceLoop(innerLoop, pointStorage, faceInnerLoop);
-			if( faceInnerLoop.size() > 2 )
-			{
-				face_loops.push_back(faceInnerLoop);
-			}
+			messageCallback("Sectioned solid: invalid cross section", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, params.ifc_entity);
+			return {};
+		}
+		parts.resize(std::max(parts.size(), profile->size()));
+		for (size_t jj = 0; jj < profile->size(); ++jj)
+		{
+			parts[jj].push_back((*profile)[jj]);
 		}
 	}
-
-	bool mergeAlignedEdges = true;
-	GeomProcessingParams params( m_geom_settings, polygonalFace.get(),  this );
-	FaceConverter::createTriangulated3DFace(face_loops, poly_cache, params, false);
-
-#ifdef _DEBUG
-	//vec4 color(0.3, 0.4, 0.5, 1.0);
-	//GeomDebugDump::dumpPolyline(face_loops, color, true);
-#endif
+	for (ProfileParts& part : parts)
+	{
+		if (part.size() != numSections || !Sweeper::matchProfiles(part))
+		{
+			messageCallback("Sectioned solid: the cross sections have different numbers of boundaries", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, params.ifc_entity);
+			return {};
+		}
+	}
+	return parts;
 }
 
-void SolidModelConverter::convertTesselatedItem( const shared_ptr<IfcTessellatedItem>& tessellatedItem, shared_ptr<ItemShapeData>& item_data)
+void SolidModelConverter::convertIfcSectionedSolidHorizontal(const shared_ptr<IfcSectionedSolidHorizontal>& solid, shared_ptr<ItemShapeData>& item_data)
 {
-	if( !tessellatedItem )
+	const shared_ptr<const AlignmentCurve> curve = m_curve_converter->getAlignmentCurve(solid->m_Directrix);
+	const size_t numSections = std::min(solid->m_CrossSections.size(), solid->m_CrossSectionPositions.size());
+	if (!curve || numSections < 2)
 	{
+		messageCallback("IfcSectionedSolidHorizontal: invalid directrix or cross sections", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, solid.get());
 		return;
 	}
+	const GeomProcessingParams params(m_geom_settings, solid.get(), this);
+	const std::vector<ProfileParts> crossSections = getCrossSections(solid->m_CrossSections, numSections, params);
 
-	//ENTITY IfcTessellatedItem   ABSTRACT SUPERTYPE OF(ONEOF(IfcIndexedPolygonalFace, IfcTessellatedFaceSet))
-	double eps = m_geom_settings->getEpsilonMergePoints();
-	GeomProcessingParams params(m_geom_settings, tessellatedItem.get(), this);
-	PolyInputCache3D polyCache(eps);
-
-	shared_ptr<IfcIndexedPolygonalFace> polygonalFace = dynamic_pointer_cast<IfcIndexedPolygonalFace>(tessellatedItem);
-	if( polygonalFace )
+	// The normal vector of a profile is the direction of the curve, its x-axis points to the left, and its y-axis upwards
+	const Matrix profileToCurve(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+	const shared_ptr<PlacementConverter>& placementConverter = m_curve_converter->getPlacementConverter();
+	std::vector<Matrix> positions;
+	std::vector<double> sections;	// cross section at each position. The numbers between two cross sections are the ratio for the interpolation
+	double previousDistance = 0;
+	Matrix previousOffset;		// position of the previous profile in the coordinate system of the curve
+	double radius = 0;			// of the profiles around the curve
+	for (const ProfileParts& part : crossSections)
 	{
-		//ENTITY IfcIndexedPolygonalFace SUPERTYPE OF(IfcIndexedPolygonalFaceWithVoids)
-		messageCallback("Single IfcIndexedPolygonalFace, no coordinates", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, tessellatedItem.get());
-		return;
-	}
-
-	shared_ptr<IfcTessellatedFaceSet> abstractFaceSet = dynamic_pointer_cast<IfcTessellatedFaceSet>(tessellatedItem);
-	if( abstractFaceSet )
-	{
-		// ENTITY IfcTessellatedFaceSet ABSTRACT SUPERTYPE OF(ONEOF(IfcPolygonalFaceSet, IfcTriangulatedFaceSet))
-
-		shared_ptr<IfcCartesianPointList3D> pointList = abstractFaceSet->m_Coordinates;
-		if( !abstractFaceSet->m_Coordinates )
+		for (const Sweeper::ProfileLoops& loops : part)
 		{
-			messageCallback("IfcTessellatedFaceSet without coordinates", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, abstractFaceSet.get());
-			return;
-		}
-
-		std::vector<vec3> pointVec;
-		m_point_converter->convertPointList(pointList->m_CoordList, pointVec);
-
-		shared_ptr<IfcPolygonalFaceSet> polygonalFaceSet = dynamic_pointer_cast<IfcPolygonalFaceSet>(abstractFaceSet);
-		if( polygonalFaceSet )
-		{
-			std::vector<shared_ptr<IfcIndexedPolygonalFace> >& vecFaces = polygonalFaceSet->m_Faces;
-			for( auto face : vecFaces )
+			for (const std::vector<vec2>& loop : loops)
 			{
-				convertIndexedPolygonalFace(face, pointVec, polyCache);
-			}
-			std::vector<shared_ptr<IfcPositiveInteger> >& PnIndex = polygonalFaceSet->m_PnIndex;					//optional
-
-			if( polygonalFaceSet->m_Closed )
-			{
-				bool success = false;
-				if( polygonalFaceSet->m_Closed->m_value == true )
+				for (const vec2& point : loop)
 				{
-					success = item_data->addClosedPolyhedron(polyCache.m_poly_data, params);
-				}
-				else
-				{
-					item_data->addOpenPolyhedron(polyCache.m_poly_data, params);
-				}
-
-#ifdef _DEBUG
-				if (!success)
-				{
-					vec4 color(0.3, 0.4, 0.5, 1.0);
-					GeomDebugDump::moveOffset(1);
-					GeomDebugDump::dumpLocalCoordinateSystem();
-					for( auto face : vecFaces )
-					{
-						PolyInputCache3D polyCacheCurrentFace( eps );
-						convertIndexedPolygonalFace(face, pointVec, polyCacheCurrentFace);
-
-						shared_ptr<carve::mesh::MeshSet<3> > meshset(polyCacheCurrentFace.m_poly_data->createMesh(carve::input::opts(), eps));
-						GeomDebugDump::dumpMeshset(meshset.get(), color, false, false);
-					}
-				}
-#endif
-			}
-			else
-			{
-				item_data->addOpenOrClosedPolyhedron(polyCache.m_poly_data, params);
-			}
-
-			// IfcTessellatedFaceSet --  attributes:
-			//  shared_ptr<IfcCartesianPointList3D>						m_Coordinates;
-			// inverse attributes:
-			//  std::vector<weak_ptr<IfcIndexedColourMap> >				m_HasColours_inverse;
-			//  std::vector<weak_ptr<IfcIndexedTextureMap> >			m_HasTextures_inverse;
-			// IfcPolygonalFaceSet -- attributes:
-			//shared_ptr<IfcBoolean>									m_Closed;					//optional
-			//std::vector<shared_ptr<IfcIndexedPolygonalFace> >		m_Faces;
-			//std::vector<shared_ptr<IfcPositiveInteger> >			m_PnIndex;					//optional
-			int refCount1 = polygonalFaceSet.use_count();
-
-#ifdef _DEBUG
-			int refCount2 = polygonalFaceSet.use_count();
-			int tag = polygonalFaceSet->m_tag;
-#endif
-			
-			//std::lock_guard<std::mutex> lock(m_mutex2);
-			//polygonalFaceSet->m_PnIndex.clear(); // clear memory, temporary solution
-			//polygonalFaceSet->m_Faces.clear(); // clear memory, temporary solution
-			//polygonalFaceSet->m_Coordinates.reset(); // clear memory, temporary solution
-			return;
-		}
-
-		shared_ptr<IfcTriangulatedFaceSet> triangulatedFaceSet = dynamic_pointer_cast<IfcTriangulatedFaceSet>(abstractFaceSet);
-		if( triangulatedFaceSet )
-		{
-			// IfcTriangulatedFaceSet -----------------------------------------------------------
-			//std::vector<std::vector<shared_ptr<IfcParameterValue> > >	m_Normals;					//optional
-			//shared_ptr<IfcBoolean>									m_Closed;					//optional
-			//std::vector<std::vector<shared_ptr<IfcPositiveInteger> > >	m_CoordIndex;
-			//std::vector<shared_ptr<IfcPositiveInteger> >			m_PnIndex;					//optional
-
-			std::vector<vec3> faceNormals;
-			for( const std::vector<shared_ptr<IfcParameterValue> >& vecNormalParam : triangulatedFaceSet->m_Normals )
-			{
-				if( vecNormalParam.size() == 3 )
-				{
-					const shared_ptr<IfcParameterValue>& normalParamX = vecNormalParam[0];
-					const shared_ptr<IfcParameterValue>& normalParamY = vecNormalParam[1];
-					const shared_ptr<IfcParameterValue>& normalParamZ = vecNormalParam[2];
-
-					if( normalParamX && normalParamY && normalParamZ )
-					{
-						vec3 normal = carve::geom::VECTOR(normalParamX->m_value, normalParamY->m_value, normalParamZ->m_value);
-						GeomUtils::safeNormalize(normal, eps);
-						faceNormals.push_back(normal);
-						continue;
-					}
-				}
-				// insert default vector, to maintain the relation to faces
-				faceNormals.push_back(carve::geom::VECTOR(0,0,1));
-			}
-
-			for( size_t ii = 0; ii < triangulatedFaceSet->m_CoordIndex.size(); ++ii )
-			{
-				const std::vector<shared_ptr<IfcPositiveInteger> >& vecFaceLoop = triangulatedFaceSet->m_CoordIndex[ii];
-				std::vector<vec3> faceOuterBound;
-				for( const shared_ptr<IfcPositiveInteger>& positiveInt : vecFaceLoop )
-				{
-					if( !positiveInt )
-					{
-						continue;
-					}
-					size_t idx = (size_t)positiveInt->m_value - 1;  // 1 based index in IfcIndexedPolygonalFace
-					if( idx >= pointVec.size() )
-					{
-						std::cout << "copyIndexedFaceLoop: invalid index" << std::endl;
-						continue;
-					}
-					faceOuterBound.push_back(pointVec[idx]);
-				}
-				std::vector<std::vector<vec3> > face_loops;
-				face_loops.push_back(faceOuterBound);
-
-				if( ii < faceNormals.size() )
-				{
-					vec3 computedNormal = GeomUtils::computePolygonNormal(faceOuterBound, eps);
-					vec3& normal = faceNormals[ii];
-					if( dot(normal, computedNormal) < 0 )
-					{
-						std::reverse(faceOuterBound.begin(), faceOuterBound.end());
-					}
-				}
-
-				FaceConverter::createTriangulated3DFace(face_loops, polyCache, params, false);
-			}
-
-			if( triangulatedFaceSet->m_Closed )
-			{
-				if( triangulatedFaceSet->m_Closed->m_value == true )
-				{
-					item_data->addClosedPolyhedron(polyCache.m_poly_data, params);
-				}
-				else
-				{
-					item_data->addOpenPolyhedron(polyCache.m_poly_data, params);
+					radius = std::max(radius, point.length());
 				}
 			}
-			else
-			{
-				item_data->addOpenOrClosedPolyhedron(polyCache.m_poly_data, params);
-			}
-			return;
 		}
 	}
+	const double maxRotation = 2.0 * M_PI / m_geom_settings->getNumVerticesPerCircleWithRadius(radius);
+	for (size_t ii = 0; ii < numSections; ++ii)
+	{
+		const Matrix position = placementConverter->getMatrix(solid->m_CrossSectionPositions[ii]) * profileToCurve;
+		const double distance = placementConverter->getDistanceAlongCurve(solid->m_CrossSectionPositions[ii]);
+		Matrix curvePositionInverse;
+		GeomUtils::computeInverse(curve->getMatrix(distance), curvePositionInverse);
+		const Matrix offset = curvePositionInverse * position;
+		if (ii > 0)
+		{
+			if (distance < previousDistance)
+			{
+				messageCallback("IfcSectionedSolidHorizontal: invalid order of cross sections", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, solid.get());
+				return;
+			}
 
-	messageCallback("IfcTessellatedItem not as expected", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, tessellatedItem.get());
+			// The solid follows the curve between the cross sections. If they are rotated around the curve, more positions can be necessary
+			vec3 axis;
+			const double maxLength = (distance - previousDistance) / std::max(1.0, std::ceil(getRotation(previousOffset, offset, axis) / maxRotation - 0.01));
+			const std::vector<double> distances = curve->getDistances(previousDistance, distance);
+			for (size_t jj = 1; jj < distances.size(); ++jj)
+			{
+				const double length = distances[jj] - distances[jj - 1];
+				const int numSteps = length > maxLength ? static_cast<int>(std::ceil(length / maxLength - 0.01)) : 1;
+				for (int step = 1; step <= numSteps; ++step)
+				{
+					const double stepDistance = step < numSteps ? distances[jj - 1] + length * step / numSteps : distances[jj];
+					if (stepDistance < distance)
+					{
+						const double t = (stepDistance - previousDistance) / (distance - previousDistance);
+						positions.push_back(curve->getSectionMatrix(stepDistance) * interpolate(previousOffset, offset, t));
+						sections.push_back(ii - 1 + t);
+					}
+				}
+			}
+		}
+		const bool isBetween = ii > 0 && ii + 1 < numSections;
+		positions.push_back(isBetween ? curve->getSectionMatrix(distance) * offset : position);
+		sections.push_back(static_cast<double>(ii));
+		previousDistance = distance;
+		previousOffset = offset;
+	}
+	connectCrossSections(crossSections, sections, positions, item_data, params);
 }
 
-void SolidModelConverter::convertIfcBooleanOperand( const shared_ptr<IfcBooleanOperand>& operand_select, shared_ptr<ItemShapeData>& item_data, const shared_ptr<ItemShapeData>& other_operand )
+/// \brief connectCrossSections: creates a solid for each part of the cross sections
+/// \param sections: index of the cross section for each position. The profiles are interpolated between two cross sections
+void SolidModelConverter::connectCrossSections(const std::vector<ProfileParts>& crossSections, const std::vector<double>& sections, const std::vector<Matrix>& positions, shared_ptr<ItemShapeData>& item_data, const GeomProcessingParams& params)
 {
-	if (m_geom_settings->handleStyledItems())
+	for (const ProfileParts& part : crossSections)
 	{
-		shared_ptr<IfcRepresentationItem> representationItem = dynamic_pointer_cast<IfcRepresentationItem>(operand_select);
-		if (representationItem)
+		std::vector<Sweeper::ProfileLoops> profiles;
+		for (const double section : sections)
 		{
-			std::vector<shared_ptr<StyleData> > vec_style_data;
-			m_styles_converter->convertRepresentationStyle(representationItem, vec_style_data);
-			for (auto& style : vec_style_data)
-			{
-				item_data->addStyle(style);
-			}
+			const size_t index = std::min(static_cast<size_t>(section), part.size() - 2);
+			profiles.push_back(Sweeper::interpolate(part[index], part[index + 1], section - static_cast<double>(index)));
 		}
+		m_sweeper->connectProfiles(profiles, positions, item_data, params);
 	}
-
-	// TYPE IfcBooleanOperand = SELECT	(IfcBooleanResult	,IfcCsgPrimitive3D	,IfcHalfSpaceSolid	,IfcSolidModel	,IfcTessellatedFaceSet);
-	shared_ptr<IfcSolidModel> solid_model = dynamic_pointer_cast<IfcSolidModel>( operand_select );
-	if( solid_model )
-	{
-		convertIfcSolidModel( solid_model, item_data );  // not necessary to catch GeometryWarningException here
-		return;
-	}
-
-	shared_ptr<IfcHalfSpaceSolid> half_space_solid = dynamic_pointer_cast<IfcHalfSpaceSolid>( operand_select );
-	if( half_space_solid )
-	{
-		convertIfcHalfSpaceSolid( half_space_solid, item_data, other_operand );
-		return;
-	}
-
-	shared_ptr<IfcBooleanResult> boolean_result = dynamic_pointer_cast<IfcBooleanResult>( operand_select );
-	if( boolean_result )
-	{
-		convertIfcBooleanResult( boolean_result, item_data );
-		return;
-	}
-
-	shared_ptr<IfcCsgPrimitive3D> csg_primitive3D = dynamic_pointer_cast<IfcCsgPrimitive3D>( operand_select );
-	if( csg_primitive3D )
-	{
-		convertIfcCsgPrimitive3D( csg_primitive3D, item_data );
-		return;
-	}
-
-	shared_ptr<IfcTessellatedFaceSet> tess = dynamic_pointer_cast<IfcTessellatedFaceSet>( operand_select );
-	if( tess )
-	{
-		convertTesselatedItem(tess, item_data);
-		return;
-	}
-
-	messageCallback( "Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, operand_select.get() );
-}
-
-void interpolateSection(const std::vector<std::vector<vec2> >& profileCoordsStart, const std::vector<std::vector<vec2> >& profileCoordsEnd, double t,
-	std::vector<std::vector<vec2> >& profileCoordsResult) {
-
-	size_t numLoops = profileCoordsStart.size();
-	if (numLoops != profileCoordsEnd.size())
-	{
-		profileCoordsResult = profileCoordsStart;
-		return;
-	}
-
-	if (t > 1.0){
-		t = 1.0;
-	}
-	else if (t < 0.0){
-		t = 0.0;
-	}
-
-	for( size_t ii = 0; ii < numLoops; ++ii )
-	{
-		const std::vector<vec2>& loopStart = profileCoordsStart[ii];
-		const std::vector<vec2>& loopEnd = profileCoordsEnd[ii];
-		if( loopStart.size() != loopEnd.size() )
-		{
-			profileCoordsResult = profileCoordsStart;
-			return;
-		}
-		// interpolate current loop
-		std::vector<vec2> loopResult;
-		for( size_t jj = 0; jj < loopStart.size(); ++jj )
-		{
-			const vec2& pointStart = loopStart[jj];
-			const vec2& pointEnd = loopEnd[jj];
-			vec2 pointResult = pointStart + t*(pointEnd - pointStart);
-			loopResult.push_back(pointResult);
-		}
-		profileCoordsResult.push_back(loopResult);
-	}
-}
-
-void rotateSectionTo3D(const std::vector<std::vector<vec2> >& profileCoords2D, const carve::math::Matrix& currentMatrix,
-	std::vector<std::vector<vec3> >& profileCoords3D) {
-		
-	for (auto& loop2D : profileCoords2D) {
-		profileCoords3D.push_back(std::vector<vec3>());
-		std::vector<vec3>& loop3D = profileCoords3D.back();
-		for (auto& point2D : loop2D) {
-			vec3 point3D = carve::geom::VECTOR(point2D.x, point2D.y, 0);
-			point3D = currentMatrix * point3D;
-			loop3D.push_back(point3D);
-		}
-	}
-}
-
-void applyMatrix(const carve::math::Matrix& currentMatrix, std::vector<vec3>& profileCoords3D) {
-	for (auto& point3D : profileCoords3D) {
-		point3D = currentMatrix * point3D;
-	}
-}
-void applyMatrix( const carve::math::Matrix& currentMatrix, std::vector<std::vector<vec3> >& profileCoords3D) {
-	for (auto& loop3D : profileCoords3D) {
-		for (auto& point3D : loop3D) {
-			point3D = currentMatrix * point3D;
-		}
-	}
-}
-void applyTranslate(const vec3& offset, std::vector<std::vector<vec3> >& profileCoords3D) {
-	for (auto& loop3D : profileCoords3D) {
-		for (auto& point3D : loop3D) {
-			point3D = point3D + offset;
-		}
-	}
-}
-
-void addPointIndices(std::vector<std::vector<std::vector<size_t> > >& pointIndices, const std::vector<std::vector<vec3> >& profileCoords3D, 
-	PolyInputCache3D& polyhedron) {
-	pointIndices.push_back(std::vector<std::vector<size_t> >());
-	std::vector<std::vector<size_t> >& pointIndicesInCurrentSection = pointIndices.back();
-	for (auto& loop3D : profileCoords3D) {
-		pointIndicesInCurrentSection.push_back(std::vector<size_t>());
-		std::vector<size_t>& pointIndicesInCurrentSectionLoop = pointIndicesInCurrentSection.back();
-		for (auto& point3D : loop3D) {
-			// add point to polyhedron. Faces will be added later from pointIndices
-			int pointIndex = polyhedron.addPoint(point3D);
-			pointIndicesInCurrentSectionLoop.push_back(pointIndex);
-		}
-	}
-}
-
-void addCurrentSection2D(const carve::math::Matrix& currentMatrix, const std::vector<std::vector<vec2> >& profileCoords2D, GeomProcessingParams& params, 
-	PolyInputCache3D& polyhedron, std::vector<std::vector<std::vector<size_t> > >& pointIndices, 
-	std::vector<std::vector<std::vector<vec3> > >& profileCoordsInSections,
-	shared_ptr<FaceConverter>& face_converter) {
-	std::vector<std::vector<vec3> > profileCoords3D;
-	rotateSectionTo3D(profileCoords2D, currentMatrix, profileCoords3D);
-
-	addPointIndices(pointIndices, profileCoords3D, polyhedron);
-	profileCoordsInSections.push_back(profileCoords3D);
-}
-
-vec3 getFirstNormalVector(const std::vector<std::vector<vec2> >& profileCoords2D) {
-	vec3 normal = carve::geom::VECTOR(0, 0, 1);
-	if (profileCoords2D.size() > 0) {
-		normal = GeomUtils::computePolygon2DNormal(profileCoords2D[0]);
-	}
-	return normal;
 }
 
 void SolidModelConverter::convertIfcSectionedSpine(const shared_ptr<IfcSectionedSpine>& spine, shared_ptr<ItemShapeData> item_data)
 {
-	const shared_ptr<IfcCompositeCurve> spineCurve = spine->m_SpineCurve;
-	if (!spineCurve) {
-		messageCallback("invalid IfcSectionedSpine.BaseSurface", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, spine.get());
-		return;
-	}
-	const std::vector<shared_ptr<IfcProfileDef> >& crossSections = spine->m_CrossSections;
-	const std::vector<shared_ptr<IfcAxis2Placement3D> >& crossSectionPositions = spine->m_CrossSectionPositions;
-
-	int entityTag = spine->m_tag;
-	double eps = m_geom_settings->getEpsilonMergePoints();
-	const double length_in_meter = m_curve_converter->getPointConverter()->getUnitConverter()->getLengthInMeterFactor();
-	std::vector<vec3> curve_polygon;
 	std::vector<CurveConverter::CurveSegment> segments;
-	m_curve_converter->convertIfcCurve(spineCurve, segments, true);
-	GeomProcessingParams params(m_geom_settings, spine.get(), this);
-		
-	if (crossSections.size() == 0) {
-		messageCallback("invalid IfcSectionedSpine.CrossSections", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, spine.get());
+	m_curve_converter->convertIfcCurve(spine->m_SpineCurve, segments, true);
+	const std::vector<CurvePoint> curvePoints = getCurvePoints(segments);
+	const size_t numSections = std::min(spine->m_CrossSections.size(), spine->m_CrossSectionPositions.size());
+	if (curvePoints.empty() || numSections < 2)
+	{
+		messageCallback("IfcSectionedSpine: invalid curve or cross sections", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, spine.get());
 		return;
 	}
-	
-	std::vector<std::vector<std::vector<size_t> > > pointIndices;
-	std::vector<std::vector<std::vector<vec3> > > profileCoordsInSections;
-	PolyInputCache3D poly(eps);
+	const GeomProcessingParams params(m_geom_settings, spine.get(), this);
+	const std::vector<ProfileParts> crossSections = getCrossSections(spine->m_CrossSections, numSections, params);
 
-	for (size_t ii = 0; ii < segments.size(); ++ii){
-		CurveConverter::CurveSegment& curveSegment = segments[ii];
-		shared_ptr<ProfileConverter> profileSectionBegin;
-		carve::math::Matrix sectionBeginMatrix, sectionEndMatrix;
+	std::vector<Matrix> positions;
+	std::vector<double> sections;	// see connectCrossSections
+	size_t curveIndex = 0;		// point of the curve at the current cross section
+	for (size_t ii = 0; ii < numSections; ++ii)
+	{
+		const Matrix position = m_curve_converter->getPlacementConverter()->getMatrix(spine->m_CrossSectionPositions[ii]);
+		const size_t nextCurveIndex = findClosestPoint(curvePoints, ii > 0 ? std::min(curveIndex + 1, curvePoints.size() - 1) : 0, getTranslation(position));
 
-		if (crossSections.size() > ii){
-			const shared_ptr<IfcProfileDef>& cross_section = crossSections[ii];
-			profileSectionBegin = m_profile_cache->getProfileConverter(cross_section, false);
-		}
-
-		if (!profileSectionBegin) {
-			messageCallback("invalid IfcSectionedSpine.CrossSection[0]", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, spine.get());
-			return;
-		}
-
-		if (crossSectionPositions.size() > ii) {
-			const shared_ptr<IfcAxis2Placement3D>& section_position = crossSectionPositions[ii];
-			shared_ptr<TransformData> sectionTransform;
-			m_curve_converter->getPlacementConverter()->convertIfcAxis2Placement3D(section_position, sectionTransform);
-			sectionBeginMatrix = sectionTransform->m_matrix;
-		}
-		if (crossSectionPositions.size() > ii+1) {
-			const shared_ptr<IfcAxis2Placement3D>& section_position = crossSectionPositions[ii+1];
-			shared_ptr<TransformData> sectionTransform;
-			m_curve_converter->getPlacementConverter()->convertIfcAxis2Placement3D(section_position, sectionTransform);
-			sectionEndMatrix = sectionTransform->m_matrix;
-		}
-
-		shared_ptr<ProfileConverter> profileSectionEnd = profileSectionBegin;
-		if (crossSections.size() > ii+1) {
-			const shared_ptr<IfcProfileDef>& cross_section = crossSections[ii + 1];
-			profileSectionEnd = m_profile_cache->getProfileConverter(cross_section, false);
-		}
-
-		const std::vector<std::vector<vec2> >& profileCoords2DSectionBegin = profileSectionBegin->getCoordinates();
-		const std::vector<std::vector<vec2> >& profileCoords2DSectionEnd = profileSectionEnd->getCoordinates();
-		bool isFirstSection = ii == 0;
-		bool isLastSection = ii == segments.size() - 1;
-
-		if (curveSegment.m_type == CurveConverter::CurveSegment::CURVE_TYPE_ARC || curveSegment.m_type == CurveConverter::CurveSegment::CURVE_TYPE_CIRCLE) {
-			if (curveSegment.m_points.size() > 0) {
-				const vec3& circleCenter = curveSegment.arcOrCircleCenter;
-				vec3 rotationAxis = sectionBeginMatrix * carve::geom::VECTOR(0, 1, 0);
-				size_t nunSubSectionsInSegment = curveSegment.m_points.size();
-				double angle = curveSegment.arcStartAngle;
-				double deltaAngle = curveSegment.arcOpeningAngle / double(nunSubSectionsInSegment);
-#ifdef _DEBUG
-				vec3 circleAxis = curveSegment.arcOrCircleAxis;
-				vec3 center_p0 = curveSegment.m_points[0] - circleCenter;
-				vec3 origin = carve::geom::VECTOR(0, 0, 0);
-				vec4 color(0.5, 0.5, 0.5, 1);
-				vec4 color_yellow(0.99, 0.95, 0.01, 1);
-				vec4 color_blue(0.1, 0.1, 0.95, 1);
-				vec4 color_orange_transparent(0.9, 0.7, 0.1, 0.5);
-				GeomDebugDump::dumpCoordinateSystem(sectionBeginMatrix, 1, false);
-				GeomDebugDump::dumpPolyline({ curveSegment.m_points.front(), circleCenter, curveSegment.m_points.back() }, color_orange_transparent, 2.5f, false, false);
-				GeomDebugDump::dumpPolyline(curveSegment.m_points, color, 1.f, false, false);
-				GeomDebugDump::dumpPolyline({ origin, circleCenter }, color_yellow, 1.f, false, false);
-				GeomDebugDump::dumpPolyline({ circleCenter, circleCenter + rotationAxis * 0.2 }, color_yellow, 3.f, false, false);
-
-				for (size_t jj = 0; jj < nunSubSectionsInSegment; ++jj) {
-					carve::math::Matrix m1 = carve::math::Matrix::ROT(-angle, rotationAxis, eps);
-					vec3 arcPoint = -circleCenter;
-					arcPoint = m1 * arcPoint;
-					arcPoint += circleCenter;
-					GeomDebugDump::dumpPolyline({ circleCenter, arcPoint }, color_yellow, 1.f, false, false);
-					angle += deltaAngle;
+		if (ii > 0)
+		{
+			// The curve can have points between the two cross sections, for example on an arc. The section is rotated with the curve, and the profile is interpolated
+			vec3 axes[3] = { getAxis(positions.back(), 0), getAxis(positions.back(), 1), getAxis(positions.back(), 2) };
+			vec3 offset = getTranslation(positions.back()) - curvePoints[curveIndex].point;
+			vec3 direction = curvePoints[curveIndex].directionAfter;
+			for (size_t jj = curveIndex + 1; jj < nextCurveIndex; ++jj)
+			{
+				const CurvePoint& curvePoint = curvePoints[jj];
+				const vec3 newDirection = (curvePoint.directionBefore + curvePoint.directionAfter).normalized();
+				for (vec3* vector : { &axes[0], &axes[1], &axes[2], &offset })
+				{
+					*vector = rotateTo(*vector, direction, newDirection);
 				}
-#endif
-
-				angle = curveSegment.arcStartAngle;
-				size_t nunSubSectionsToAdd = nunSubSectionsInSegment;
-				if (isLastSection) {
-					// if not last section, the last point of the curve is omitted
-					nunSubSectionsToAdd = nunSubSectionsInSegment + 1;
-				}
-
-				for (size_t jj = 0; jj < nunSubSectionsToAdd; ++jj) {
-					// cross section is given in x/y plane, rotate around y axis
-					carve::math::Matrix mRotate = carve::math::Matrix::ROT(-angle, rotationAxis, eps);
-
-					std::vector<std::vector<vec2> > profileCoords2D;
-					double t = double(jj) / double(nunSubSectionsInSegment);
-					interpolateSection(profileCoords2DSectionBegin, profileCoords2DSectionEnd, t, profileCoords2D);
-
-					std::vector<std::vector<vec3> > profileCoords3D;
-					carve::math::Matrix sectionPlacementMatrix = sectionBeginMatrix;
-					rotateSectionTo3D(profileCoords2D, sectionPlacementMatrix, profileCoords3D);
-					applyTranslate(-circleCenter, profileCoords3D);
-					applyMatrix(mRotate, profileCoords3D);
-					applyTranslate(circleCenter, profileCoords3D);
-
-					addPointIndices(pointIndices, profileCoords3D, poly);
-					profileCoordsInSections.push_back(profileCoords3D);
-
-#ifdef _DEBUG
-					PolyInputCache3D polyDebug(eps);
-					std::vector<std::vector<std::vector<size_t> > > pointIndicesDebug;
-					addPointIndices(pointIndicesDebug, profileCoords3D, polyDebug);
-					addFaceIndices(pointIndicesDebug, polyDebug, spine);
-					shared_ptr<carve::mesh::MeshSet<3> > meshset(polyDebug.m_poly_data->createMesh(carve::input::opts(), eps));
-					GeomDebugDump::dumpMeshset(meshset, color, false, false);
-					GeomDebugDump::dumpPolyline(profileCoords3D, color, 1.f, false, false);
-
-					if (curveSegment.m_points.size() > jj) {
-						vec3 p_rotated = mRotate * p_rotated + circleCenter;
-						vec3 deltaToCurvePoint = curveSegment.m_points[jj] - p_rotated;
-						double distance = deltaToCurvePoint.length();
-						if (distance > 0.1) {
-							std::cout << "distance to curve point: " << distance << std::endl;
-						}
-					}
-#endif
-					angle += deltaAngle;
-				}
-				continue;
+				direction = newDirection;
+				positions.push_back(createMatrix(axes, curvePoint.point + offset));
+				sections.push_back(ii - 1 + static_cast<double>(jj - curveIndex) / (nextCurveIndex - curveIndex));
 			}
 		}
-
-#ifdef _DEBUG
-		PolyInputCache3D polyDebug(eps);
-		std::vector<std::vector<vec3> > profileCoords3D_debug;
-		rotateSectionTo3D(profileCoords2DSectionBegin, sectionBeginMatrix, profileCoords3D_debug);
-		std::vector<std::vector<std::vector<size_t> > > pointIndicesDebug;
-		addPointIndices(pointIndicesDebug, profileCoords3D_debug, polyDebug);
-
-		shared_ptr<carve::mesh::MeshSet<3> > meshset(polyDebug.m_poly_data->createMesh(carve::input::opts(), eps));
-		vec4 color(0.5, 0.5, 0.5, 1);
-		GeomDebugDump::dumpMeshset(meshset, color, false, false);
-		GeomDebugDump::dumpPolyline(profileCoords3D_debug, color, 1.f, false, false);
-#endif
-
-		addCurrentSection2D(sectionBeginMatrix, profileCoords2DSectionBegin, params, poly, pointIndices, profileCoordsInSections, m_face_converter);
-
-		if (isLastSection) {
-			// last section
-			std::vector<std::vector<vec3> > profileCoords3D;
-			rotateSectionTo3D(profileCoords2DSectionEnd, sectionEndMatrix, profileCoords3D);
-			addPointIndices(pointIndices, profileCoords3D, poly);
-			profileCoordsInSections.push_back(profileCoords3D);
-#ifdef _DEBUG
-			PolyInputCache3D polyDebug(eps);
-			std::vector<std::vector<std::vector<size_t> > > pointIndicesDebug;
-			addPointIndices(pointIndicesDebug, profileCoords3D, polyDebug);
-			addFaceIndices(pointIndicesDebug, polyDebug, spine);
-			shared_ptr<carve::mesh::MeshSet<3> > meshset(polyDebug.m_poly_data->createMesh(carve::input::opts(), eps));
-			vec4 color(0.5, 0.5, 0.5, 1);
-			GeomDebugDump::dumpMeshset(meshset, color, false, false);
-			GeomDebugDump::dumpPolyline(profileCoords3D, color, 1.f, false, false);
-#endif
-			continue;
-		}
+		positions.push_back(position);
+		sections.push_back(static_cast<double>(ii));
+		curveIndex = nextCurveIndex;
 	}
-
-	// add faces between the sections
-	addFaceIndices( pointIndices,  poly, spine);
-
-	// add front and back cap after all sections are added
-	if(profileCoordsInSections.size() > 0) {
-		std::vector<std::vector<vec3> >& firstSectionProfileCoords = profileCoordsInSections.front();
-		if (firstSectionProfileCoords.size() > 0) {
-			std::vector<vec3>& firstLoopPoints = firstSectionProfileCoords.front();
-
-			vec3 centroidFirstLoop = GeomUtils::computePolygonCentroid(firstLoopPoints);
-			vec3 normalFirstLoop = GeomUtils::computePolygonNormal(firstLoopPoints, eps);
-			bool flipFirstFace = dot(normalFirstLoop, carve::geom::VECTOR(0, 0, 1)) > 0;
-
-			if (profileCoordsInSections.size() > 1) {
-				std::vector<std::vector<vec3> >& secondSectionProfileCoords = profileCoordsInSections[1];
-				if (secondSectionProfileCoords.size() > 0) {
-					std::vector<vec3>& secondLoopPoints = secondSectionProfileCoords.front();
-
-					vec3 centroidSecondLoop = GeomUtils::computePolygonCentroid(secondLoopPoints);
-					vec3 extrusionDirection = centroidSecondLoop - centroidFirstLoop;
-					if (extrusionDirection.length2() > eps * eps) {
-						extrusionDirection.normalize();
-						flipFirstFace = dot(normalFirstLoop, extrusionDirection) > 0;
-					}
-				}
-
-				// add faces for last loop
-				std::vector<std::vector<vec3> >& lastSectionProfileCoords = profileCoordsInSections.back();
-				PolyInputCache3D polyhedronCurrentFace(eps);
-				bool flipLastFace = !flipFirstFace;
-				m_face_converter->createTriangulated3DFace(lastSectionProfileCoords, polyhedronCurrentFace, params, flipLastFace);
-				poly.copyOtherPolyData(polyhedronCurrentFace.m_poly_data);
-
-#ifdef _DEBUG
-				if (spine->m_tag == 291617) {
-					shared_ptr<carve::mesh::MeshSet<3> > meshset(poly.m_poly_data->createMesh(carve::input::opts(), 1e-8));
-					vec4 color(0.5, 0.5, 0.5, 1);
-					GeomDebugDump::dumpMeshset(meshset, color, false, false);
-				}
-#endif
-			}
-
-			// add faces for first loop
-			PolyInputCache3D polyhedronCurrentFace(eps);
-			m_face_converter->createTriangulated3DFace(firstSectionProfileCoords, polyhedronCurrentFace, params, flipFirstFace);
-			poly.copyOtherPolyData(polyhedronCurrentFace.m_poly_data);
-
-#ifdef _DEBUG
-			if (spine->m_tag == 291617) {
-				shared_ptr<carve::mesh::MeshSet<3> > meshset(poly.m_poly_data->createMesh(carve::input::opts(), 1e-8));
-				vec4 color(0.5, 0.5, 0.5, 1);
-				GeomDebugDump::dumpMeshset(meshset, color, false, false);
-			}
-#endif
-		}
-	}
-
-	shared_ptr<ItemShapeData> solidItem(new ItemShapeData());
-	solidItem->addClosedPolyhedron(poly.m_poly_data, params );
-	item_data->addGeometricChildItem(solidItem, item_data);
-
-#ifdef _DEBUG
-	vec4 color(0.5, 0.5, 0.5, 1);
-	GeomDebugDump::dumpItemShapeInputData(item_data, color);
-	GeomDebugDump::moveOffset(1);
-#endif
-}
-
-void SolidModelConverter::addFaceIndices(std::vector<std::vector<std::vector<size_t> > > pointIndices, PolyInputCache3D& poly, const shared_ptr<BuildingEntity>& entity) {
-	if (pointIndices.size() > 1) {
-		for (size_t ii = 1; ii < pointIndices.size(); ++ii) {
-			const std::vector<std::vector<size_t> >& pointIndicesInPreviousSection = pointIndices[ii - 1];
-			const std::vector<std::vector<size_t> >& pointIndicesInCurrentSection = pointIndices[ii];
-			if (pointIndicesInPreviousSection.size() != pointIndicesInCurrentSection.size()) {
-				messageCallback("IfcSectionedSpine: pointIndicesInPreviousSection.size() != pointIndicesInCurrentSection.size()", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, entity.get());
-				continue;
-			}
-
-			for (size_t jj = 0; jj < pointIndicesInPreviousSection.size(); ++jj) {
-				const std::vector<size_t>& pointIndicesInPreviousLoop = pointIndicesInPreviousSection[jj];
-				const std::vector<size_t>& pointIndicesInCurrentLoop = pointIndicesInCurrentSection[jj];
-				if (pointIndicesInPreviousLoop.size() != pointIndicesInCurrentLoop.size()) {
-					std::cout << entity->m_tag << std::endl;
-					messageCallback("IfcSectionedSpine: pointIndicesInPreviousLoop.size() != pointIndicesInCurrentLoop.size()", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__, entity.get());
-					continue;
-				}
-//#ifdef _DEBUG
-//				PolyInputCache3D polyDebug(1e-8);
-//				std::vector<std::vector<std::vector<size_t> > > pointIndicesDebug;
-//				std::vector<vec3> loop1;
-//				std::vector<vec3> loop2;
-//#endif
-
-				for (size_t kk = 0; kk < pointIndicesInPreviousLoop.size(); ++kk) {
-					size_t indexNextInLoop = (kk + 1) % pointIndicesInPreviousLoop.size();
-					const size_t& pointIndexPreviousLoop = pointIndicesInPreviousLoop[kk];
-					const size_t& pointIndexCurrentLoop = pointIndicesInCurrentLoop[kk];
-					const size_t& pointIndexCurrentLoopNext = pointIndicesInCurrentLoop[indexNextInLoop];
-					const size_t& pointIndexPreviousLoopNext = pointIndicesInPreviousLoop[indexNextInLoop];
-					if (jj == 0) {
-						poly.m_poly_data->addFace(pointIndexCurrentLoop, pointIndexPreviousLoop, pointIndexPreviousLoopNext, pointIndexCurrentLoopNext);
-					}
-					else {
-						poly.m_poly_data->addFace(pointIndexCurrentLoop, pointIndexCurrentLoopNext , pointIndexPreviousLoopNext, pointIndexPreviousLoop);
-					}
-
-//#ifdef _DEBUG
-//					vec3 p0p = poly.m_poly_data->getVertex(pointIndexPreviousLoop);
-//					vec3 p1c = poly.m_poly_data->getVertex(pointIndexCurrentLoop);
-//					vec3 p2c = poly.m_poly_data->getVertex(pointIndexCurrentLoopNext);
-//					vec3 p3p = poly.m_poly_data->getVertex(pointIndexPreviousLoopNext);
-//					int idx0p = polyDebug.addPoint(p0p);
-//					int idx1c = polyDebug.addPoint(p1c);
-//					int idx2c = polyDebug.addPoint(p2c);
-//					int idx3p = polyDebug.addPoint(p3p);
-//					polyDebug.m_poly_data->addFace(idx1c, idx0p, idx3p, idx2c);
-//					loop1.push_back(p0p);
-//					loop1.push_back(p3p);
-//					loop2.push_back(p1c);
-//					loop2.push_back(p2c);
-//#endif
-				}
-//#ifdef _DEBUG
-//				shared_ptr<carve::mesh::MeshSet<3> > meshset(polyDebug.m_poly_data->createMesh(carve::input::opts(), 1e-8));
-//				vec4 color(0.5, 0.5, 0.5, 1);
-//				GeomDebugDump::dumpMeshset(meshset, color, false, false);
-//				GeomDebugDump::dumpPolyline(loop1, color, 1.f, false, false);
-//				GeomDebugDump::dumpPolyline(loop2, color, 1.f, false, false);
-//#endif
-			}
-		}
-	}
+	connectCrossSections(crossSections, sections, positions, item_data, params);
 }

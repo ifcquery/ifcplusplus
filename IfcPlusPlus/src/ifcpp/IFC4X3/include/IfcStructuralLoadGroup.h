@@ -18,57 +18,56 @@ namespace IFC4X3
 	{
 	public:
 		IfcStructuralLoadGroup() = default;
-		IfcStructuralLoadGroup( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 10; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 1252848954; }
+		IfcStructuralLoadGroup( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 1252848954; }
+		const char* getStepClassName() const override { return "IFCSTRUCTURALLOADGROUP"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 10; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void clearInverseAttributes() override;
 
 		// IfcRoot -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcGloballyUniqueId>								m_GlobalId;
-		//  shared_ptr<IfcOwnerHistory>									m_OwnerHistory;				//optional
-		//  shared_ptr<IfcLabel>										m_Name;						//optional
-		//  shared_ptr<IfcText>											m_Description;				//optional
+		//  shared_ptr<IfcGloballyUniqueId>						m_GlobalId;
+		//  shared_ptr<IfcOwnerHistory>							m_OwnerHistory;				//optional
+		//  shared_ptr<IfcLabel>								m_Name;						//optional
+		//  shared_ptr<IfcText>									m_Description;				//optional
 
 		// IfcObjectDefinition -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcRelAssigns> >						m_HasAssignments_inverse;
-		//  std::vector<weak_ptr<IfcRelNests> >							m_Nests_inverse;
-		//  std::vector<weak_ptr<IfcRelNests> >							m_IsNestedBy_inverse;
-		//  std::vector<weak_ptr<IfcRelDeclares> >						m_HasContext_inverse;
-		//  std::vector<weak_ptr<IfcRelAggregates> >					m_IsDecomposedBy_inverse;
-		//  std::vector<weak_ptr<IfcRelAggregates> >					m_Decomposes_inverse;
-		//  std::vector<weak_ptr<IfcRelAssociates> >					m_HasAssociations_inverse;
+		//  WeakPtrVector<IfcRelAssigns>						m_HasAssignments_inverse;
+		//  WeakPtrVector<IfcRelNests>							m_Nests_inverse;
+		//  WeakPtrVector<IfcRelNests>							m_IsNestedBy_inverse;
+		//  WeakPtrVector<IfcRelDeclares>						m_HasContext_inverse;
+		//  WeakPtrVector<IfcRelAggregates>						m_IsDecomposedBy_inverse;
+		//  WeakPtrVector<IfcRelAggregates>						m_Decomposes_inverse;
+		//  WeakPtrVector<IfcRelAssociates>						m_HasAssociations_inverse;
 
 		// IfcObject -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcLabel>										m_ObjectType;				//optional
+		//  shared_ptr<IfcLabel>								m_ObjectType;				//optional
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcRelDefinesByObject> >				m_IsDeclaredBy_inverse;
-		//  std::vector<weak_ptr<IfcRelDefinesByObject> >				m_Declares_inverse;
-		//  std::vector<weak_ptr<IfcRelDefinesByType> >					m_IsTypedBy_inverse;
-		//  std::vector<weak_ptr<IfcRelDefinesByProperties> >			m_IsDefinedBy_inverse;
+		//  WeakPtrVector<IfcRelDefinesByObject>				m_IsDeclaredBy_inverse;
+		//  WeakPtrVector<IfcRelDefinesByObject>				m_Declares_inverse;
+		//  WeakPtrVector<IfcRelDefinesByType>					m_IsTypedBy_inverse;
+		//  WeakPtrVector<IfcRelDefinesByProperties>			m_IsDefinedBy_inverse;
 
 		// IfcGroup -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcRelAssignsToGroup> >				m_IsGroupedBy_inverse;
-		//  std::vector<weak_ptr<IfcRelReferencedInSpatialStructure> >	m_ReferencedInStructures_inverse;
+		//  WeakPtrVector<IfcRelAssignsToGroup>					m_IsGroupedBy_inverse;
+		//  WeakPtrVector<IfcRelReferencedInSpatialStructure>	m_ReferencedInStructures_inverse;
 
 		// IfcStructuralLoadGroup -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcLoadGroupTypeEnum>							m_PredefinedType;
-		shared_ptr<IfcActionTypeEnum>								m_ActionType;
-		shared_ptr<IfcActionSourceTypeEnum>							m_ActionSource;
-		shared_ptr<IfcRatioMeasure>									m_Coefficient;				//optional
-		shared_ptr<IfcLabel>										m_Purpose;					//optional
+		shared_ptr<IfcLoadGroupTypeEnum>					m_PredefinedType;
+		shared_ptr<IfcActionTypeEnum>						m_ActionType;
+		shared_ptr<IfcActionSourceTypeEnum>					m_ActionSource;
+		shared_ptr<IfcRatioMeasure>							m_Coefficient;				//optional
+		shared_ptr<IfcLabel>								m_Purpose;					//optional
 		// inverse attributes:
-		std::vector<weak_ptr<IfcStructuralResultGroup> >			m_SourceOfResultGroup_inverse;
-		std::vector<weak_ptr<IfcStructuralAnalysisModel> >			m_LoadGroupFor_inverse;
+		WeakPtrVector<IfcStructuralResultGroup>				m_SourceOfResultGroup_inverse;
+		WeakPtrVector<IfcStructuralAnalysisModel>			m_LoadGroupFor_inverse;
 	};
 }

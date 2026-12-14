@@ -3,10 +3,10 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
+#include "IfcInterferenceSelect.h"
 #include "IfcRelConnects.h"
 namespace IFC4X3
 {
-	class IFCQUERY_EXPORT IfcInterferenceSelect;
 	class IFCQUERY_EXPORT IfcConnectionGeometry;
 	class IFCQUERY_EXPORT IfcIdentifier;
 	class IFCQUERY_EXPORT IfcLogical;
@@ -16,16 +16,16 @@ namespace IFC4X3
 	{
 	public:
 		IfcRelInterferesElements() = default;
-		IfcRelInterferesElements( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 10; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 427948657; }
+		IfcRelInterferesElements( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 427948657; }
+		const char* getStepClassName() const override { return "IFCRELINTERFERESELEMENTS"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 10; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
+		void collectInverseReferences( const shared_ptr<BuildingEntity>& ptr_self, InverseReferences& references ) const override;
+		void unlinkFromInverseCounterparts() override;
+		void removeReferencesTo( const BuildingEntity* entity ) override;
 
 		// IfcRoot -----------------------------------------------------------
 		// attributes:

@@ -17,38 +17,30 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <QtWidgets/QSpinBox>
-#include <QtWidgets/QCheckBox>
+#include <functional>
+#include <QSettings>
+#include <QWidget>
 
 class IfcPlusPlusSystem;
-class ViewerWidget;
+class QCheckBox;
 
+//\brief Class SettingsWidget: settings of the application, of the 3D view, and for the next model that is loaded. They are saved for the next start
 class SettingsWidget : public QWidget
 {
 	Q_OBJECT
+
 public:
-	SettingsWidget( IfcPlusPlusSystem* s, ViewerWidget* vw, bool autoHideFileWidget);
+	explicit SettingsWidget( IfcPlusPlusSystem* system, QWidget* parent = nullptr );
+
+	//\brief Hide the widget for the file selection after a file has been loaded
+	bool isAutoHideFileWidget() const;
+
+protected:
+	void paintEvent( QPaintEvent* event ) override;
 
 private:
-	IfcPlusPlusSystem*	m_system;
-	ViewerWidget*	m_vw;
-	QSpinBox*		m_spinboxCircleVertices;
-	QCheckBox*		m_checkShowCurveRepresentations;
-	QCheckBox*		m_checkAutoHideFileWidget;
-	bool			m_cullFront;
-	bool			m_cullBack;
+	QCheckBox* createCheckBox( const QString& text, const QString& settings_key, bool default_value, const std::function<void( bool )>& apply );
 
-	void paintEvent(QPaintEvent* /*event*/);
-	virtual QSize	sizeHint() const { return QSize(200, 120); }
-	
-signals:
-	void signalAutoHideFileWidget(bool);
-
-private slots:
-	void slotAutoHideFileWidget(int state);
-	void slotCullFrontFaces( int state );
-	void slotCullBackFaces( int state );
-	void slotSetNumVertices(int);
-	void slotShowCurves( int );
-	void slotIgnoreProfileRadius(int);
+	QSettings	m_settings;
+	QCheckBox*	m_check_auto_hide;
 };

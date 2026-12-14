@@ -15,239 +15,85 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
-#include <QtCore/qglobal.h>
-#include <QPainter>
-#include <QSettings>
-#include <QToolButton>
 #include <QBoxLayout>
 #include <QCheckBox>
 #include <QLabel>
+#include <QPainter>
 #include <QSpinBox>
-
-#include <osgGA/OrbitManipulator>
-
-#include <ifcpp/model/BuildingModel.h>
-
-#include "IncludeGeometryHeaders.h"
 #include "IfcPlusPlusSystem.h"
-#include "viewer/ViewerWidget.h"
 #include "viewer/ViewController.h"
-#include "viewer/Orbit3DManipulator.h"
-
-#include "MainWindow.h"
 #include "SettingsWidget.h"
 
-SettingsWidget::SettingsWidget( IfcPlusPlusSystem* sys, ViewerWidget* vw, bool autoHideFileWidget) : m_system(sys), m_vw(vw)
+SettingsWidget::SettingsWidget( IfcPlusPlusSystem* system, QWidget* parent )
+	: QWidget( parent ), m_settings( QSettings::UserScope, "IfcPlusPlus" )
 {
-	setObjectName("SettingsWidget");
+	setObjectName( "SettingsWidget" );
+	ViewController* view_controller = system->getViewController();
+	const shared_ptr<GeometrySettings> geom_settings = system->getGeometrySettings();
 
-	QSettings settings(QSettings::UserScope, QLatin1String("IfcPlusPlus"));
-	QStringList keys = settings.allKeys();
-	
-	m_cullFront = false;
-	m_cullBack = true; // default to back face culling
-	if( keys.contains( "cullFrontFaces" ) )
+	m_check_auto_hide = createCheckBox( "Auto hide file open widget after file is loaded", "AutoHideFileWidget", true, []( bool ) {} );
+
+	QCheckBox* check_light = createCheckBox( "Light on/off", "SunLight", view_controller->isSunLightOn(), [view_controller]( bool on ) { view_controller->setSunLightOn( on ); } );
+	QCheckBox* check_cull_front = createCheckBox( "Cull front faces", "cullFrontFaces", false, [view_controller]( bool cull ) { view_controller->setCullFrontFaces( cull ); } );
+	QCheckBox* check_cull_back = createCheckBox( "Cull back faces", "cullBackFaces", true, [view_controller]( bool cull ) { view_controller->setCullBackFaces( cull ); } );
+	QCheckBox* check_curves = createCheckBox( "Show curve representations", "ShowCurveRepresentations", true, [view_controller]( bool show ) { view_controller->setShowCurveRepresentation( show ); } );
+
+	QSpinBox* spinbox_circle_vertices = new QSpinBox();
+	spinbox_circle_vertices->setRange( 6, 48 );
+	spinbox_circle_vertices->setMinimumSize( 70, 28 );
+	spinbox_circle_vertices->setValue( m_settings.value( "NumVerticesPerCircle", geom_settings->getNumVerticesPerCircle() ).toInt() );
+	geom_settings->setNumVerticesPerCircle( spinbox_circle_vertices->value() );
+	connect( spinbox_circle_vertices, &QSpinBox::valueChanged, this, [this, geom_settings]( int num_vertices )
 	{
-		m_cullFront = settings.value("cullFrontFaces").toBool();
-	}
-	if( keys.contains( "cullBackFaces" ) )
-	{
-		m_cullBack = settings.value("cullBackFaces").toBool();
-	}
-	SceneGraphUtils::cullFrontBack(m_cullFront, m_cullBack, m_system->getViewController()->getRootNode()->getOrCreateStateSet() );
-
-	// cull face buttons
-	QCheckBox* cull_front_faces = new QCheckBox( "Cull front faces" );
-	if(m_cullFront)
-	{
-		cull_front_faces->setChecked( true );
-	}
-	connect( cull_front_faces, SIGNAL( stateChanged( int ) ), this, SLOT( slotCullFrontFaces( int ) ) );
-
-	QCheckBox* cull_back_faces = new QCheckBox( "Cull back faces" );
-	if(m_cullBack)
-	{
-		cull_back_faces->setChecked( true );
-	}
-	connect( cull_back_faces, SIGNAL( stateChanged( int ) ), this, SLOT( slotCullBackFaces( int ) ) );
-
-	// light button
-	QCheckBox* btn_toggle_light = new QCheckBox("Light on/off");
-	btn_toggle_light->setToolTip("Light on/off");
-	btn_toggle_light->setChecked(m_system->getViewController()->isSunLightOn());
-	connect(btn_toggle_light, &QCheckBox::clicked, this, [this]() { m_system->getViewController()->toggleSunLight(); });
-
-	// number of vertices per cycle
-	m_spinboxCircleVertices = new QSpinBox( this );
-	m_spinboxCircleVertices->setRange(6, 48);
-	m_spinboxCircleVertices->setSingleStep(1);
-	m_spinboxCircleVertices->setValue(10);
-	m_spinboxCircleVertices->setMinimumWidth(70);
-	m_spinboxCircleVertices->setMinimumHeight(28);
-	if( keys.contains( "NumVerticesPerCircle" ) )
-	{
-		int num_vertices = settings.value("NumVerticesPerCircle").toInt();
-		m_spinboxCircleVertices->setValue(num_vertices);
-		m_system->getGeometrySettings()->setNumVerticesPerCircle( num_vertices );
-	}
-	else
-	{
-		int num_vertices = m_system->getGeometrySettings()->getNumVerticesPerCircle();
-		m_spinboxCircleVertices->setValue(num_vertices);
-	}
-
-	QHBoxLayout* num_vertices_hbox = new QHBoxLayout();
-	num_vertices_hbox->addWidget( m_spinboxCircleVertices );
-	num_vertices_hbox->addWidget( new QLabel( tr("Number of vertices per circle") ) );
-	connect(m_spinboxCircleVertices, SIGNAL(valueChanged(int)), this, SLOT( slotSetNumVertices( int ) ) );
-
-	// ignore profile radius
-	QCheckBox* ignore_profile_radius_checkbox = new QCheckBox("Ignore profile radius");
-	if (m_system->getGeometrySettings()->isIgnoreProfileRadius())
-	{
-		ignore_profile_radius_checkbox->setChecked(true);
-	}
-	if (keys.contains("IgnoreProfileRadius"))
-	{
-		bool ignore_profile_radius = settings.value("IgnoreProfileRadius").toBool();
-		if (ignore_profile_radius)
-		{
-			ignore_profile_radius_checkbox->setChecked(true);
-			m_system->getGeometrySettings()->setIgnoreProfileRadius(true);
-		}
-	}
-	connect(ignore_profile_radius_checkbox, &QCheckBox::stateChanged, this, &SettingsWidget::slotIgnoreProfileRadius);
-
-
-	m_checkShowCurveRepresentations = new QCheckBox(tr("Show curve representations"));
-	bool show_curves = true;
-	if( keys.contains( "ShowCurveRepresentations" ) )
-	{
-		show_curves = settings.value( "ShowCurveRepresentations" ).toBool();
-		if( show_curves )
-		{
-			m_checkShowCurveRepresentations->setChecked( true );
-		}
-	}
-	connect( m_checkShowCurveRepresentations, SIGNAL( stateChanged(int) ), this, SLOT( slotShowCurves(int) ) );
-
-	QCheckBox* checkAutoHideFileWidget = new QCheckBox("Auto hide file open widget after file is loaded");
-	connect(checkAutoHideFileWidget, &QCheckBox::stateChanged, this, &SettingsWidget::slotAutoHideFileWidget);
-
-	if (autoHideFileWidget)
-	{
-		checkAutoHideFileWidget->setChecked(true);
-	}
+		m_settings.setValue( "NumVerticesPerCircle", num_vertices );
+		geom_settings->setNumVerticesPerCircle( num_vertices );
+	} );
+	QCheckBox* check_ignore_radius = createCheckBox( "Ignore profile radius", "IgnoreProfileRadius", geom_settings->isIgnoreProfileRadius(), [geom_settings]( bool ignore ) { geom_settings->setIgnoreProfileRadius( ignore ); } );
 
 	// layout
-	setContentsMargins(0, 0, 0, 0);
-	QHBoxLayout* hbox1 = new QHBoxLayout();
-	hbox1->addWidget(checkAutoHideFileWidget, 0);
-	hbox1->addStretch(1);
-
-	QHBoxLayout* hbox2 = new QHBoxLayout();
-	hbox2->addWidget( btn_toggle_light, 0 );
-	hbox2->addWidget( cull_front_faces, 0 );
-	hbox2->addWidget( cull_back_faces, 0 );
-	hbox2->addStretch(1);
-
-	QHBoxLayout* hbox3 = new QHBoxLayout();
-	hbox3->addLayout( num_vertices_hbox );
-	hbox3->addWidget( ignore_profile_radius_checkbox, 0);
-	hbox3->addWidget( m_checkShowCurveRepresentations );
-	hbox3->addStretch(1);
-
-	QVBoxLayout* vbox = new QVBoxLayout();
-	vbox->setContentsMargins(4, 4, 4, 4);
-	vbox->addWidget(new QLabel("<b>Application settings:</b>"), 0);
-	vbox->addLayout(hbox1, 0);
-	vbox->addSpacing(15);
-	vbox->addWidget(new QLabel("<b>Visualization settings:</b>"), 0);
-	vbox->addLayout(hbox2, 0);
-	vbox->addSpacing(15);
-	vbox->addWidget(new QLabel("<b>Model settings that require a re-load:</b>"), 0);
-	vbox->addLayout(hbox3, 0);
-
-	vbox->setSizeConstraint(QLayout::SetMinimumSize);
-	
-	setLayout( vbox );
-	setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
-}
-
-void SettingsWidget::paintEvent(QPaintEvent* event)
-{
-	QColor backgroundColor = palette().light().color();
-	backgroundColor.setAlpha(100);
-	QPainter customPainter(this);
-	customPainter.fillRect(rect(), backgroundColor);
-	QWidget::paintEvent(event);
-}
-
-void SettingsWidget::slotAutoHideFileWidget(int state)
-{
-	bool autoHide = state == Qt::Checked;
-	emit(signalAutoHideFileWidget(autoHide));
-	QSettings settings(QSettings::UserScope, QLatin1String("IfcPlusPlus"));
-	settings.setValue("AutoHideFileWidget", autoHide);
-}
-
-void SettingsWidget::slotCullFrontFaces( int state )
-{
-	if( state == Qt::Checked )
+	QVBoxLayout* layout = new QVBoxLayout( this );
+	layout->setContentsMargins( 4, 4, 4, 4 );
+	const auto addGroup = [layout]( const QString& title, const std::vector<QWidget*>& widgets )
 	{
-		m_cullFront = true;
-	}
-	else
-	{
-		m_cullFront = false;
-	}
-	QSettings settings(QSettings::UserScope, QLatin1String("IfcPlusPlus"));
-	settings.setValue("cullFrontFaces", m_cullFront );
-
-	SceneGraphUtils::cullFrontBack(m_cullFront, m_cullBack, m_system->getViewController()->getRootNode()->getOrCreateStateSet() );
+		QHBoxLayout* group_layout = new QHBoxLayout();
+		for( QWidget* widget : widgets )
+		{
+			group_layout->addWidget( widget );
+		}
+		group_layout->addStretch( 1 );
+		layout->addWidget( new QLabel( "<b>" + title + "</b>" ) );
+		layout->addLayout( group_layout );
+		layout->addSpacing( 15 );
+	};
+	addGroup( "Application settings:", { m_check_auto_hide } );
+	addGroup( "Visualization settings:", { check_light, check_cull_front, check_cull_back, check_curves } );
+	addGroup( "Model settings that require a re-load:", { spinbox_circle_vertices, new QLabel( "Number of vertices per circle" ), check_ignore_radius } );
 }
 
-void SettingsWidget::slotCullBackFaces( int state )
+//\brief Creates a check box for a value that is saved in the settings
+//\param[in] apply Is called with the saved value now, and each time the value is changed
+QCheckBox* SettingsWidget::createCheckBox( const QString& text, const QString& settings_key, bool default_value, const std::function<void( bool )>& apply )
 {
-	if( state == Qt::Checked )
+	QCheckBox* check_box = new QCheckBox( text );
+	check_box->setChecked( m_settings.value( settings_key, default_value ).toBool() );
+	apply( check_box->isChecked() );
+	connect( check_box, &QCheckBox::toggled, this, [this, settings_key, apply]( bool checked )
 	{
-		m_cullBack = true;
-	}
-	else
-	{
-		m_cullBack = false;
-	}
-	QSettings settings(QSettings::UserScope, QLatin1String("IfcPlusPlus"));
-	settings.setValue("cullBackFaces", m_cullBack );
-
-	SceneGraphUtils::cullFrontBack( m_cullFront, m_cullBack, m_system->getViewController()->getRootNode()->getOrCreateStateSet() );
+		m_settings.setValue( settings_key, checked );
+		apply( checked );
+	} );
+	return check_box;
 }
 
-void SettingsWidget::slotSetNumVertices( int num_vertices )
+bool SettingsWidget::isAutoHideFileWidget() const
 {
-	QSettings settings(QSettings::UserScope, QLatin1String("IfcPlusPlus"));
-	settings.setValue( "NumVerticesPerCircle", num_vertices );
-	m_system->getGeometrySettings()->setNumVerticesPerCircle( num_vertices );
+	return m_check_auto_hide->isChecked();
 }
 
-void SettingsWidget::slotShowCurves( int state )
+void SettingsWidget::paintEvent( QPaintEvent* event )
 {
-	bool curves_on = state == Qt::Checked;
-	m_system->getViewController()->switchCurveRepresentation( m_system->getViewController()->getModelNode(), curves_on );
-	QSettings settings(QSettings::UserScope, QLatin1String("IfcPlusPlus"));
-	settings.setValue( "ShowCurveRepresentations", curves_on );
-}
-
-void SettingsWidget::slotIgnoreProfileRadius(int state)
-{
-	if (state == Qt::Checked)
-	{
-		m_system->getGeometrySettings()->setIgnoreProfileRadius(true);
-	}
-	else
-	{
-		m_system->getGeometrySettings()->setIgnoreProfileRadius(false);
-	}
-	QSettings settings(QSettings::UserScope, QLatin1String("IfcPlusPlus"));
-	settings.setValue("IgnoreProfileRadius", m_system->getGeometrySettings()->isIgnoreProfileRadius());
+	QColor background_color = palette().light().color();
+	background_color.setAlpha( 100 );
+	QPainter( this ).fillRect( rect(), background_color );
+	QWidget::paintEvent( event );
 }

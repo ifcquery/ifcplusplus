@@ -1,10 +1,12 @@
 #include <array>
-#include <iomanip>
+#include <cstdint>
 #include <iostream>
-#include <string>
 #include <random>
-#include <sstream>
+#include <string>
+#include <vector>
 #include "BuildingGuid.h"
+
+static const char base16Chars[] = "0123456789ABCDEF";
 
 ///@brief Creates a GUID string with 36 characters including dashes, for example: "F103000C-9865-44EE-BE6E-CCC780B81423"
 std::string createGUID32()
@@ -17,24 +19,15 @@ std::string createGUID32()
 		return std::mt19937(seed);
 	}();
 	std::uniform_int_distribution<> dis(0, 15);
-	std::uniform_int_distribution<> dis2(8, 11);
-	std::basic_stringstream<char> uuid_strs;
-	uuid_strs << std::uppercase;
 
-	size_t i;
-	uuid_strs << std::hex;
-	for (i = 0; i < 8; i++) { uuid_strs << dis(gen); }
-	uuid_strs << "-";
-	for (i = 0; i < 4; i++) { uuid_strs << dis(gen); }
-	uuid_strs << "-4";
-	for (i = 0; i < 3; i++) { uuid_strs << dis(gen); }
-	uuid_strs << "-";
-	uuid_strs << dis2(gen);
-	for (i = 0; i < 3; i++) { uuid_strs << dis(gen); }
-	uuid_strs << "-";
-	for (i = 0; i < 12; i++) { uuid_strs << dis(gen); }
-	std::string str = uuid_strs.str();
-	return str;
+	// version 4: random GUID. x is any digit, y is 8, 9, A or B
+	std::string guid = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx";
+	for (char& c : guid)
+	{
+		if (c == 'x') { c = base16Chars[dis(gen)]; }
+		else if (c == 'y') { c = base16Chars[8 + dis(gen) % 4]; }
+	}
+	return guid;
 }
 
 static const signed char base16mask[] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, \
@@ -127,7 +120,7 @@ std::string decompressGUID(const std::string& in)
 		// Return an empty string or throw an exception for invalid input length.
 		return "";
 	}
-	if (in.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_$") != std::string::npos) {
+	if (in.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$") != std::string::npos) {
 		// Log error: Invalid Base64 character found.
 		return "";
 	}
@@ -175,37 +168,23 @@ std::string decompressGUID(const std::string& in)
 	}
 
 	// --- 3. Format Binary Data as Dashed Hexadecimal (32 chars + 4 dashes = 36 chars) ---
-	std::stringstream ss;
-	ss << std::uppercase << std::hex << std::setfill('0');
-
-	// Append 16 bytes, adding dashes at the correct GUID positions: 
-	// 4-2-2-2-6 byte segments (or 8-4-4-4-12 hex segments)
-
-	// Segment 1 (Bytes 0-3): 8 hex chars
-	for (int i = 0; i < 4; ++i) ss << std::setw(2) << (int)binary_data[i];
-	ss << '-';
-
-	// Segment 2 (Bytes 4-5): 4 hex chars
-	for (int i = 4; i < 6; ++i) ss << std::setw(2) << (int)binary_data[i];
-	ss << '-';
-
-	// Segment 3 (Bytes 6-7): 4 hex chars
-	for (int i = 6; i < 8; ++i) ss << std::setw(2) << (int)binary_data[i];
-	ss << '-';
-
-	// Segment 4 (Bytes 8-9): 4 hex chars
-	for (int i = 8; i < 10; ++i) ss << std::setw(2) << (int)binary_data[i];
-	ss << '-';
-
-	// Segment 5 (Bytes 10-15): 12 hex chars
-	for (int i = 10; i < 16; ++i) ss << std::setw(2) << (int)binary_data[i];
-
-	return ss.str();
+	std::string result;
+	result.reserve(36);
+	for (size_t i = 0; i < binary_data.size(); ++i)
+	{
+		// 4-2-2-2-6 byte segments (or 8-4-4-4-12 hex segments)
+		if (i == 4 || i == 6 || i == 8 || i == 10)
+		{
+			result.push_back('-');
+		}
+		result.push_back(base16Chars[binary_data[i] >> 4]);
+		result.push_back(base16Chars[binary_data[i] & 15]);
+	}
+	return result;
 }
 
 ///@brief Create IFC GUID string with 22 characters, for example "3n0m0Cc6L4xhvkpCU0k1GZ"
-///@details Use desired character type as template parameter - char or wchar_t.
-///IFC uses a different base64 character set than RFC4648 - it starts with digits
+///@details IFC uses a different base64 character set than RFC4648 - it starts with digits
 ///instead of uppercase letters and uses '_' and '$' as last two characters.
 std::string createBase64Uuid()
 {
@@ -218,4 +197,35 @@ std::string createBase64Uuid()
 	}
 #endif
 	return guid_compressed;
+}
+
+///@brief Creates an IFC GUID string with 22 characters from a text. The result is always the same for the same text
+std::string createBase64Uuid(std::string_view text)
+{
+	// two different hash values with 64 bits: FNV-1a, and the final mixing step of MurmurHash3
+	uint64_t hashes[2] = { 14695981039346656037ull, 11400714819323198485ull };
+	for (uint64_t& hash : hashes)
+	{
+		for (char c : text)
+		{
+			hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+		}
+		hash = (hash ^ (hash >> 33)) * 18397679294719823053ull;
+		hash = (hash ^ (hash >> 33)) * 14181476777654086739ull;
+		hash ^= hash >> 33;
+	}
+
+	// version 8: GUID that is not random and not created with a standard hash function
+	std::string guid = "xxxxxxxx-xxxx-8xxx-yxxx-xxxxxxxxxxxx";
+	size_t digit = 0;
+	for (char& c : guid)
+	{
+		if (c == 'x' || c == 'y')
+		{
+			const size_t value = (hashes[digit / 16] >> (4 * (digit % 16))) & 15;
+			c = base16Chars[c == 'x' ? value : 8 + value % 4];
+			++digit;
+		}
+	}
+	return compressGUID(guid);
 }

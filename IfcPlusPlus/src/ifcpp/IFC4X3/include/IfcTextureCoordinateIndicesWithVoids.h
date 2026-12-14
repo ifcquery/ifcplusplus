@@ -6,32 +6,28 @@
 #include "IfcTextureCoordinateIndices.h"
 namespace IFC4X3
 {
-	class IFCQUERY_EXPORT IfcPositiveInteger;
 	//ENTITY
 	class IFCQUERY_EXPORT IfcTextureCoordinateIndicesWithVoids : public IfcTextureCoordinateIndices
 	{
 	public:
 		IfcTextureCoordinateIndicesWithVoids() = default;
-		IfcTextureCoordinateIndicesWithVoids( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 3; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 1010789467; }
+		IfcTextureCoordinateIndicesWithVoids( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 1010789467; }
+		const char* getStepClassName() const override { return "IFCTEXTURECOORDINATEINDICESWITHVOIDS"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 3; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcTextureCoordinateIndices -----------------------------------------------------------
 		// attributes:
-		//  std::vector<shared_ptr<IfcPositiveInteger> >	m_TexCoordIndex;
-		//  shared_ptr<IfcIndexedPolygonalFace>				m_TexCoordsOf;
+		//  std::vector<int>						m_TexCoordIndex;			//IfcPositiveInteger
+		//  shared_ptr<IfcIndexedPolygonalFace>		m_TexCoordsOf;
 		// inverse attributes:
-		//  weak_ptr<IfcIndexedPolygonalTextureMap>			m_ToTexMap_inverse;
+		//  weak_ptr<IfcIndexedPolygonalTextureMap>	m_ToTexMap_inverse;
 
 		// IfcTextureCoordinateIndicesWithVoids -----------------------------------------------------------
 		// attributes:
-		std::vector<std::vector<shared_ptr<IfcPositiveInteger> > >	m_InnerTexCoordIndices;
+		List2D<int>								m_InnerTexCoordIndices;		//IfcPositiveInteger
 	};
 }

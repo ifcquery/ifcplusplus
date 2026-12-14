@@ -1,0 +1,5 @@
+.git
+**/.vs
+**/bin
+**/x64
+build

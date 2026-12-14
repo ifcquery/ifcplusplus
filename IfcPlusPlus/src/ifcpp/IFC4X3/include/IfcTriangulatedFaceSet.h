@@ -6,29 +6,24 @@
 #include "IfcTessellatedFaceSet.h"
 namespace IFC4X3
 {
-	class IFCQUERY_EXPORT IfcParameterValue;
 	class IFCQUERY_EXPORT IfcBoolean;
-	class IFCQUERY_EXPORT IfcPositiveInteger;
 	//ENTITY
 	class IFCQUERY_EXPORT IfcTriangulatedFaceSet : public IfcTessellatedFaceSet
 	{
 	public:
 		IfcTriangulatedFaceSet() = default;
-		IfcTriangulatedFaceSet( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 5; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 2916149573; }
+		IfcTriangulatedFaceSet( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 2916149573; }
+		const char* getStepClassName() const override { return "IFCTRIANGULATEDFACESET"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 5; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcRepresentationItem -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcPresentationLayerAssignment> >	m_LayerAssignment_inverse;
-		//  std::vector<weak_ptr<IfcStyledItem> >					m_StyledByItem_inverse;
+		//  WeakPtrVector<IfcPresentationLayerAssignment>	m_LayerAssignment_inverse;
+		//  WeakPtrVector<IfcStyledItem>					m_StyledByItem_inverse;
 
 		// IfcGeometricRepresentationItem -----------------------------------------------------------
 
@@ -36,16 +31,16 @@ namespace IFC4X3
 
 		// IfcTessellatedFaceSet -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcCartesianPointList3D>						m_Coordinates;
+		//  shared_ptr<IfcCartesianPointList3D>				m_Coordinates;
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcIndexedColourMap> >				m_HasColours_inverse;
-		//  std::vector<weak_ptr<IfcIndexedTextureMap> >			m_HasTextures_inverse;
+		//  WeakPtrVector<IfcIndexedColourMap>				m_HasColours_inverse;
+		//  WeakPtrVector<IfcIndexedTextureMap>				m_HasTextures_inverse;
 
 		// IfcTriangulatedFaceSet -----------------------------------------------------------
 		// attributes:
-		std::vector<std::vector<shared_ptr<IfcParameterValue> > >	m_Normals;					//optional
-		shared_ptr<IfcBoolean>									m_Closed;					//optional
-		std::vector<std::vector<shared_ptr<IfcPositiveInteger> > >	m_CoordIndex;
-		std::vector<shared_ptr<IfcPositiveInteger> >			m_PnIndex;					//optional
+		List2D<double>									m_Normals;					//optional, IfcParameterValue
+		shared_ptr<IfcBoolean>							m_Closed;					//optional
+		List2D<int>										m_CoordIndex;				//IfcPositiveInteger
+		std::vector<int>								m_PnIndex;					//optional, IfcPositiveInteger
 	};
 }

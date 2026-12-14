@@ -15,338 +15,297 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
+#include <algorithm>
 #include <cmath>
-#include <string>
-#include <sstream>
-#include <vector>
-#include <map>
-#include "ifcpp/model/GlobalDefines.h"
-#include "ifcpp/model/BuildingObject.h"
+#include <cstdint>
+#include <iterator>
+
+#include <external/utf8.h>
 #include "WriterUtil.h"
 
-void appendRealWithoutTrailingZeros(std::stringstream& stream, const double number, size_t precision)
+#ifndef __cpp_lib_to_chars
+#include <locale>
+#include <sstream>
+#endif
+
+#ifdef __cpp_lib_to_chars
+//\brief Shortest text that is converted back to the same number
+static char* formatReal( char* begin, char* end, double value, bool scientific )
 {
-	std::ostringstream temp;
-	temp.imbue(std::locale("C"));
-	temp.precision(precision);
-	temp << std::fixed << number;
-	std::string str = temp.str();
-	size_t pos_dot = str.find_last_of('.');
-	if (pos_dot != std::string::npos)
-	{
-		// 1.000 -> 1.
-		size_t pos_last_non_zero = str.find_last_not_of('0');
-		if (pos_last_non_zero != std::string::npos && pos_last_non_zero >= pos_dot)
-		{
-			str.erase(pos_last_non_zero + 1, std::string::npos);
-		}
-	}
-	stream << str;
+	return std::to_chars( begin, end, value, scientific ? std::chars_format::scientific : std::chars_format::fixed ).ptr;
 }
 
-void writeIntList(std::stringstream& stream, const std::vector<int>& vec)
+static char* formatReal( char* begin, char* end, double value, bool scientific, int precision )
 {
-	// example: (3,23,039)
-	if (vec.size() == 0)
-	{
-		stream << "$";
-		return;
-	}
-	stream << "(";
-	for (size_t ii = 0; ii < vec.size(); ++ii)
-	{
-		if (ii > 0)
-		{
-			stream << ",";
-		}
-
-		stream << vec[ii];
-	}
-	stream << ")";
+	return std::to_chars( begin, end, value, scientific ? std::chars_format::scientific : std::chars_format::fixed, precision ).ptr;
+}
+#else
+static char* formatReal( char* begin, char* end, double value, bool scientific, int precision )
+{
+	std::ostringstream stream;
+	stream.imbue( std::locale::classic() );
+	stream.precision( precision );
+	stream << ( scientific ? std::scientific : std::fixed ) << value;
+	const std::string str = stream.str();
+	return std::copy_n( str.data(), std::min<size_t>( str.size(), end - begin ), begin );
 }
 
-void writeIntList2D(std::stringstream& stream, const std::vector<std::vector<int> >& vec)
+static char* formatReal( char* begin, char* end, double value, bool scientific )
 {
-	// example: ((1,2,4),(3,23,039),(938,3,-3,6))
-	if (vec.size() == 0)
+	return formatReal( begin, end, value, scientific, scientific ? 16 : 17 );
+}
+#endif
+
+void writeReal( StepStream& stream, double value, size_t precision )
+{
+	if( !std::isfinite( value ) )
 	{
-		stream << "$";
+		// NaN and infinity can not be represented in STEP
+		stream << '$';
 		return;
 	}
 
-	stream << "(";
-	for (size_t ii = 0; ii < vec.size(); ++ii)
+	// without exponent, there are up to 17 digits before the decimal point and 22 behind it
+	char text[64];
+	const double value_abs = std::abs( value );
+	const bool scientific = value != 0 && ( value_abs < 1.e-5 || value_abs >= 1.e17 );
+	char* text_end = formatReal( text, text + sizeof( text ), value, scientific );
+	char* mantissa_end = scientific ? std::find( text, text_end, 'e' ) : text_end;
+	char* dot = std::find( text, mantissa_end, '.' );
+	if( mantissa_end - dot > static_cast<ptrdiff_t>( precision ) + 1 )
 	{
-		const std::vector<int>& inner_vec = vec[ii];
-		if (ii > 0)
-		{
-			stream << ",";
-		}
-		writeIntList(stream, inner_vec);
+		text_end = formatReal( text, text + sizeof( text ), value, scientific, static_cast<int>( precision ) );
+		mantissa_end = scientific ? std::find( text, text_end, 'e' ) : text_end;
+		dot = std::find( text, mantissa_end, '.' );
 	}
-	stream << ")";
+
+	char* digits_end = mantissa_end;
+	if( dot != mantissa_end )
+	{
+		// 1.500 -> 1.5, 1.000 -> 1.
+		while( digits_end[-1] == '0' ) { --digits_end; }
+	}
+	stream << std::string_view( text, digits_end - text );
+	if( dot == mantissa_end )
+	{
+		// a decimal point is required in STEP
+		stream << '.';
+	}
+	if( scientific )
+	{
+		stream << 'E' << std::string_view( mantissa_end + 1, text_end - mantissa_end - 1 );
+	}
 }
 
-void writeIntList3D(std::stringstream& stream, const std::vector<std::vector<std::vector<int> > >& vec)
+void writeBool( StepStream& stream, bool value )
 {
-	// example: ((1,2,4),(3,23,39),(938,3,-35,6))
-	if (vec.size() == 0)
+	stream << ( value ? ".T." : ".F." );
+}
+
+void writeLogical( StepStream& stream, LogicalEnum value )
+{
+	stream << ( value == LOGICAL_TRUE ? ".T." : value == LOGICAL_FALSE ? ".F." : ".U." );
+}
+
+void writeBinary( StepStream& stream, const std::string& value )
+{
+	stream << '"' << value << '"';
+}
+
+void writeEnum( StepStream& stream, const std::string_view* enum_names, size_t num_enum_names, int value )
+{
+	if( value < 0 || static_cast<size_t>( value ) >= num_enum_names )
 	{
-		stream << "$";
+		stream << '$';
 		return;
 	}
-
-	stream << "(";
-	for (size_t ii = 0; ii < vec.size(); ++ii)
-	{
-		const std::vector<std::vector<int> >& inner_vec = vec[ii];
-		if (ii > 0)
-		{
-			stream << ",";
-		}
-		writeIntList2D(stream, inner_vec);
-	}
-	stream << ")";
+	stream << '.' << enum_names[value] << '.';
 }
 
-void writeRealList(std::stringstream& stream, const std::vector<double>& vec, bool optionalAttribute, size_t precision)
+void writeReference( StepStream& stream, const BuildingEntity* entity, char undefined_arg )
 {
-	// example: (3,23,039)
-	if (vec.size() == 0)
+	if( entity )
 	{
-		if (optionalAttribute)
-		{
-			stream << "$";
-		}
-		else
-		{
-			stream << "()";
-		}
+		stream << '#' << entity->m_tag;
+	}
+	else
+	{
+		stream << undefined_arg;
+	}
+}
+
+void writeEmptyList( StepStream& stream, bool optional_attribute )
+{
+	stream << ( optional_attribute ? "$" : "()" );
+}
+
+static void writeNumber( StepStream& stream, int value, size_t /*precision*/ )
+{
+	stream << value;
+}
+
+static void writeNumber( StepStream& stream, double value, size_t precision )
+{
+	writeReal( stream, value, precision );
+}
+
+//\brief Writes for example (38.5,-1.2,4.)
+template<typename NumberList>
+static void writeNumbers( StepStream& stream, const NumberList& vec, bool optional_attribute, size_t precision )
+{
+	if( vec.empty() )
+	{
+		writeEmptyList( stream, optional_attribute );
 		return;
 	}
-	stream << "(";
-	for (size_t ii = 0; ii < vec.size(); ++ii)
+	for( size_t ii = 0; ii < vec.size(); ++ii )
 	{
-		if (ii > 0)
-		{
-			stream << ",";
-		}
-
-		appendRealWithoutTrailingZeros(stream, vec[ii], precision);
+		stream << ( ii == 0 ? '(' : ',' );
+		writeNumber( stream, vec[ii], precision );
 	}
-	stream << ")";
+	stream << ')';
 }
 
-void writeRealArray3(std::stringstream& stream, const double(&vec)[3], bool optionalAttribute, size_t precision)
+//\brief Writes for example ((38,12,4),(38,1,346),(1,1,0))
+template<typename T>
+static void writeNumbers( StepStream& stream, const List2D<T>& vec, bool optional_attribute, size_t precision )
 {
-	// example: (3,23,039)
-	if (std::isnan(vec[0]) || std::isnan(vec[1]))
+	if( vec.empty() )
 	{
-		// less than 2 values are not allowed
-		if (optionalAttribute)
-		{
-			stream << "$";
-		}
-		else
-		{
-			stream << "()";
-		}
-
+		writeEmptyList( stream, optional_attribute );
 		return;
 	}
-	stream << "(";
-	appendRealWithoutTrailingZeros(stream, vec[0], precision);
-	stream << ",";
-	appendRealWithoutTrailingZeros(stream, vec[1], precision);
-
-	if (!std::isnan(vec[2]))
+	for( size_t ii = 0; ii < vec.size(); ++ii )
 	{
-		stream << ",";
-		appendRealWithoutTrailingZeros(stream, vec[2], precision);
+		stream << ( ii == 0 ? '(' : ',' );
+		writeNumbers( stream, vec[ii], false, precision );
 	}
-
-	stream << ")";
+	stream << ')';
 }
 
-void writeRealList2D(std::stringstream& stream, const std::vector<std::vector<double> >& vec, bool optionalAttribute, size_t precision)
+void writeNumberList( StepStream& stream, const std::vector<int>& vec, bool optional_attribute, size_t precision )
 {
-	// example: ((1,2,4),(3,23,039),(938,3,-3,6))
-	if (vec.size() == 0)
-	{
-		//stream << "$";
-		if (optionalAttribute)
-		{
-			stream << "$";
-		}
-		else
-		{
-			stream << "()";
-		}
-		return;
-	}
-
-	stream << "(";
-	for (size_t ii = 0; ii < vec.size(); ++ii)
-	{
-		const std::vector<double>& inner_vec = vec[ii];
-		if (ii > 0)
-		{
-			stream << ",";
-		}
-		writeRealList(stream, inner_vec, false, precision);
-	}
-	stream << ")";
+	writeNumbers( stream, vec, optional_attribute, precision );
 }
 
-void writeRealList3D(std::stringstream& stream, const std::vector<std::vector<std::vector<double> > >& vec, size_t precision)
+void writeNumberList( StepStream& stream, const std::vector<double>& vec, bool optional_attribute, size_t precision )
 {
-	// example: ((1,2,4),(3,23,39),(938,3,-35,6))
-	if (vec.size() == 0)
-	{
-		stream << "$";
-		return;
-	}
-
-	stream << "(";
-	for (size_t ii = 0; ii < vec.size(); ++ii)
-	{
-		const std::vector<std::vector<double> >& inner_vec = vec[ii];
-		if (ii > 0)
-		{
-			stream << ",";
-		}
-		writeRealList2D(stream, inner_vec, false, precision);
-	}
-	stream << ")";
+	writeNumbers( stream, vec, optional_attribute, precision );
 }
 
-void writeStepParameterDouble( double value, std::stringstream& stream, const std::string& classIDstr, bool is_select_type, size_t precision )
+void writeNumberList( StepStream& stream, const List2D<int>& vec, bool optional_attribute, size_t precision )
 {
-	if( std::isnan(value) )
-	{
-		stream << "$";
-		return;
-	}
-
-	if( is_select_type ) 
-	{
-		//std::string classIDstr = IFC4X3::EntityFactory::getStringForClassID(classID);
-		//std::transform(classIDstr.begin(), classIDstr.end(), classIDstr.begin(), [](char c) {return std::toupper(c); });
-		stream << classIDstr << "(";     // for example "IFCLABEL(";
-	}
-	//stream << "'" << encodeStepString( m_value ) << "'";
-	appendRealWithoutTrailingZeros( stream, value, precision );
-	if( is_select_type ) { stream << ")"; }
+	writeNumbers( stream, vec, optional_attribute, precision );
 }
 
-std::string encodeStepString( const std::string& str )
+void writeNumberList( StepStream& stream, const List2D<double>& vec, bool optional_attribute, size_t precision )
 {
-	char* stream_pos = const_cast<char*>(str.c_str());
-	std::string result_str;
-	std::string beginUnicodeTag = "\\X2\\";
-	std::string endUnicodeTag = "\\X0\\";
-	bool hasOpenedUnicodeTag = false;
+	writeNumbers( stream, vec, optional_attribute, precision );
+}
 
-	auto closeUnicodeBlockIfOpened = [&]
+void writeNumberList( StepStream& stream, const double( &vec )[3], bool optional_attribute, size_t precision )
+{
+	const double* const numbers_end = std::find_if( std::begin( vec ), std::end( vec ), []( double value ) { return std::isnan( value ); } );
+	writeNumbers( stream, List2DRow<const double>( vec, numbers_end - vec ), optional_attribute, precision );
+}
+
+static bool needsEncoding( char c )
+{
+	// control characters, apostrophe, backslash, and everything that is not ASCII
+	return static_cast<unsigned char>( c ) < 32 || c == '\'' || c == '\\' || static_cast<unsigned char>( c ) >= 127;
+}
+
+static void appendHex( std::string& target, uint32_t value, int num_digits )
+{
+	for( int shift = 4*( num_digits - 1 ); shift >= 0; shift -= 4 )
 	{
-		if( hasOpenedUnicodeTag )
-		{
-			result_str += endUnicodeTag;
-			hasOpenedUnicodeTag = false;
-		}
-	};
+		target.push_back( "0123456789ABCDEF"[( value >> shift ) & 0xF] );
+	}
+}
 
-	while( *stream_pos != '\0' )
-	{
-		char append_char = *stream_pos;
-		if( append_char == 10 )
+static void appendEncodedString( std::string& target, const std::string& str )
+{
+	bool in_unicode_block = false;
+	const auto endUnicodeBlock = [&]()
 		{
-			closeUnicodeBlockIfOpened();
-			// encode new line
-			result_str.append( "\\X\\0A" );
-		}
-		else if( append_char == 13 )
-		{
-			closeUnicodeBlockIfOpened();
-			// encode carriage return
-			result_str.append( "\\X\\0D" );
-		}
-		else if( append_char == 39 )
-		{
-			closeUnicodeBlockIfOpened();
-			// encode apostrophe
-			result_str.append( "\\X\\27" );
-		}
-		else if( append_char == 92 )
-		{
-			closeUnicodeBlockIfOpened();
-			// encode backslash
-			result_str.append( "\\\\" );
-		}
-		else if( append_char >= 32 && append_char < 127 )
-		{
-			closeUnicodeBlockIfOpened();
-			result_str.push_back( static_cast<char>(append_char) );
-		}
-		else if( append_char > 0 && append_char < 128 )
-		{
-			// other control characters, for example TAB, are not allowed unencoded in a STEP string
-			closeUnicodeBlockIfOpened();
-			char temporary[8];
-			sprintf( temporary, "\\X\\%02X", static_cast<unsigned int>(append_char) );
-			result_str += temporary;
-		}
-		else
-		{
-			// strings are UTF-8: decode the sequence to one code point. Bytes that are not valid UTF-8 are kept as ISO 8859-1 characters
-			const unsigned char lead = static_cast<unsigned char>(append_char);
-			size_t num_bytes = 1;
-			uint32_t code_point = lead;
-			if( lead >= 0xC2 && lead <= 0xDF ) { num_bytes = 2; code_point = lead & 0x1F; }
-			else if( lead >= 0xE0 && lead <= 0xEF ) { num_bytes = 3; code_point = lead & 0x0F; }
-			else if( lead >= 0xF0 && lead <= 0xF4 ) { num_bytes = 4; code_point = lead & 0x07; }
-
-			for( size_t ii = 1; ii < num_bytes; ++ii )
+			if( in_unicode_block )
 			{
-				const unsigned char continuation = static_cast<unsigned char>(stream_pos[ii]);
-				if( (continuation & 0xC0) != 0x80 )
-				{
-					num_bytes = 1;
-					break;
-				}
-				code_point = (code_point << 6) | (continuation & 0x3F);
+				target.append( "\\X0\\" );
+				in_unicode_block = false;
+			}
+		};
+
+	std::string::const_iterator position = str.begin();
+	while( position != str.end() )
+	{
+		const unsigned char c = static_cast<unsigned char>( *position );
+		if( c >= 128 )
+		{
+			uint32_t code_point = 0;
+			if( utf8::internal::validate_next( position, str.end(), code_point ) != utf8::internal::UTF8_OK )
+			{
+				// not valid UTF-8, so it is treated as ISO 8859-1
+				code_point = c;
+				++position;
 			}
 
-			const uint32_t min_code_point[5] = { 0, 0, 0x80, 0x800, 0x10000 };
-			if( num_bytes == 1 || code_point < min_code_point[num_bytes] || (code_point >= 0xD800 && code_point <= 0xDFFF) || code_point > 0x10FFFF )
-			{
-				num_bytes = 1;
-				code_point = lead;
-			}
-
-			char temporary[20];
 			if( code_point <= 0xFFFF )
 			{
-				if( !hasOpenedUnicodeTag )
+				if( !in_unicode_block )
 				{
-					result_str += beginUnicodeTag;
-					hasOpenedUnicodeTag = true;
+					target.append( "\\X2\\" );
+					in_unicode_block = true;
 				}
-				sprintf( temporary, "%04X", static_cast<unsigned int>(code_point) );
-				result_str += temporary;
+				appendHex( target, code_point, 4 );
 			}
 			else
 			{
 				// characters outside the BMP have no two-octet representation
-				closeUnicodeBlockIfOpened();
-				sprintf( temporary, "\\X4\\%08X\\X0\\", static_cast<unsigned int>(code_point) );
-				result_str += temporary;
+				endUnicodeBlock();
+				target.append( "\\X4\\" );
+				appendHex( target, code_point, 8 );
+				target.append( "\\X0\\" );
 			}
-			stream_pos += num_bytes - 1;
+			continue;
 		}
-		++stream_pos;
-	}
 
-	closeUnicodeBlockIfOpened();
-	return result_str;
+		endUnicodeBlock();
+		if( c == '\\' )
+		{
+			target.append( "\\\\" );
+		}
+		else if( needsEncoding( *position ) )
+		{
+			// for example line break: \X\0A, apostrophe: \X\27
+			target.append( "\\X\\" );
+			appendHex( target, c, 2 );
+		}
+		else
+		{
+			target.push_back( *position );
+		}
+		++position;
+	}
+	endUnicodeBlock();
+}
+
+std::string encodeStepString( const std::string& str )
+{
+	std::string result;
+	appendEncodedString( result, str );
+	return result;
+}
+
+void writeString( StepStream& stream, const std::string& value )
+{
+	stream << '\'';
+	if( std::any_of( value.begin(), value.end(), needsEncoding ) )
+	{
+		appendEncodedString( stream.m_buffer, value );
+	}
+	else
+	{
+		stream << value;
+	}
+	stream << '\'';
 }

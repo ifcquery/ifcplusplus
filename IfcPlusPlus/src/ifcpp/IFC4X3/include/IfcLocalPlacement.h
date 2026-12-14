@@ -3,35 +3,32 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
+#include "IfcAxis2Placement.h"
 #include "IfcObjectPlacement.h"
 namespace IFC4X3
 {
-	class IFCQUERY_EXPORT IfcAxis2Placement;
 	//ENTITY
 	class IFCQUERY_EXPORT IfcLocalPlacement : public IfcObjectPlacement
 	{
 	public:
 		IfcLocalPlacement() = default;
-		IfcLocalPlacement( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 2; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 2624227202; }
+		IfcLocalPlacement( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 2624227202; }
+		const char* getStepClassName() const override { return "IFCLOCALPLACEMENT"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 2; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcObjectPlacement -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcObjectPlacement>				m_PlacementRelTo;			//optional
+		//  shared_ptr<IfcObjectPlacement>		m_PlacementRelTo;			//optional
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcProduct> >			m_PlacesObject_inverse;
-		//  std::vector<weak_ptr<IfcObjectPlacement> >	m_ReferencedByPlacements_inverse;
+		//  WeakPtrVector<IfcProduct>			m_PlacesObject_inverse;
+		//  WeakPtrVector<IfcObjectPlacement>	m_ReferencedByPlacements_inverse;
 
 		// IfcLocalPlacement -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcAxis2Placement>				m_RelativePlacement;
+		shared_ptr<IfcAxis2Placement>		m_RelativePlacement;
 	};
 }

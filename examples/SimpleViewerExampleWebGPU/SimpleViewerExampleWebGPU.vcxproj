@@ -1,0 +1,131 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="ReleaseWithDebugInfo|x64">
+      <Configuration>ReleaseWithDebugInfo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{4C5D0E7B-62A9-4E35-9F1E-7B0C3D8A51F2}</ProjectGuid>
+    <RootNamespace>SimpleViewerExampleWebGPU</RootNamespace>
+    <Keyword>QtVS_v304</Keyword>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <QtMsBuild Condition="'$(QtMsBuild)'=='' or !Exists('$(QtMsBuild)\qt.targets')">$(MSBuildProjectDirectory)\QtMsBuild</QtMsBuild>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'!='Debug'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Target Name="QtMsBuildNotFound" BeforeTargets="CustomBuild;ClCompile" Condition="!Exists('$(QtMsBuild)\qt.targets') or !Exists('$(QtMsBuild)\qt.props')">
+    <Error Text="The Qt Visual Studio Tools are not installed. They are needed for this project, the alternative is the CMakeLists.txt in the root folder" />
+  </Target>
+  <Target Name="WgpuNativeNotFound" BeforeTargets="CustomBuild;ClCompile" Condition="!Exists('wgpu-native\include\webgpu\webgpu.h')">
+    <Error Text="The folder wgpu-native is missing. The library for WebGPU can be downloaded, see README.md in the root folder" />
+  </Target>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="..\..\IfcPlusPlus\IfcPlusPlus.props" />
+  </ImportGroup>
+  <Import Project="$(QtMsBuild)\qt_defaults.props" Condition="Exists('$(QtMsBuild)\qt_defaults.props')" />
+  <PropertyGroup>
+    <OutDir>bin\</OutDir>
+    <IntDir>bin\$(Configuration)\</IntDir>
+    <TargetName Condition="'$(Configuration)'=='Debug'">$(ProjectName)d</TargetName>
+    <CopyCppRuntimeToOutputDir Condition="'$(Configuration)'!='Debug'">true</CopyCppRuntimeToOutputDir>
+  </PropertyGroup>
+  <PropertyGroup Label="QtSettings">
+    <QtInstall>$(DefaultQtVersion)</QtInstall>
+    <QtModules>core;gui;widgets</QtModules>
+    <QtBuildConfig Condition="'$(Configuration)'=='Debug'">debug</QtBuildConfig>
+    <QtBuildConfig Condition="'$(Configuration)'!='Debug'">release</QtBuildConfig>
+  </PropertyGroup>
+  <Import Project="$(QtMsBuild)\qt.props" Condition="Exists('$(QtMsBuild)\qt.props')" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <AdditionalIncludeDirectories>src;..\SimpleViewerExampleQt\src;wgpu-native\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <TreatAngleIncludeAsExternal>true</TreatAngleIncludeAsExternal>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <DebugInformationFormat Condition="'$(Configuration)'!='Release'">ProgramDatabase</DebugInformationFormat>
+      <DebugInformationFormat Condition="'$(Configuration)'=='Release'">None</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem Condition="'$(Configuration)'=='Release'">Windows</SubSystem>
+      <SubSystem Condition="'$(Configuration)'!='Release'">Console</SubSystem>
+      <GenerateDebugInformation Condition="'$(Configuration)'=='Release'">false</GenerateDebugInformation>
+      <AdditionalLibraryDirectories>wgpu-native\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>wgpu_native.dll.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src\IfcPlusPlusSystem.cpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\ModelLoader.cpp" />
+    <ClCompile Include="src\ModelWriter.cpp" />
+    <ClCompile Include="src\cmd\CmdRemoveSelectedObjects.cpp" />
+    <ClCompile Include="..\SimpleViewerExampleQt\src\gui\EntityAttributeWidget.cpp" />
+    <ClCompile Include="..\SimpleViewerExampleQt\src\gui\IfcTreeWidget.cpp" />
+    <ClCompile Include="src\gui\MainWindow.cpp" />
+    <ClCompile Include="..\SimpleViewerExampleQt\src\gui\OpenFileWidget.cpp" />
+    <ClCompile Include="..\SimpleViewerExampleQt\src\gui\SettingsWidget.cpp" />
+    <ClCompile Include="src\viewer\Camera.cpp" />
+    <ClCompile Include="src\viewer\IntersectionHandler.cpp" />
+    <ClCompile Include="src\viewer\Renderer.cpp" />
+    <ClCompile Include="src\viewer\SceneBuilder.cpp" />
+    <ClCompile Include="src\viewer\ViewController.cpp" />
+    <ClCompile Include="src\viewer\ViewerWidget.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <QtMoc Include="src\IfcPlusPlusSystem.h" />
+    <QtMoc Include="src\ModelLoader.h" />
+    <ClInclude Include="src\ModelWriter.h" />
+    <ClInclude Include="src\ViewerModel.h" />
+    <ClInclude Include="src\cmd\CmdRemoveSelectedObjects.h" />
+    <QtMoc Include="..\SimpleViewerExampleQt\src\gui\EntityAttributeWidget.h" />
+    <QtMoc Include="..\SimpleViewerExampleQt\src\gui\IfcTreeWidget.h" />
+    <QtMoc Include="src\gui\MainWindow.h" />
+    <QtMoc Include="..\SimpleViewerExampleQt\src\gui\OpenFileWidget.h" />
+    <QtMoc Include="..\SimpleViewerExampleQt\src\gui\SettingsWidget.h" />
+    <ClInclude Include="src\viewer\Camera.h" />
+    <ClInclude Include="src\viewer\IntersectionHandler.h" />
+    <ClInclude Include="src\viewer\Renderer.h" />
+    <ClInclude Include="src\viewer\SceneBuilder.h" />
+    <ClInclude Include="src\viewer\SceneData.h" />
+    <QtMoc Include="src\viewer\ViewController.h" />
+    <QtMoc Include="src\viewer\ViewerWidget.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <QtRcc Include="..\SimpleViewerExampleQt\Resources\ifcplusplus.qrc" />
+    <QtRcc Include="Resources\viewer.qrc" />
+    <None Include="Resources\shaders.wgsl" />
+    <None Include="..\SimpleViewerExampleQt\Resources\styles.css" />
+    <ResourceCompile Include="..\SimpleViewerExampleQt\Resources\appicon.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="wgpu-native\lib\wgpu_native.dll">
+      <Link>wgpu_native.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\IfcPlusPlus\IfcPlusPlus.vcxproj">
+      <Project>{9700AD93-4F6B-484A-BA34-FC4C97E5C645}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="$(QtMsBuild)\qt.targets" Condition="Exists('$(QtMsBuild)\qt.targets')" />
+</Project>

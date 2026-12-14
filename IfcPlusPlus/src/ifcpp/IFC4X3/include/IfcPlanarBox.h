@@ -3,40 +3,37 @@
 #include "ifcpp/model/GlobalDefines.h"
 #include "ifcpp/model/BasicTypes.h"
 #include "ifcpp/model/BuildingObject.h"
+#include "IfcAxis2Placement.h"
 #include "IfcPlanarExtent.h"
 namespace IFC4X3
 {
-	class IFCQUERY_EXPORT IfcAxis2Placement;
 	//ENTITY
 	class IFCQUERY_EXPORT IfcPlanarBox : public IfcPlanarExtent
 	{
 	public:
 		IfcPlanarBox() = default;
-		IfcPlanarBox( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 3; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 603570806; }
+		IfcPlanarBox( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 603570806; }
+		const char* getStepClassName() const override { return "IFCPLANARBOX"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 3; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcRepresentationItem -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcPresentationLayerAssignment> >	m_LayerAssignment_inverse;
-		//  std::vector<weak_ptr<IfcStyledItem> >					m_StyledByItem_inverse;
+		//  WeakPtrVector<IfcPresentationLayerAssignment>	m_LayerAssignment_inverse;
+		//  WeakPtrVector<IfcStyledItem>					m_StyledByItem_inverse;
 
 		// IfcGeometricRepresentationItem -----------------------------------------------------------
 
 		// IfcPlanarExtent -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcLengthMeasure>							m_SizeInX;
-		//  shared_ptr<IfcLengthMeasure>							m_SizeInY;
+		//  shared_ptr<IfcLengthMeasure>					m_SizeInX;
+		//  shared_ptr<IfcLengthMeasure>					m_SizeInY;
 
 		// IfcPlanarBox -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcAxis2Placement>							m_Placement;
+		shared_ptr<IfcAxis2Placement>					m_Placement;
 	};
 }

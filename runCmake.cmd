@@ -1,5 +1,5 @@
 rem Configure
-cmake -S . -B build
+cmake -S . -B build || exit /b 1
 
 rem Build the binaries
-cmake --build build --config Release
+cmake --build build --config Release --parallel 8

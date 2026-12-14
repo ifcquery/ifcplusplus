@@ -17,9 +17,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
+#include <istream>
+#include <string>
+#include <string_view>
 #include "ifcpp/model/BasicTypes.h"
-#include "ifcpp/model/BuildingObject.h"
 #include "ifcpp/model/BuildingModel.h"
+#include "ifcpp/model/BuildingObject.h"
 #include "ifcpp/model/StatusCallback.h"
 
 class IFCQUERY_EXPORT ReaderSTEP : public StatusCallback
@@ -27,14 +30,29 @@ class IFCQUERY_EXPORT ReaderSTEP : public StatusCallback
 public:
 	ReaderSTEP();
 	~ReaderSTEP() override;
-	void readHeader( std::istream& in, shared_ptr<BuildingModel>& target_model );
-	void readData( std::istream& in, std::streampos file_end_pos, shared_ptr<BuildingModel>& model );
-	
-	/*\brief Opens the given file, reads the content, and puts the entities into target_model.
-	  \param[in] file_path Absolute path of the file to read.
+
+	/*\brief Opens the given file, reads the content, and adds the entities to targetModel. To read it into an empty model, call targetModel->clearIfcModel() before.
+	  Errors are reported with messageCallback.
+	  \param[in] filePath Absolute path of the file to read: .ifc, .ifcZIP or .zip. The path can be encoded in UTF-8, or in the encoding of the operating system.
 	**/
 	void loadModelFromFile( const std::string& filePath, shared_ptr<BuildingModel>& targetModel );
+
+	/*\brief Same as loadModelFromFile, for a stream with the content of an .ifc file
+	  \param[in] file_end_pos Position of the end in the stream. It is only used to allocate memory, so a wrong value is not an error.
+	**/
 	void loadModelFromStream( std::istream& content, std::streampos file_end_pos, shared_ptr<BuildingModel>& targetModel );
-	void readSingleStepLine(	const std::string& line, std::pair<std::string, shared_ptr<BuildingEntity> >& target_read_object );
-	void readEntityArguments(	std::vector<std::pair<std::string, shared_ptr<BuildingEntity> > >& vec_entities, const std::unordered_map<int, shared_ptr<BuildingEntity> >& map, shared_ptr<BuildingModel>& targetModel );
+
+	//\brief Same as loadModelFromFile, for the content of an .ifc file in memory
+	void loadModelFromBuffer( std::string_view content, shared_ptr<BuildingModel>& targetModel );
+
+	//\brief Reads only the header section, for example to show the IFC version of a file without loading it
+	void readHeader( std::istream& in, shared_ptr<BuildingModel>& target_model );
+
+	//\brief Reads all entities, after the header section has been read
+	void readData( std::istream& in, std::streampos file_end_pos, shared_ptr<BuildingModel>& model );
+
+private:
+	size_t readHeader( std::string_view content, BuildingModel& model );
+	void readData( std::string_view data, BuildingModel& model );
+	bool isReadingCanceled( BuildingModel& model );
 };

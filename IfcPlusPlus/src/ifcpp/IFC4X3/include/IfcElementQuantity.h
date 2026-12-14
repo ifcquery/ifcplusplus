@@ -13,40 +13,37 @@ namespace IFC4X3
 	{
 	public:
 		IfcElementQuantity() = default;
-		IfcElementQuantity( int id );
-		virtual void getStepLine( std::stringstream& stream, size_t precision ) const;
-		virtual void getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const;
-		virtual void readStepArguments( const std::vector<std::string>& args, const BuildingModelMapType<int,shared_ptr<BuildingEntity> >& map, std::stringstream& errorStream, std::unordered_set<int>& entityIdNotFound );
-		virtual void setInverseCounterparts( shared_ptr<BuildingEntity> ptr_self );
-		virtual uint8_t getNumAttributes() const { return 6; }
-		virtual void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void getAttributesInverse( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const;
-		virtual void unlinkFromInverseCounterparts();
-		virtual uint32_t classID() const { return 1883228015; }
+		IfcElementQuantity( int id ) { m_tag = id; }
+		uint32_t classID() const override { return 1883228015; }
+		const char* getStepClassName() const override { return "IFCELEMENTQUANTITY"; }
+		void writeAttributes( StepStream& stream, size_t precision ) const override;
+		void readAttributes( const std::vector<std::string_view>& args, StepReadContext& context ) override;
+		uint8_t getNumAttributes() const override { return 6; }
+		void getAttributes( std::vector<std::pair<std::string, shared_ptr<BuildingObject> > >& vec_attributes ) const override;
 
 		// IfcRoot -----------------------------------------------------------
 		// attributes:
-		//  shared_ptr<IfcGloballyUniqueId>						m_GlobalId;
-		//  shared_ptr<IfcOwnerHistory>							m_OwnerHistory;				//optional
-		//  shared_ptr<IfcLabel>								m_Name;						//optional
-		//  shared_ptr<IfcText>									m_Description;				//optional
+		//  shared_ptr<IfcGloballyUniqueId>					m_GlobalId;
+		//  shared_ptr<IfcOwnerHistory>						m_OwnerHistory;				//optional
+		//  shared_ptr<IfcLabel>							m_Name;						//optional
+		//  shared_ptr<IfcText>								m_Description;				//optional
 
 		// IfcPropertyDefinition -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcRelDeclares> >				m_HasContext_inverse;
-		//  std::vector<weak_ptr<IfcRelAssociates> >			m_HasAssociations_inverse;
+		//  WeakPtrVector<IfcRelDeclares>					m_HasContext_inverse;
+		//  WeakPtrVector<IfcRelAssociates>					m_HasAssociations_inverse;
 
 		// IfcPropertySetDefinition -----------------------------------------------------------
 		// inverse attributes:
-		//  std::vector<weak_ptr<IfcTypeObject> >				m_DefinesType_inverse;
-		//  std::vector<weak_ptr<IfcRelDefinesByTemplate> >		m_IsDefinedBy_inverse;
-		//  std::vector<weak_ptr<IfcRelDefinesByProperties> >	m_DefinesOccurrence_inverse;
+		//  WeakPtrVector<IfcTypeObject>					m_DefinesType_inverse;
+		//  WeakPtrVector<IfcRelDefinesByTemplate>			m_IsDefinedBy_inverse;
+		//  WeakPtrVector<IfcRelDefinesByProperties>		m_DefinesOccurrence_inverse;
 
 		// IfcQuantitySet -----------------------------------------------------------
 
 		// IfcElementQuantity -----------------------------------------------------------
 		// attributes:
-		shared_ptr<IfcLabel>								m_MethodOfMeasurement;		//optional
-		std::vector<shared_ptr<IfcPhysicalQuantity> >		m_Quantities;
+		shared_ptr<IfcLabel>							m_MethodOfMeasurement;		//optional
+		std::vector<shared_ptr<IfcPhysicalQuantity> >	m_Quantities;
 	};
 }

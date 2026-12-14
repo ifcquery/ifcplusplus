@@ -15,293 +15,279 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
-#include <stdlib.h>
-#include <sstream>
-#include <osgGA/GUIEventAdapter>
-#include <osgGA/OrbitManipulator>
-#include <osgViewer/View>
-#include <osgViewer/ViewerEventHandlers>
-#include <osgViewer/Renderer>
-#include <osg/AnimationPath>
-#include <osg/LightModel>
-#include <osg/LineStipple>
-#include <osg/MatrixTransform>
-#include <osgViewer/CompositeViewer>
-#include <QtCore/qglobal.h>
-#include <QtWidgets/QVBoxLayout>
-#include <QtWidgets/QLabel>
-#include <QtGui/QKeyEvent>
-
+#include <algorithm>
+#include <cmath>
+#include <QApplication>
+#include <QMouseEvent>
+#include <osg/GLObjects>
 #include "IfcPlusPlusSystem.h"
-#include "IntersectionHandler.h"
-#include "Orbit3DManipulator.h"
-#include "GraphicsWindowQt.h"
 #include "ViewController.h"
 #include "ViewerWidget.h"
 
-ViewerWidget::ViewerWidget(IfcPlusPlusSystem* sys, QWidget* parent ) : QWidget( parent )
+namespace
 {
-	m_system = sys;
-	m_parent = parent;
-	m_shinyness = 35.0;
-	m_material_default = new osg::Material();
-	float r = 90.6f / 175.f;
-	float g = 91.1f / 175.f;
-	float b = 84.1f / 175.f;
-	m_material_default->setAmbient( osg::Material::FRONT_AND_BACK, osg::Vec4f(r, g, b, 1.0f ) );
-	m_material_default->setDiffuse( osg::Material::FRONT_AND_BACK, osg::Vec4(r, g, b, 1.0f ) );
-	m_material_default->setSpecular( osg::Material::FRONT_AND_BACK, osg::Vec4f(r, g, b, 1.0f ) );
-	m_material_default->setShininess( osg::Material::FRONT_AND_BACK, m_shinyness );
-	m_material_default->setColorMode( osg::Material::SPECULAR );
+	constexpr double FIELD_OF_VIEW = 30.0/180.0*osg::PI;	// vertical
+	constexpr double SNAP_DISTANCE = 8.0;					// pixels
+}
 
-	osg::ref_ptr<osg::LightModel> light_model = new osg::LightModel();
-	light_model->setTwoSided( true );
-	light_model->setAmbientIntensity( osg::Vec4f( r, g, b, 0.6f ) );
-	sys->getViewController()->getRootNode()->getOrCreateStateSet()->setAttribute( light_model );
+ViewerWidget::ViewerWidget( IfcPlusPlusSystem* system, QWidget* parent ) : QOpenGLWidget( parent ), m_system( system )
+{
+	QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+	format.setDepthBufferSize( 24 );
+	format.setSamples( 4 );
+	setFormat( format );
+	setMinimumSize( 150, 150 );
+	setMouseTracking( true );
+	setFocusPolicy( Qt::StrongFocus );
 
-	m_stateset_default = sys->getViewController()->getModelNode()->getOrCreateStateSet();
-	m_stateset_default->setAttribute( m_material_default, osg::StateAttribute::ON );
-
-	m_stateset_transparent = new osg::StateSet();
-	m_stateset_transparent->setAttribute( m_material_default, osg::StateAttribute::ON );
-	m_stateset_transparent->setMode( GL_BLEND, osg::StateAttribute::ON );
-	m_stateset_transparent->setRenderingHint( osg::StateSet::TRANSPARENT_BIN );
-	m_stateset_transparent->setRenderBinDetails( 11, "DepthSortedBin" );
-
-	osg::ref_ptr<osg::Material> material_selected = new osg::Material();
-	material_selected->setDiffuse( osg::Material::FRONT_AND_BACK, osg::Vec4f( 0.4f, 0.92f, 0.92f, 0.5f ) );
-	material_selected->setSpecular( osg::Material::FRONT_AND_BACK, osg::Vec4f( 0.3f, 0.35f, 0.3f, 1.0f ) );
-	material_selected->setShininess( osg::Material::FRONT_AND_BACK, m_shinyness );
-	material_selected->setColorMode( osg::Material::SPECULAR );
-	m_stateset_selected = new osg::StateSet();
-	m_stateset_selected->setAttribute( material_selected, osg::StateAttribute::OVERRIDE | osg::StateAttribute::ON );
-
+	// the scene is only painted if something has changed, see paintGL. The mouse is handled in this class, so the event handlers of OpenSceneGraph are not used
+	m_viewer = new osgViewer::Viewer();
+	m_graphics_window = m_viewer->setUpViewerAsEmbeddedInWindow( 0, 0, width(), height() );
+	m_viewer->getCamera()->setClearColor( osg::Vec4f( 0.92f, 0.93f, 0.94f, 1.f ) );
+	m_viewer->setSceneData( m_system->getViewController()->getRootNode() );
+	connect( m_system->getViewController(), &ViewController::signalSceneChanged, this, qOverload<>( &QWidget::update ) );
+	connect( m_system, &IfcPlusPlusSystem::signalModelChanged, this, [this]()
 	{
-		osg::ref_ptr<osg::Geode> geode = new osg::Geode();
-		geode->setName( "createCoordinateAxes::geode" );
-		osg::ref_ptr<osg::StateSet> stateset = geode->getOrCreateStateSet();
-		stateset->setMode( GL_LIGHTING, osg::StateAttribute::OFF );
-		float alpha = 0.5f;
-		m_system->getViewController()->getCoordinateAxesNode()->addChild( geode );
-
-		// positive axes
+		// delete the data of the previous model in the memory of the graphics card
+		if( isValid() )
 		{
-			osg::ref_ptr<osg::Geometry> geom = new osg::Geometry();
-			geode->addDrawable( geom );
-
-			osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array();
-			vertices->push_back( osg::Vec3f( 0.0, 0.0, 0.0 ) );
-			vertices->push_back( osg::Vec3f( 100, 0.0, 0.0 ) );
-
-			vertices->push_back( osg::Vec3f( 0.0, 0.0, 0.0 ) );
-			vertices->push_back( osg::Vec3f( 0.0, 100, 0.0 ) );
-
-			vertices->push_back( osg::Vec3f( 0.0, 0.0, 0.0 ) );
-			vertices->push_back( osg::Vec3f( 0.0, 0.0, 100 ) );
-
-			osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array();
-			colors->push_back( osg::Vec4f( 1.f, 0.f, 0.f, alpha ) );
-			colors->push_back( osg::Vec4f( 1.f, 0.f, 0.f, alpha ) );
-			colors->push_back( osg::Vec4f( 0.f, 0.8f, 0.f, alpha ) );
-			colors->push_back( osg::Vec4f( 0.f, 0.8f, 0.f, alpha ) );
-			colors->push_back( osg::Vec4f( 0.f, 0.f, 1.f, alpha ) );
-			colors->push_back( osg::Vec4f( 0.f, 0.f, 1.f, alpha ) );
-			colors->setBinding( osg::Array::BIND_PER_VERTEX );
-			geom->setColorArray( colors );
-
-			geom->setVertexArray( vertices );
-			geom->addPrimitiveSet( new osg::DrawArrays( osg::PrimitiveSet::LINES, 0, 6 ) );
+			makeCurrent();
+			osg::flushAllDeletedGLObjects( m_graphics_window->getState()->getContextID() );
+			doneCurrent();
 		}
+	} );
 
-		// positive axes
+	m_snap_timer.setSingleShot( true );
+	m_snap_timer.setInterval( 20 );
+	connect( &m_snap_timer, &QTimer::timeout, this, &ViewerWidget::updateSnapPoint );
+}
+
+ViewerWidget::~ViewerWidget()
+{
+	makeCurrent();
+	m_system->getViewController()->getRootNode()->releaseGLObjects();
+	m_viewer = nullptr;		// this closes the graphics window, which deletes all OpenGL objects
+	doneCurrent();
+}
+
+void ViewerWidget::paintGL()
+{
+	if( m_camera.updateAnimation() )
+	{
+		update();
+	}
+	osg::Camera* camera = m_viewer->getCamera();
+	const double pixel_ratio = devicePixelRatioF();
+	camera->setViewport( 0, 0, std::max( 1, qRound( width()*pixel_ratio ) ), std::max( 1, qRound( height()*pixel_ratio ) ) );
+	camera->setProjectionMatrixAsPerspective( osg::RadiansToDegrees( FIELD_OF_VIEW ), getAspectRatio(), 1.0, 10000.0 );	// near and far plane are computed by OpenSceneGraph
+	camera->setViewMatrix( m_camera.getViewMatrix() );
+	m_graphics_window->setDefaultFboId( defaultFramebufferObject() );
+	m_viewer->frame();
+}
+
+double ViewerWidget::getAspectRatio() const
+{
+	return std::max( 1, width() )/static_cast<double>( std::max( 1, height() ) );
+}
+
+void ViewerWidget::zoomToModel()
+{
+	zoomToNode( m_system->getViewController()->getModelNode() );
+}
+
+void ViewerWidget::zoomToNode( const osg::Node* node )
+{
+	if( node && node->getBound().valid() )
+	{
+		const double tan_angle = std::tan( 0.5*FIELD_OF_VIEW )*std::min( 1.0, getAspectRatio() );
+		m_camera.zoomToBoundingSphere( node->getBound(), 2.0*std::atan( tan_angle ) );
+		m_center = node->getBound().center();
+		update();
+	}
+}
+
+osg::Vec3d ViewerWidget::getRayDirection( const QPointF& position ) const
+{
+	const double pixel_size = 2.0*std::tan( 0.5*FIELD_OF_VIEW )/std::max( 1, height() );	// with the distance 1 to the camera
+	osg::Vec3d direction = m_camera.getViewDirection()
+		+ m_camera.getRightDirection()*( ( position.x() - 0.5*width() )*pixel_size )
+		+ m_camera.getUpDirection()*( ( 0.5*height() - position.y() )*pixel_size );
+	direction.normalize();
+	return direction;
+}
+
+bool ViewerWidget::intersectModel( const QPointF& position, IntersectionHandler::Intersection& result )
+{
+	return IntersectionHandler::intersect( m_system->getViewController()->getModelNode(), m_camera.getEye(), getRayDirection( position ), result );
+}
+
+void ViewerWidget::mousePressEvent( QMouseEvent* event )
+{
+	if( m_pressed_button != Qt::NoButton )
+	{
+		return;
+	}
+	m_pressed_button = event->button();
+	m_pressed_position = event->position();
+	m_last_position = event->position();
+	m_is_dragging = false;
+	m_snap_timer.stop();
+	m_system->getViewController()->hideSnapPoint();
+
+	IntersectionHandler::Intersection intersection;
+	m_pressed_node_path.clear();
+	if( intersectModel( event->position(), intersection ) )
+	{
+		m_center = intersection.m_point;
+		m_pressed_node_path = intersection.m_node_path;
+	}
+	if( m_pressed_button == Qt::LeftButton )
+	{
+		m_system->getViewController()->showRotateCenter( m_center, 0.1*( m_center - m_camera.getEye() ).length() );
+	}
+	else
+	{
+		setCursor( Qt::OpenHandCursor );
+	}
+}
+
+void ViewerWidget::mouseMoveEvent( QMouseEvent* event )
+{
+	if( m_pressed_button == Qt::NoButton )
+	{
+		m_snap_position = event->position();
+		if( !m_snap_timer.isActive() )
 		{
-			osg::ref_ptr<osg::Geometry> geom = new osg::Geometry();
-			geode->addDrawable( geom );
-
-			osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array();
-			vertices->push_back( osg::Vec3f( 0.0, 0.0, 0.0 ) );
-			vertices->push_back( osg::Vec3f( -100, 0.0, 0.0 ) );
-
-			vertices->push_back( osg::Vec3f( 0.0, 0.0, 0.0 ) );
-			vertices->push_back( osg::Vec3f( 0.0, -100, 0.0 ) );
-
-			vertices->push_back( osg::Vec3f( 0.0, 0.0, 0.0 ) );
-			vertices->push_back( osg::Vec3f( 0.0, 0.0, -100 ) );
-
-			osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array();
-			colors->push_back( osg::Vec4f( 1.f, 0.f, 0.f, alpha ) );
-			colors->push_back( osg::Vec4f( 1.f, 0.f, 0.f, alpha ) );
-			colors->push_back( osg::Vec4f( 0.f, 1.f, 0.f, alpha ) );
-			colors->push_back( osg::Vec4f( 0.f, 1.f, 0.f, alpha ) );
-			colors->push_back( osg::Vec4f( 0.f, 0.f, 1.f, alpha ) );
-			colors->push_back( osg::Vec4f( 0.f, 0.f, 1.f, alpha ) );
-			colors->setBinding( osg::Array::BIND_PER_VERTEX );
-			geom->setColorArray( colors );
-
-			geom->setVertexArray( vertices );
-			geom->addPrimitiveSet( new osg::DrawArrays( osg::PrimitiveSet::LINE_STRIP, 0, 6 ) );
-
-			// make negative axed dotted
-			osg::ref_ptr<osg::StateSet> stateset_negative = geom->getOrCreateStateSet();
-			stateset_negative->setAttributeAndModes( new osg::LineStipple( 2, 0xAAAA ), osg::StateAttribute::ON );
+			m_snap_timer.start();
 		}
-
-		// x axis label
-		bool add_x_label = false;
-		if( add_x_label )
-		{
-			osg::ref_ptr<osgText::Text> label_x = new  osgText::Text();
-			//label_x->setFont( "ARIAL.TTF" );
-			label_x->setFont( "fonts/calibri.ttf" );
-			label_x->setAlignment( osgText::Text::RIGHT_TOP );
-			label_x->setAxisAlignment( osgText::Text::SCREEN );
-			label_x->setColor( osg::Vec4( 0.8, 0.0, 0.0, 1.0 ) );
-			label_x->setCharacterSize( 0.5f );
-			label_x->setText( "x" );
-			label_x->setPosition( osg::Vec3( 1, 0, 0 ) );
-			label_x->setEnableDepthWrites( false );
-			geode->addDrawable( label_x );
-		}
+		return;
 	}
 
-	m_camera_manipulator = sys->getViewController()->getOrbitManipulator3D();
-
-	QtOSGWidget* opengl_widget = getOpenGLWidget();
-	QVBoxLayout* vbox = new QVBoxLayout();
-	vbox->setContentsMargins( 0, 0, 0, 1 );
-	vbox->addWidget( opengl_widget );
-	setLayout( vbox );
-
-	connect( &m_timer, SIGNAL( timeout() ), this, SLOT( slotAnimationFrame() ) );
-	sys->getViewController()->setGLWidget(opengl_widget);
-}
-ViewerWidget::~ViewerWidget() {}
-
-void ViewerWidget::initGLWidgetAndViewer()
-{
-	osgViewer::ViewerBase::ThreadingModel threadingModel = osgViewer::ViewerBase::SingleThreaded;
-	m_system->getViewController()->getRootNode()->setCullingActive( false );
-
-	Qt::WindowFlags f;
-	m_graphics_window = new GraphicsWindowQt( this, f );
-	QtOSGWidget* opengl_widget = m_graphics_window->getOpenGLWidget();
-	opengl_widget->setMinimumSize( QSize( 150, 150 ) );
-	m_main_view = opengl_widget->getView();
-	m_main_view->setSceneData( m_system->getViewController()->getRootNode() );
-	m_composite_viewer = opengl_widget->getViewer();
-	m_composite_viewer->setThreadingModel( threadingModel );
-	m_composite_viewer->setKeyEventSetsDone( 0 );		// disable the default setting of viewer.done() by pressing Escape.
-	m_composite_viewer->addView( m_main_view );
-
-	// set up the camera
-	osg::ref_ptr<osg::Camera> camera = m_main_view->getCamera();
-	camera->setGraphicsContext( m_graphics_window );
-	camera->setClearColor( osg::Vec4f( 0.92, 0.93, 0.94, 1.0 ) );
-
-	if( m_main_view )
+	if( !m_is_dragging && ( event->position() - m_pressed_position ).manhattanLength() < QApplication::startDragDistance()*0.5 )
 	{
-		m_main_view->setCameraManipulator( m_camera_manipulator );
-		m_main_view->setSceneData( m_system->getViewController()->getRootNode() );
+		return;		// small movements are possible during a click
 	}
-}
-
-QtOSGWidget* ViewerWidget::getOpenGLWidget()
-{
-	if( !m_graphics_window )
+	m_is_dragging = true;
+	const QPointF movement = event->position() - m_last_position;
+	m_last_position = event->position();
+	if( m_pressed_button == Qt::LeftButton )
 	{
-		initGLWidgetAndViewer();
+		m_camera.rotate( m_center, -10.4*movement.x()/width(), -4.4*movement.y()/height() );
 	}
-	if( m_graphics_window )
+	else
 	{
-		QtOSGWidget* opengl_widget = m_graphics_window->getOpenGLWidget();
-		return opengl_widget;
+		// the point at the mouse pointer moves with it
+		setCursor( Qt::ClosedHandCursor );
+		const double distance = ( m_center - m_camera.getEye() )*m_camera.getViewDirection();
+		const double pixel_size = 2.0*std::tan( 0.5*FIELD_OF_VIEW )/height()*std::max( distance, 0.1 );
+		m_camera.move( ( m_camera.getUpDirection()*movement.y() - m_camera.getRightDirection()*movement.x() )*pixel_size );
 	}
-
-	return nullptr;
-}
-GraphicsWindowQt* ViewerWidget::getGraphicsWindowQt()
-{
-	if( !m_graphics_window )
-	{
-		initGLWidgetAndViewer();
-	}
-	return m_graphics_window;
-}
-osgViewer::View* ViewerWidget::getMainView()
-{
-	if( !m_main_view )
-	{
-		initGLWidgetAndViewer();
-	}
-	return m_main_view;
-}
-osgViewer::CompositeViewer* ViewerWidget::getCompositeViewer()
-{
-	if( !m_composite_viewer )
-	{
-		initGLWidgetAndViewer();
-	}
-	return m_composite_viewer;
-}
-
-void ViewerWidget::slotAnimationFrame()
-{
 	update();
 }
 
-void ViewerWidget::paintEvent( QPaintEvent* )
+void ViewerWidget::mouseReleaseEvent( QMouseEvent* event )
 {
-	QtOSGWidget* gl_widget = getOpenGLWidget();
-	if( gl_widget )
+	if( event->button() != m_pressed_button )
 	{
-		osgViewer::CompositeViewer* composite_viewer = getCompositeViewer();
-		if( composite_viewer )
+		return;
+	}
+	if( m_pressed_button == Qt::LeftButton )
+	{
+		m_system->getViewController()->hideRotateCenter();
+		if( !m_is_dragging )
 		{
-			composite_viewer->frame();
+			selectObject( event->modifiers() & Qt::ControlModifier );
 		}
 	}
-}
-
-void ViewerWidget::updateCamera()
-{
-	int w = width();
-	int h = height();
-	double ratio = double(h)/double(w);
-
-	osg::Camera* cam = m_main_view->getCamera();
-	cam->setViewport( new osg::Viewport(0, 0, w, h) );
-	cam->setProjectionMatrixAsOrtho(-100, 100, -100.0*ratio, 100.0*ratio, m_near_plane-1000, m_near_plane/0.0005+100 );
-
-	if( m_hud_camera )
+	else
 	{
-		m_hud_camera->setProjectionMatrixAsOrtho2D(0, w, 0, h);
+		unsetCursor();
 	}
+	m_pressed_button = Qt::NoButton;
+	m_pressed_node_path.clear();
 }
 
-//void ViewerWidget::setRootNode( osg::Group* root )
-//{
-//	m_main_view->setSceneData( root );
-//	if( m_hud_camera )
-//	{
-//		root->addChild( m_hud_camera );
-//	}
-//	m_system->getViewController()->setRootNode( root );
-//}
-
-void ViewerWidget::stopTimer()
+void ViewerWidget::selectObject( bool add_to_selection )
 {
-	m_timer.stop();
+	// the path to the geometry contains the node of the product and the nodes of all its parent objects
+	ViewerObject* object = nullptr;
+	if( ViewerModel* model = m_system->getModel() )
+	{
+		ViewerObject* parent = &model->m_root;
+		for( const osg::Node* node : m_pressed_node_path )
+		{
+			const auto it_child = std::find_if( parent->m_children.begin(), parent->m_children.end(), [node]( const ViewerObject& child ) { return child.m_node == node; } );
+			if( it_child != parent->m_children.end() )
+			{
+				parent = &*it_child;
+			}
+		}
+		object = parent->m_ifc_object ? parent : nullptr;
+	}
+
+	std::vector<ViewerObject*> selection;
+	if( add_to_selection )
+	{
+		selection = m_system->getSelectedObjects();
+	}
+	const auto it_object = std::find( selection.begin(), selection.end(), object );
+	if( it_object != selection.end() )
+	{
+		selection.erase( it_object );
+	}
+	else if( object )
+	{
+		selection.push_back( object );
+	}
+	m_system->setSelectedObjects( selection );
 }
 
-void ViewerWidget::startTimer()
+void ViewerWidget::wheelEvent( QWheelEvent* event )
 {
-	m_timer.start(10);
+	const double steps = event->angleDelta().y()/120.0;
+	if( steps == 0.0 )
+	{
+		event->ignore();
+		return;
+	}
+
+	// the distance is reduced or increased by the same factor with each step, so the original position is reached again with the opposite direction
+	IntersectionHandler::Intersection intersection;
+	if( intersectModel( event->position(), intersection ) )
+	{
+		m_center = intersection.m_point;
+	}
+	const double distance = ( m_center - m_camera.getEye() ).length();
+	m_camera.move( getRayDirection( event->position() )*( distance*( 1.0 - std::pow( 1.5, -steps ) ) ) );
+	update();
 }
 
-void ViewerWidget::resizeEvent( QResizeEvent * ev )
+void ViewerWidget::leaveEvent( QEvent* event )
 {
-	QSize s = ev->size();
-	int width = s.width();
-	int height = s.height();
-	m_main_view->getEventQueue()->windowResize(0, 0, width, height );
+	m_snap_timer.stop();
+	m_system->getViewController()->hideSnapPoint();
+	QOpenGLWidget::leaveEvent( event );
+}
+
+void ViewerWidget::updateSnapPoint()
+{
+	IntersectionHandler::Intersection intersection;
+	if( !intersectModel( m_snap_position, intersection ) )
+	{
+		m_system->getViewController()->hideSnapPoint();
+		return;
+	}
+
+	osg::Vec3d point = intersection.m_point;
+	const double pixel_size = 2.0*std::tan( 0.5*FIELD_OF_VIEW )/height()*( point - m_camera.getEye() ).length();
+	if( ( intersection.m_vertex - point ).length() < SNAP_DISTANCE*pixel_size )
+	{
+		point = intersection.m_vertex;
+		m_system->getViewController()->showSnapPoint( point );
+	}
+	else
+	{
+		m_system->getViewController()->hideSnapPoint();
+	}
+	emit signalCursorCoordinates( point.x(), point.y(), point.z() );
 }

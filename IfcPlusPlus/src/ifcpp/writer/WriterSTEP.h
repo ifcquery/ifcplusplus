@@ -17,6 +17,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
+#include <ostream>
 #include "ifcpp/model/BuildingModel.h"
 #include "ifcpp/model/StatusCallback.h"
 
@@ -24,8 +25,12 @@ class IFCQUERY_EXPORT WriterSTEP : public StatusCallback
 {
 public:
 	WriterSTEP() = default;
-	~WriterSTEP() = default;
-	virtual void writeModelToStream( std::stringstream& stream, shared_ptr<BuildingModel> model );
-	
-	size_t m_writeNumberPrecision = 15;
+	~WriterSTEP() override = default;
+
+	/*\brief Writes the complete model in STEP format
+	  \param[in] stream For example std::ofstream (opened with std::ios::binary) to write directly into a file, or std::stringstream
+	**/
+	virtual void writeModelToStream( std::ostream& stream, shared_ptr<BuildingModel> model );
+
+	size_t m_writeNumberPrecision = 15;		// maximum number of digits after the decimal point
 };
