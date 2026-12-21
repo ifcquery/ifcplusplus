@@ -68,10 +68,10 @@ int main()
 
 The programming interface has changed since earlier versions, see [MIGRATION.md](MIGRATION.md).
 
-### Tectonica: desktop program based on IFC++
+## Tectonica: desktop program based on IFC++
 
-[Tectonica](https://github.com/ifcquery/Tectonica) is a free desktop program (MIT license) built on IFC++, with Qt and WebGPU: view, check, edit, split and merge IFC models, together with meshes, point clouds and terrain in one scene.
-It is the successor of IfcSplitAndMerge, and a larger example of how IFC++ is used in an application. Source code and Windows releases: [github.com/ifcquery/Tectonica](https://github.com/ifcquery/Tectonica)
+[Tectonica](https://github.com/ifcquery/Tectonica) is a free desktop viewer built on IFC++, with Qt and WebGPU: view, check, edit, split and merge IFC models, together with meshes, point clouds and terrain in one scene.
+It is the successor of IfcSplitAndMerge, and a larger example of how IFC++ is used in an application. Download here for free: [github.com/ifcquery/Tectonica](https://github.com/ifcquery/Tectonica)
 
 
 ## Web-based alternative: xeoIFC
@@ -79,7 +79,7 @@ It is the successor of IfcSplitAndMerge, and a larger example of how IFC++ is us
 IFC++ is made for native C++ applications. For applications in the browser, [xeoIFC](https://github.com/xeofoundry/xeoIFC) is the web-based alternative.
 It is written in Rust, which works better in the browser than C++, and uses WebAssembly and WebGPU.
 
-**Extremely high performance in the browser, desktop and server.** Load IFC models like the [Garabit viaduct](https://xeofoundry.github.io/xeoIFC/showcase/garabit/)
+**High performance in the browser** Load IFC models like the [Garabit viaduct](https://xeofoundry.github.io/xeoIFC/showcase/garabit/)
 model directly in the browser without installing anything.
 The command-line converter processed more than 2,200 real-world IFC files (95 GB) in under 20 minutes on one workstation.<br>
 [https://xeofoundry.github.io/xeoIFC/](https://xeofoundry.github.io/xeoIFC/)
