@@ -10,7 +10,7 @@ IFC++ is an open source C++ library for reading, writing and processing building
 
 ## Building IFC++
 
-A C++17 compiler and CMake 3.16 or newer are needed, other libraries are not required. On Windows, the viewer examples are also built if Qt 6 and OpenSceneGraph or wgpu-native are found.
+A C++17 compiler and CMake 3.16 or newer are needed, other libraries are not required. On Windows, the viewer example is also built if Qt 6 is found.
 
 ```
 cmake -S . -B build
@@ -64,11 +64,14 @@ int main()
 
 - [LoadFileExample](examples/LoadFileExample/src/main.cpp): loads a file, shows the tree structure of the model, and gets the triangles of all products
 - [CreateIfcWallAndWriteFile](examples/CreateIfcWallAndWriteFile/src/main.cpp): creates a wall with an opening, and writes it into a file
-- [SimpleViewerExampleQt](examples/SimpleViewerExampleQt): viewer with Qt and OpenSceneGraph
-- [SimpleViewerExampleWebGPU](examples/SimpleViewerExampleWebGPU): viewer with Qt and WebGPU, that can also save the changed model. It uses some files of SimpleViewerExampleQt, but not OpenSceneGraph.
-  Download `wgpu-windows-x86_64-msvc-release.zip` from [wgpu-native v29.0.1.1](https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1), and unpack it into `examples/SimpleViewerExampleWebGPU/wgpu-native`
+- [SimpleViewerExampleQt](examples/SimpleViewerExampleQt): viewer with Qt and OpenGL
 
 The programming interface has changed since earlier versions, see [MIGRATION.md](MIGRATION.md).
+
+### Tectonica: desktop program based on IFC++
+
+[Tectonica](https://github.com/ifcquery/Tectonica) is a free desktop program (MIT license) built on IFC++, with Qt and WebGPU: view, check, edit, split and merge IFC models, together with meshes, point clouds and terrain in one scene.
+It is the successor of IfcSplitAndMerge, and a larger example of how IFC++ is used in an application. Source code and Windows releases: [github.com/ifcquery/Tectonica](https://github.com/ifcquery/Tectonica)
 
 
 ## Web-based alternative: xeoIFC
