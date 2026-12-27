@@ -175,6 +175,7 @@ The example [OfficeTower](examples/OfficeTower) writes a tower with 12 storeys a
 </p>
 <p align="center"><sub>All pictures are drawn from the meshes that IFC++ creates from the file. The light, the sky and the buildings in the background are added.</sub></p>
 
+- View the model in the browser: [open OfficeTower in xeoIFC](https://xeofoundry.github.io/xeoIFC-apps/?load=https://raw.githubusercontent.com/ifcquery/ifcplusplus/master/examples/OfficeTower/OfficeTower.ifcZIP), without installing anything
 - Download the model: [OfficeTower.ifcZIP](examples/OfficeTower/OfficeTower.ifcZIP) (28 MB, IFC4X3)
 - The model has 78,683 products with 2,722 different parts, 310 rooms and outdoor areas, and 1,061,516 entities in 114 MB
 - 27,309 ducts, pipes, cable trays and fittings are connected by ports, and the program checks that each of them reaches its plant
