@@ -101,6 +101,21 @@ GeomUtils::PointPosition GeomUtils::getPointPosition(const vec2& point, const st
 	return isInside ? INSIDE : OUTSIDE;
 }
 
+bool GeomUtils::isPolygonInside(const std::vector<vec2>& polygon, const std::vector<vec2>& outerPolygon, double eps)
+{
+	int balance = 0;
+	for (size_t ii = 0; ii < polygon.size() && std::abs(balance) < 3; ++ii)
+	{
+		const vec2& next = polygon[ii + 1 < polygon.size() ? ii + 1 : 0];
+		for (const vec2& point : { polygon[ii], (polygon[ii] + next) * 0.5 })
+		{
+			const PointPosition position = getPointPosition(point, outerPolygon, eps);
+			balance += position == INSIDE ? 1 : (position == OUTSIDE ? -1 : 0);
+		}
+	}
+	return balance >= 0;
+}
+
 bool GeomUtils::isOutOfRange(const vec3& point)
 {
 	const double maxCoordinate = 1.0e15;

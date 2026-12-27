@@ -19,55 +19,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <algorithm>
 #include <cctype>
 
-#include <ifcpp/IFC4X3/include/IfcAnnotationFillArea.h>
-#include <ifcpp/IFC4X3/include/IfcAxis2Placement.h>
-#include <ifcpp/IFC4X3/include/IfcBoolean.h>
-#include <ifcpp/IFC4X3/include/IfcBooleanResult.h>
-#include <ifcpp/IFC4X3/include/IfcBoundingBox.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPoint.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianTransformationOperator.h>
-#include <ifcpp/IFC4X3/include/IfcClosedShell.h>
-#include <ifcpp/IFC4X3/include/IfcCsgPrimitive3D.h>
-#include <ifcpp/IFC4X3/include/IfcCurve.h>
-#include <ifcpp/IFC4X3/include/IfcEdge.h>
-#include <ifcpp/IFC4X3/include/IfcElement.h>
-#include <ifcpp/IFC4X3/include/IfcFace.h>
-#include <ifcpp/IFC4X3/include/IfcFaceBasedSurfaceModel.h>
-#include <ifcpp/IFC4X3/include/IfcFaceBound.h>
-#include <ifcpp/IFC4X3/include/IfcFeatureElementSubtraction.h>
-#include <ifcpp/IFC4X3/include/IfcGeometricSet.h>
-#include <ifcpp/IFC4X3/include/IfcLabel.h>
-#include <ifcpp/IFC4X3/include/IfcLoop.h>
-#include <ifcpp/IFC4X3/include/IfcMappedItem.h>
-#include <ifcpp/IFC4X3/include/IfcOpeningElement.h>
-#include <ifcpp/IFC4X3/include/IfcOpenShell.h>
-#include <ifcpp/IFC4X3/include/IfcOrientedEdge.h>
-#include <ifcpp/IFC4X3/include/IfcPath.h>
-#include <ifcpp/IFC4X3/include/IfcPresentableText.h>
-#include <ifcpp/IFC4X3/include/IfcPresentationLayerWithStyle.h>
-#include <ifcpp/IFC4X3/include/IfcPresentationStyle.h>
-#include <ifcpp/IFC4X3/include/IfcProductRepresentation.h>
-#include <ifcpp/IFC4X3/include/IfcRelAggregates.h>
-#include <ifcpp/IFC4X3/include/IfcRelFillsElement.h>
-#include <ifcpp/IFC4X3/include/IfcRelVoidsElement.h>
-#include <ifcpp/IFC4X3/include/IfcRepresentationMap.h>
-#include <ifcpp/IFC4X3/include/IfcSectionedSpine.h>
-#include <ifcpp/IFC4X3/include/IfcSegment.h>
-#include <ifcpp/IFC4X3/include/IfcShell.h>
-#include <ifcpp/IFC4X3/include/IfcShellBasedSurfaceModel.h>
-#include <ifcpp/IFC4X3/include/IfcSolidModel.h>
-#include <ifcpp/IFC4X3/include/IfcStyledItem.h>
-#include <ifcpp/IFC4X3/include/IfcSurface.h>
-#include <ifcpp/IFC4X3/include/IfcTessellatedItem.h>
-#include <ifcpp/IFC4X3/include/IfcTextLiteral.h>
-#include <ifcpp/IFC4X3/include/IfcVertex.h>
+#include <ifcpp/IFC4X3/Entities.h>
 #include <ifcpp/model/ParallelLoop.h>
 #include <ifcpp/model/ParallelProgress.h>
 
+#include "BoxTree.h"
 #include "CSG_Adapter.h"
 #include "CurveConverter.h"
 #include "FaceBuilder.h"
 #include "FaceConverter.h"
+#include "GeomUtils.h"
 #include "MeshOps.h"
 #include "MeshSetCache.h"
 #include "PlacementConverter.h"
@@ -89,6 +50,24 @@ namespace
 	// limits for invalid files
 	constexpr size_t MAX_NESTED_ASSEMBLIES = 200;
 	constexpr size_t MAX_NESTED_MAPPED_ITEMS = 100;
+	constexpr size_t MAX_ITEMS_OF_NESTED_ITEM = 10000000;		// nested mapped items multiply, so a very small file could need any amount of memory
+	constexpr size_t MAX_ITEMS_OF_CYCLIC_ITEM = 1000000;		// lower, because they have to be counted one by one
+
+	vec3 getAxis( const Matrix& matrix, int axis )
+	{
+		return carve::geom::VECTOR( matrix.m[axis][0], matrix.m[axis][1], matrix.m[axis][2] );
+	}
+
+	/// Checks if the matrix has the same scale in all directions, and keeps all angles. It can also mirror the geometry
+	bool isSimilarity( const Matrix& matrix )
+	{
+		constexpr double TOLERANCE = 1.0e-6;
+		const vec3 axes[3] = { getAxis( matrix, 0 ), getAxis( matrix, 1 ), getAxis( matrix, 2 ) };
+		const double length2 = axes[0].length2();
+		const double max_difference = TOLERANCE*length2;
+		return length2 > 0.0 && std::abs( axes[1].length2() - length2 ) < max_difference && std::abs( axes[2].length2() - length2 ) < max_difference &&
+			std::abs( dot( axes[0], axes[1] ) ) < max_difference && std::abs( dot( axes[0], axes[2] ) ) < max_difference && std::abs( dot( axes[1], axes[2] ) ) < max_difference;
+	}
 
 	/// \param identifier: in lower case
 	bool hasIdentifier( const IfcRepresentation& representation, const char* identifier )
@@ -96,6 +75,13 @@ namespace
 		std::string text = representation.m_RepresentationIdentifier ? representation.m_RepresentationIdentifier->m_value : std::string();
 		std::transform( text.begin(), text.end(), text.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
 		return text == identifier;
+	}
+
+	/// In IFC2X3, the items of annotations were IfcAnnotationCurveOccurrence etc., the reader converts them to IfcStyledItem. The geometry is the item that has the style
+	const shared_ptr<IfcRepresentationItem>& getItemWithGeometry( const shared_ptr<IfcRepresentationItem>& item )
+	{
+		const IfcStyledItem* styled_item = fastDynamicCast<IfcStyledItem>( item.get() );
+		return styled_item && styled_item->m_Item && !fastDynamicCast<IfcStyledItem>( styled_item->m_Item.get() ) ? styled_item->m_Item : item;
 	}
 
 	/// Reference to an item in a representation
@@ -113,7 +99,8 @@ namespace
 			{
 				if( item )
 				{
-					items.push_back( { item.get(), &item } );
+					const shared_ptr<IfcRepresentationItem>& geometry_item = getItemWithGeometry( item );
+					items.push_back( { geometry_item.get(), &geometry_item } );
 				}
 			}
 		}
@@ -190,40 +177,156 @@ namespace
 	class MappedItemVisitor
 	{
 	public:
-		std::vector<ItemReference> m_items;							// one entry for each time that an item is needed
-		std::unordered_map<const IfcMappedItem*, int> m_levels;		// nesting level of the mapped items. Level 1 depends only on items that are not mapped
-		bool m_is_valid = true;										// false if mapped items contain themselves, or if they are nested too deeply
-
-		int visit( const IfcMappedItem* mapped_item, size_t depth )
+		struct Properties					// small, because there can be one for each product
 		{
-			constexpr int IN_PROGRESS = 0;
-			const auto result = m_levels.emplace( mapped_item, IN_PROGRESS );
+			uint32_t m_num_items = 0;		// items of the mapped representation, including the items of nested mapped items. Not more than MAX_ITEMS_OF_NESTED_ITEM + 1
+			uint16_t m_level = 0;			// nesting level. Level 1 depends only on items that are not mapped. 0 if the item is not completely visited yet
+			bool m_is_valid = true;			// false if the item contains itself or an item that contains itself, or if items are nested too deeply
+		};
+		std::vector<ItemReference> m_items;									// one entry for each time that an item is needed
+		std::unordered_map<const IfcMappedItem*, Properties> m_mapped_items;
+		bool m_is_valid = true;												// false if there are items that are not valid or too big
+
+		Properties visit( const IfcMappedItem* mapped_item, size_t depth )
+		{
+			const auto result = m_mapped_items.emplace( mapped_item, Properties() );
+			Properties& stored_properties = result.first->second;		// stays valid if other items are added
 			if( !result.second )
 			{
-				m_is_valid &= result.first->second != IN_PROGRESS;
-				return result.first->second;
-			}
-			if( depth > MAX_NESTED_MAPPED_ITEMS )
-			{
-				m_is_valid = false;
-				return 1;
+				Properties properties = stored_properties;
+				properties.m_is_valid &= properties.m_level > 0;
+				return properties;
 			}
 
-			int level = 1;
-			const size_t begin = m_items.size();
-			addItems( getMappedRepresentation( *mapped_item ), m_items );
-			const size_t end = m_items.size();
-			for( size_t ii = begin; ii < end; ++ii )
+			Properties properties;
+			properties.m_level = 1;
+			properties.m_is_valid = depth <= MAX_NESTED_MAPPED_ITEMS;
+			if( properties.m_is_valid )
 			{
-				if( const IfcMappedItem* child = fastDynamicCast<const IfcMappedItem>( m_items[ii].m_item ) )
+				const size_t begin = m_items.size();
+				addItems( getMappedRepresentation( *mapped_item ), m_items );
+				const size_t end = m_items.size();
+				size_t num_items = end - begin;
+				for( size_t ii = begin; ii < end; ++ii )
 				{
-					level = std::max( level, visit( child, depth + 1 ) + 1 );
+					if( const IfcMappedItem* child_item = fastDynamicCast<const IfcMappedItem>( m_items[ii].m_item ) )
+					{
+						const Properties child = visit( child_item, depth + 1 );
+						properties.m_level = std::max( properties.m_level, static_cast<uint16_t>( child.m_level + 1 ) );
+						num_items += isTooBig( child ) ? 0 : child.m_num_items;		// too big items are skipped
+						properties.m_is_valid &= child.m_is_valid;
+					}
+				}
+				properties.m_num_items = static_cast<uint32_t>( std::min( num_items, MAX_ITEMS_OF_NESTED_ITEM + 1 ) );
+			}
+			m_is_valid &= properties.m_is_valid && !isTooBig( properties );
+			stored_properties = properties;
+			return properties;
+		}
+
+		/// Only necessary if m_is_valid is false. Finds the items that have to be skipped because they are too big, and the items that can not be shared, because it is not known
+		/// how often they are needed. Then m_items contains only the items that are needed without the skipped ones
+		void handleInvalidItems( const std::vector<ItemReference>& product_items, std::unordered_set<const IfcMappedItem*>& skipped_items, std::unordered_set<const IfcRepresentationItem*>& items_not_shared )
+		{
+			std::vector<ItemReference> invalid_items;
+			for( const auto& [mapped_item, properties] : m_mapped_items )
+			{
+				if( isTooBig( properties ) )
+				{
+					skipped_items.insert( mapped_item );
+				}
+				if( !properties.m_is_valid )
+				{
+					invalid_items.push_back( { mapped_item, nullptr } );
+					items_not_shared.insert( mapped_item );
 				}
 			}
-			m_levels[mapped_item] = level;
-			return level;
+			std::unordered_set<const IfcMappedItem*> counted_items;
+			for( const ItemReference& item : product_items )
+			{
+				const IfcMappedItem* mapped_item = items_not_shared.count( item.m_item ) > 0 ? fastDynamicCast<const IfcMappedItem>( item.m_item ) : nullptr;
+				if( mapped_item && skipped_items.count( mapped_item ) == 0 && counted_items.insert( mapped_item ).second )
+				{
+					std::vector<const IfcRepresentation*> path;
+					if( countItems( *mapped_item, path, MAX_ITEMS_OF_CYCLIC_ITEM ) >= MAX_ITEMS_OF_CYCLIC_ITEM )
+					{
+						skipped_items.insert( mapped_item );
+					}
+				}
+			}
+			for( const ItemReference& item : collectItems( invalid_items, skipped_items ) )
+			{
+				items_not_shared.insert( item.m_item );
+			}
+			m_items = collectItems( product_items, skipped_items );
+		}
+
+	private:
+		static bool isTooBig( const Properties& properties ) { return properties.m_level > 1 && properties.m_num_items > MAX_ITEMS_OF_NESTED_ITEM; }
+
+		/// Counts the items in the same way as they are converted, see convertIfcMappedItem. Stops at the limit
+		static size_t countItems( const IfcMappedItem& mapped_item, std::vector<const IfcRepresentation*>& path, size_t limit )
+		{
+			const shared_ptr<IfcRepresentation> representation = getMappedRepresentation( mapped_item );
+			if( !representation || path.size() > MAX_NESTED_MAPPED_ITEMS || std::find( path.begin(), path.end(), representation.get() ) != path.end() )
+			{
+				return 0;
+			}
+			path.push_back( representation.get() );
+			std::vector<ItemReference> items;
+			addItems( representation, items );
+			size_t num_items = 0;
+			for( size_t ii = 0; ii < items.size() && num_items < limit; ++ii )
+			{
+				++num_items;
+				if( const IfcMappedItem* child_item = fastDynamicCast<const IfcMappedItem>( items[ii].m_item ) )
+				{
+					num_items += countItems( *child_item, path, limit - num_items );
+				}
+			}
+			path.pop_back();
+			return num_items;
+		}
+
+		/// Returns the items of all mapped representations that are needed for the given items. Each mapped item is converted once
+		static std::vector<ItemReference> collectItems( const std::vector<ItemReference>& start_items, const std::unordered_set<const IfcMappedItem*>& skipped_items )
+		{
+			std::vector<ItemReference> items;
+			std::unordered_set<const IfcMappedItem*> visited;
+			const auto add_mapped_item = [&]( const IfcRepresentationItem* item )
+			{
+				const IfcMappedItem* mapped_item = fastDynamicCast<const IfcMappedItem>( item );
+				if( mapped_item && skipped_items.count( mapped_item ) == 0 && visited.insert( mapped_item ).second )
+				{
+					addItems( getMappedRepresentation( *mapped_item ), items );
+				}
+			};
+			for( const ItemReference& item : start_items )
+			{
+				add_mapped_item( item.m_item );
+			}
+			for( size_t ii = 0; ii < items.size(); ++ii )
+			{
+				add_mapped_item( items[ii].m_item );
+			}
+			return items;
 		}
 	};
+
+	/// Box of the item in the coordinate system that is given by the matrix. The corners are transformed, so it can be bigger than necessary
+	AxisAlignedBox getTransformedBox( const ItemShapeData& item, const Matrix& matrix )
+	{
+		carve::geom::aabb<3> item_box;
+		std::unordered_set<ItemShapeData*> visited;
+		item.computeItemBoundingBox( item_box, visited );
+		AxisAlignedBox box;
+		for( int corner = 0; corner < 8 && !item_box.isEmpty(); ++corner )
+		{
+			const vec3 offset = carve::geom::VECTOR( corner & 1 ? item_box.extent.x : -item_box.extent.x, corner & 2 ? item_box.extent.y : -item_box.extent.y, corner & 4 ? item_box.extent.z : -item_box.extent.z );
+			box.extend( matrix * ( item_box.pos + offset ) );
+		}
+		return box;
+	}
 
 	void addPolyline( const std::vector<vec3>& points, ItemShapeData& item_data )
 	{
@@ -358,6 +461,7 @@ void RepresentationConverter::clearCache()
 	m_meshset_cache->clear();
 	m_shared_item_levels.clear();
 	m_shared_items.clear();
+	m_skipped_items.clear();
 	m_entity_messages.clear();
 }
 
@@ -389,6 +493,7 @@ size_t RepresentationConverter::findSharedItems( const std::vector<shared_ptr<If
 {
 	m_shared_item_levels.clear();
 	m_shared_items.clear();
+	m_skipped_items.clear();
 
 	// collect all items that are directly used by the products or their openings
 	constexpr size_t PRODUCTS_PER_GROUP = 1024;
@@ -421,9 +526,10 @@ size_t RepresentationConverter::findSharedItems( const std::vector<shared_ptr<If
 			}
 		}
 	}
+	std::unordered_set<const IfcRepresentationItem*> items_not_shared;
 	if( !mapped_items.m_is_valid )
 	{
-		return 0;
+		mapped_items.handleInvalidItems( items, m_skipped_items, items_not_shared );
 	}
 	items.insert( items.end(), mapped_items.m_items.begin(), mapped_items.m_items.end() );
 
@@ -434,14 +540,14 @@ size_t RepresentationConverter::findSharedItems( const std::vector<shared_ptr<If
 		{
 			++end;
 		}
-		if( end - begin > 1 )
+		if( end - begin > 1 && ( items_not_shared.empty() || items_not_shared.count( items[begin].m_item ) == 0 ) )
 		{
 			SharedItem& shared_item = m_shared_items[items[begin].m_item];
 			shared_item.m_item = *items[begin].m_reference;
 			shared_item.m_num_uses = end - begin;
 
 			const IfcMappedItem* mapped_item = fastDynamicCast<const IfcMappedItem>( items[begin].m_item );
-			const size_t level = mapped_item ? mapped_items.m_levels[mapped_item] : 0;
+			const size_t level = mapped_item ? mapped_items.m_mapped_items[mapped_item].m_level : 0;
 			if( m_shared_item_levels.size() <= level )
 			{
 				m_shared_item_levels.resize( level + 1 );
@@ -460,8 +566,7 @@ void RepresentationConverter::convertSharedItems( ParallelProgress& progress )
 		{
 			if( !isCanceled() )
 			{
-				RepresentationPath path;
-				level[ii]->m_item_data = convertItem( level[ii]->m_item, path );
+				level[ii]->m_item_data = convertItem( level[ii]->m_item, RepresentationPath() );
 				if( level[ii]->m_item_data )
 				{
 					m_meshset_cache->shareMeshSets( *level[ii]->m_item_data );
@@ -474,11 +579,10 @@ void RepresentationConverter::convertSharedItems( ParallelProgress& progress )
 
 void RepresentationConverter::convertIfcRepresentation( const shared_ptr<IfcRepresentation>& representation, const shared_ptr<ItemShapeData>& representation_data )
 {
-	RepresentationPath path;
-	convertRepresentation( representation, representation_data, path );
+	convertRepresentation( representation, representation_data, RepresentationPath() );
 }
 
-void RepresentationConverter::convertRepresentation( const shared_ptr<IfcRepresentation>& representation, const shared_ptr<ItemShapeData>& representation_data, RepresentationPath& path )
+void RepresentationConverter::convertRepresentation( const shared_ptr<IfcRepresentation>& representation, const shared_ptr<ItemShapeData>& representation_data, RepresentationPath path )
 {
 	representation_data->m_ifc_representation = representation;
 	path.push_back( representation.get() );
@@ -489,10 +593,8 @@ void RepresentationConverter::convertRepresentation( const shared_ptr<IfcReprese
 	std::vector<shared_ptr<ItemShapeData> > vec_item_data( items.size() );
 	parallelFor( items.size(), ITEMS_PER_THREAD, [&]( size_t ii )
 	{
-		RepresentationPath item_path( path );
-		vec_item_data[ii] = getItemData( items[ii], item_path );
+		vec_item_data[ii] = getItemData( items[ii], path );
 	} );
-	path.pop_back();
 
 	for( const shared_ptr<ItemShapeData>& item_data : vec_item_data )
 	{
@@ -501,19 +603,17 @@ void RepresentationConverter::convertRepresentation( const shared_ptr<IfcReprese
 			representation_data->addGeometricChildItem( item_data, representation_data );
 		}
 	}
-	if( representation_data->m_styles.empty() )
-	{
-		addLayerStyles( representation->m_LayerAssignments_inverse, nullptr, *representation_data );
-	}
+	addLayerStyles( representation->m_LayerAssignments_inverse, nullptr, *representation_data );
 }
 
 /// Returns null if the item has no geometry
-shared_ptr<ItemShapeData> RepresentationConverter::getItemData( const shared_ptr<IfcRepresentationItem>& item, RepresentationPath& path )
+shared_ptr<ItemShapeData> RepresentationConverter::getItemData( const shared_ptr<IfcRepresentationItem>& representation_item, const RepresentationPath& path )
 {
-	if( !item )
+	if( !representation_item )
 	{
 		return shared_ptr<ItemShapeData>();
 	}
+	const shared_ptr<IfcRepresentationItem>& item = getItemWithGeometry( representation_item );		// as in findSharedItems, otherwise the number of uses is wrong
 	const auto it_shared = m_shared_items.find( item.get() );
 	if( it_shared == m_shared_items.end() )
 	{
@@ -530,7 +630,7 @@ shared_ptr<ItemShapeData> RepresentationConverter::getItemData( const shared_ptr
 	return item_data;
 }
 
-shared_ptr<ItemShapeData> RepresentationConverter::convertItem( const shared_ptr<IfcRepresentationItem>& item, RepresentationPath& path )
+shared_ptr<ItemShapeData> RepresentationConverter::convertItem( const shared_ptr<IfcRepresentationItem>& item, const RepresentationPath& path )
 {
 	// ENTITY IfcRepresentationItem ABSTRACT SUPERTYPE OF(ONEOF(IfcGeometricRepresentationItem, IfcMappedItem, IfcStyledItem, IfcTopologicalRepresentationItem))
 	shared_ptr<ItemShapeData> item_data = std::make_shared<ItemShapeData>();
@@ -548,15 +648,7 @@ shared_ptr<ItemShapeData> RepresentationConverter::convertItem( const shared_ptr
 		{
 			convertTopologicalRepresentationItem( topological_item, item_data );
 		}
-		else if( const IfcStyledItem* styled_item = fastDynamicCast<IfcStyledItem>( item.get() ) )
-		{
-			// In IFC2X3, the items of annotations were IfcAnnotationCurveOccurrence etc. The geometry is the item that has the style
-			if( styled_item->m_Item && !fastDynamicCast<IfcStyledItem>( styled_item->m_Item.get() ) )
-			{
-				return convertItem( styled_item->m_Item, path );
-			}
-		}
-		else
+		else if( !fastDynamicCast<IfcStyledItem>( item.get() ) )	// a styled item is here only if it has no valid item, see getItemWithGeometry
 		{
 			messageCallback( "unhandled representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, item.get() );
 		}
@@ -569,7 +661,7 @@ shared_ptr<ItemShapeData> RepresentationConverter::convertItem( const shared_ptr
 	return item_data->isItemShapeEmpty() && item_data->m_child_items.empty() ? shared_ptr<ItemShapeData>() : item_data;
 }
 
-void RepresentationConverter::convertIfcMappedItem( const shared_ptr<IfcMappedItem>& mapped_item, const shared_ptr<ItemShapeData>& item_data, RepresentationPath& path )
+void RepresentationConverter::convertIfcMappedItem( const shared_ptr<IfcMappedItem>& mapped_item, const shared_ptr<ItemShapeData>& item_data, const RepresentationPath& path )
 {
 	const shared_ptr<IfcRepresentation> mapped_representation = getMappedRepresentation( *mapped_item );
 	if( !mapped_representation )
@@ -587,13 +679,41 @@ void RepresentationConverter::convertIfcMappedItem( const shared_ptr<IfcMappedIt
 		messageCallback( "Mapped items are nested too deeply", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, mapped_item.get() );
 		return;
 	}
+	if( m_skipped_items.count( mapped_item.get() ) > 0 )
+	{
+		messageCallback( "Nested mapped items have too many items, they are ignored", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, mapped_item.get() );
+		return;
+	}
 	addItemStyles( mapped_item, *item_data );
+	addLayerStyles( mapped_item->m_LayerAssignment_inverse, mapped_item.get(), *item_data );
 	convertRepresentation( mapped_representation, item_data, path );
 
 	const Matrix map_matrix = m_placement_converter->getMatrix( mapped_item->m_MappingTarget ) * m_placement_converter->getMatrix( mapped_item->m_MappingSource->m_MappingOrigin );
-	item_data->applyTransformToItem( map_matrix, m_geom_settings->getEpsilonMergePoints(), false );
+	const double eps = m_geom_settings->getEpsilonMergePoints();
+	if( !m_geom_settings->isKeepMappedItemTransforms() )
+	{
+		item_data->applyTransformToItem( map_matrix, eps, false );
+	}
+	else if( !isSimilarity( map_matrix ) )
+	{
+		item_data->bakeTransform( eps );
+		item_data->applyTransformToItem( map_matrix, eps, true );
+	}
+	else if( carve::geom::dotcross( getAxis( map_matrix, 0 ), getAxis( map_matrix, 1 ), getAxis( map_matrix, 2 ) ) < 0.0 )
+	{
+		// only the mirroring changes the geometry. It is the same for all mirrored items, so they can also share their mesh sets
+		const Matrix mirror = Matrix::SCALE( -1.0, 1.0, 1.0 );
+		item_data->bakeTransform( eps );
+		item_data->applyTransformToItem( mirror, eps, true );
+		item_data->m_transform = std::make_shared<const Matrix>( map_matrix*mirror );
+	}
+	else if( !GeomUtils::isMatrixIdentity( map_matrix ) )
+	{
+		item_data->m_transform = std::make_shared<const Matrix>( map_matrix );
+	}
 }
 
+/// Adds the styles of the item. addLayerStyles has to be called after the conversion of the geometry, since a boolean result can get the style of its operands
 void RepresentationConverter::addItemStyles( const shared_ptr<IfcRepresentationItem>& item, ItemShapeData& item_data )
 {
 	if( m_geom_settings->handleStyledItems() )
@@ -605,16 +725,12 @@ void RepresentationConverter::addItemStyles( const shared_ptr<IfcRepresentationI
 			item_data.addStyle( style );
 		}
 	}
-	if( item_data.m_styles.empty() )
-	{
-		addLayerStyles( item->m_LayerAssignment_inverse, item.get(), item_data );
-	}
 }
 
 /// Styles of layers are only used if an item or representation has no own style
 void RepresentationConverter::addLayerStyles( const WeakPtrVector<IfcPresentationLayerAssignment>& layer_assignments, const IfcRepresentationItem* item, ItemShapeData& item_data )
 {
-	if( !m_geom_settings->handleLayerAssignments() )
+	if( !item_data.m_styles.empty() || !m_geom_settings->handleLayerAssignments() )
 	{
 		return;
 	}
@@ -750,6 +866,7 @@ void RepresentationConverter::convertIfcGeometricRepresentationItem( const share
 	{
 		messageCallback( "Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, geom_item.get() );
 	}
+	addLayerStyles( geom_item->m_LayerAssignment_inverse, geom_item.get(), *item_data );
 }
 
 void RepresentationConverter::convertIfcTextLiteral( const IfcTextLiteral& text_literal, ItemShapeData& item_data )
@@ -767,6 +884,7 @@ void RepresentationConverter::convertTopologicalRepresentationItem( const shared
 {
 	// ENTITY IfcTopologicalRepresentationItem ABSTRACT SUPERTYPE OF(ONEOF(IfcConnectedFaceSet, IfcEdge, IfcFace, IfcFaceBound, IfcLoop, IfcPath, IfcVertex))
 	addItemStyles( topological_item, *item_data );
+	addLayerStyles( topological_item->m_LayerAssignment_inverse, topological_item.get(), *item_data );
 	const double length_factor = m_unit_converter->getLengthInMeterFactor();
 
 	if( const shared_ptr<IfcConnectedFaceSet> face_set = fastDynamicPointerCast<IfcConnectedFaceSet>( topological_item ) )
@@ -834,13 +952,14 @@ void RepresentationConverter::convertTopologicalRepresentationItem( const shared
 	}
 }
 
-/// Adds the meshes of the opening in the coordinate system of the product
+/// Adds the meshes of the opening in the coordinate system of the product, if they overlap with the box of the product: the parts of an assembly get all openings of the assembly
 /// \param excluded_meshes: from representations with the identifier "Reference"
-void RepresentationConverter::addOpeningMeshes( const shared_ptr<IfcFeatureElementSubtraction>& opening, const shared_ptr<ProductShapeData>& product_shape, std::vector<shared_ptr<MeshSet3> >& meshes,
+void RepresentationConverter::addOpeningMeshes( const shared_ptr<IfcFeatureElementSubtraction>& opening, const shared_ptr<ProductShapeData>& product_shape, const AxisAlignedBox& product_box, std::vector<shared_ptr<MeshSet3> >& meshes,
 	std::vector<shared_ptr<MeshSet3> >& excluded_meshes )
 {
 	shared_ptr<ProductShapeData> opening_shape = std::make_shared<ProductShapeData>();
 	m_placement_converter->convertIfcObjectPlacement( opening->m_ObjectPlacement, opening_shape );
+	const Matrix relative_transform = opening_shape->getRelativeTransform( product_shape );
 	std::vector<std::vector<shared_ptr<MeshSet3> >*> targets;
 	for( const shared_ptr<IfcRepresentation>& representation : opening->m_Representation->m_Representations )
 	{
@@ -848,11 +967,16 @@ void RepresentationConverter::addOpeningMeshes( const shared_ptr<IfcFeatureEleme
 		{
 			shared_ptr<ItemShapeData> representation_data = std::make_shared<ItemShapeData>();
 			convertIfcRepresentation( representation, representation_data );
+			if( !getTransformedBox( *representation_data, relative_transform ).overlaps( product_box ) )
+			{
+				continue;
+			}
+			representation_data->bakeTransform( m_geom_settings->getEpsilonMergePoints() );
 			opening_shape->addGeometricItem( representation_data, opening_shape );
 			targets.push_back( hasIdentifier( *representation, "reference" ) ? &excluded_meshes : &meshes );
 		}
 	}
-	opening_shape->applyTransformToProduct( opening_shape->getRelativeTransform( product_shape ), m_geom_settings->getEpsilonMergePoints(), false, false );
+	opening_shape->applyTransformToProduct( relative_transform, m_geom_settings->getEpsilonMergePoints(), false, false );
 
 	for( size_t ii = 0; ii < targets.size(); ++ii )
 	{
@@ -868,13 +992,21 @@ void RepresentationConverter::subtractOpenings( const shared_ptr<IfcElement>& el
 		return;
 	}
 
+	AxisAlignedBox product_box;
+	for( const shared_ptr<ItemShapeData>& representation_data : product_shape->getGeometricItems() )
+	{
+		product_box.extend( getTransformedBox( *representation_data, Matrix() ) );
+	}
+	constexpr double MARGIN = 0.001;		// [m] more than the distance that is used by CSG_Adapter
+	product_box.addMargin( MARGIN );
+
 	std::vector<shared_ptr<MeshSet3> > opening_meshes;
 	std::vector<shared_ptr<MeshSet3> > excluded_meshes;
 	for( const shared_ptr<IfcFeatureElementSubtraction>& opening : openings )
 	{
 		try
 		{
-			addOpeningMeshes( opening, product_shape, opening_meshes, excluded_meshes );
+			addOpeningMeshes( opening, product_shape, product_box, opening_meshes, excluded_meshes );
 		}
 		catch( std::exception& e )
 		{
@@ -886,7 +1018,16 @@ void RepresentationConverter::subtractOpenings( const shared_ptr<IfcElement>& el
 		const GeomProcessingParams params( m_geom_settings, element.get(), this );
 		for( const shared_ptr<ItemShapeData>& representation_data : product_shape->getGeometricItems() )
 		{
-			subtractMeshes( *representation_data, opening_meshes, excluded_meshes, params );
+			try
+			{
+				representation_data->bakeTransform( params.epsMergePoints );
+				subtractMeshes( *representation_data, opening_meshes, excluded_meshes, params );
+			}
+			catch( std::exception& e )
+			{
+				// the product still gets its styles
+				messageCallback( e.what(), StatusCallback::MESSAGE_TYPE_ERROR, "", element.get() );
+			}
 		}
 	}
 }

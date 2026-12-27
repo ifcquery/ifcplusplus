@@ -18,42 +18,54 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #pragma once
 
 #include <QElapsedTimer>
-#include <osg/BoundingSphere>
-#include <osg/Matrixd>
-#include <osg/Vec3d>
+#include <ifcpp/geometry/IncludeCarveHeaders.h>
 
 //\brief Class Orbit3DManipulator: position and view direction of the camera. The z axis is always vertical in the picture
 class Orbit3DManipulator
 {
 public:
-	const osg::Vec3d& getEye() const { return m_eye; }
+	const vec3& getEye() const { return m_eye; }
 
 	//\brief Vectors with length 1, defined by the picture
-	osg::Vec3d getViewDirection() const;
-	osg::Vec3d getRightDirection() const;
-	osg::Vec3d getUpDirection() const { return getRightDirection()^getViewDirection(); }
-	osg::Matrixd getViewMatrix() const;
+	vec3 getViewDirection() const;
+	vec3 getRightDirection() const;
+	vec3 getUpDirection() const { return carve::geom::cross( getRightDirection(), getViewDirection() ); }
 
 	//\brief Rotates the camera around a point, that remains at the same position in the picture
 	//\param[in] yaw Angle around the z axis
 	//\param[in] pitch Change of the angle between the view direction and the horizontal plane. It is limited, so that the model is never upside down
-	void rotate( const osg::Vec3d& center, double yaw, double pitch );
-	void move( const osg::Vec3d& translation );
+	void rotate( const vec3& center, double yaw, double pitch );
+	void move( const vec3& translation );
 
 	//\brief Moves the camera with an animation, so that the complete sphere is visible. The view direction remains the same
 	//\param[in] view_angle Opening angle of the camera, the smaller one of the horizontal and the vertical angle
-	void zoomToBoundingSphere( const osg::BoundingSphere& sphere, double view_angle );
+	void zoomToBoundingSphere( const vec3& center, double radius, double view_angle );
+
+	//\brief Turns the camera with an animation around a point, that remains at the same position in the picture. From above and from below, the y axis points upwards in the picture
+	void setViewDirection( const vec3& center, const vec3& direction );
 
 	//\brief Moves the camera to the current position of the animation. Returns false if there is no animation, or if it is finished now
 	bool updateAnimation();
 
 private:
-	osg::Vec3d		m_eye = osg::Vec3d( 10, 10, 10 );		// looks at the origin
-	double			m_yaw = -2.356194490192345;				// angle between the x axis and the horizontal part of the view direction
-	double			m_pitch = -0.6154797086703874;			// angle between the horizontal plane and the view direction
+	//\brief Position of a point relative to the camera: right, up, and in the view direction
+	vec3 getPositionInPicture( const vec3& point ) const;
+
+	//\param[in] point Moves from its current position in the picture to end_position
+	void startAnimation( const vec3& point, double end_yaw, double end_pitch, const vec3& end_position, double duration );
+
+	vec3			m_eye = carve::geom::VECTOR( 10, 10, 10 );		// looks at the origin
+	double			m_yaw = -2.356194490192345;						// angle between the x axis and the horizontal part of the view direction
+	double			m_pitch = -0.6154797086703874;					// angle between the horizontal plane and the view direction
 
 	bool			m_is_animating = false;
 	QElapsedTimer	m_animation_timer;
-	osg::Vec3d		m_animation_start;
-	osg::Vec3d		m_animation_end;
+	double			m_animation_duration = 0.0;						// milliseconds
+	vec3			m_animation_point;
+	double			m_animation_start_yaw = 0.0;
+	double			m_animation_end_yaw = 0.0;
+	double			m_animation_start_pitch = 0.0;
+	double			m_animation_end_pitch = 0.0;
+	vec3			m_animation_start_position;						// of m_animation_point in the picture
+	vec3			m_animation_end_position;
 };

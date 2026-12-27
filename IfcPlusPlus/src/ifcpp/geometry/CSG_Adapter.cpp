@@ -17,6 +17,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <algorithm>
 #include <iterator>
+#include <list>
+#include <map>
+#include <unordered_map>
 #include <ifcpp/model/StatusCallback.h>
 
 #include "BoxTree.h"
@@ -35,9 +38,6 @@ namespace
 
 	// maximum tolerance relative to the size of the first operand
 	const double MAX_RELATIVE_TOLERANCE = 1.0e-5;
-
-	// distance between bounding boxes, from which on operands can be used together in one operation, in multiples of the tolerance
-	const double OPERAND_DISTANCE = 20.0;
 
 	/// A connected volume of a second operand
 	struct Solid
@@ -179,8 +179,9 @@ namespace
 	}
 
 	/// \brief computeWithSolids: computes the operation with each solid. Solids with a distance to each other are used together in one operation
-	void computeWithSolids(PolygonMesh& mesh, const std::vector<Solid>& solids, MeshBoolean::Operation operation, double tolerance)
+	void computeWithSolids(PolygonMesh& mesh, const std::vector<const Solid*>& solids, MeshBoolean::Operation operation, double tolerance)
 	{
+		const double minDistance = MeshBoolean::getMinDistanceOfParts(operation, tolerance);
 		std::vector<char> isDone(solids.size(), 0);
 		std::vector<AxisAlignedBox> usedBoxes;
 		PolygonMesh operand;
@@ -195,13 +196,13 @@ namespace
 			usedBoxes.clear();
 			for (size_t ii = first; ii < solids.size(); ++ii)
 			{
-				AxisAlignedBox box = solids[ii].box;
-				box.addMargin(OPERAND_DISTANCE * tolerance);
+				AxisAlignedBox box = solids[ii]->box;
+				box.addMargin(minDistance);
 				const auto overlaps = [&box](const AxisAlignedBox& other) { return other.overlaps(box); };
 				if (!isDone[ii] && std::none_of(usedBoxes.begin(), usedBoxes.end(), overlaps))
 				{
-					operand.append(solids[ii].mesh);
-					usedBoxes.push_back(solids[ii].box);
+					operand.append(solids[ii]->mesh);
+					usedBoxes.push_back(solids[ii]->box);
 					isDone[ii] = 1;
 				}
 			}
@@ -217,6 +218,83 @@ namespace
 		return meshes;
 	}
 
+	/// \brief isSheet: a closed mesh without volume is a surface that has faces for its front and its back side
+	bool isSheet(const Mesh3& mesh, double tolerance)
+	{
+		const vec3 origin = mesh.faces[0]->edge->vert->v;
+		double volume = 0;
+		double area = 0;
+		for (const carve::mesh::Face<3>* face : mesh.faces)
+		{
+			const vec3 apex = face->edge->vert->v;
+			vec3 areaVector = carve::geom::VECTOR(0, 0, 0);
+			for (const carve::mesh::Edge<3>* edge = face->edge->next; edge->next != face->edge; edge = edge->next)
+			{
+				areaVector += cross(edge->vert->v - apex, edge->next->vert->v - apex) * 0.5;
+			}
+			volume += dot(areaVector, apex - origin) / 3.0;
+			area += areaVector.length();
+		}
+		return std::abs(volume) <= tolerance * area;
+	}
+
+	/// \brief getFrontFaces: returns one of each two faces with the same points and opposite orientation
+	/// \return null if there are faces without a counterpart
+	shared_ptr<MeshSet3> getFrontFaces(const Mesh3& mesh, const MeshSet3& meshset, double eps)
+	{
+		std::map<std::vector<size_t>, std::vector<size_t> > facesWithoutCounterpart;	// key: points of the opposite face, beginning with the lowest index
+		std::vector<std::vector<size_t> > frontFaces;
+		for (const carve::mesh::Face<3>* face : mesh.faces)
+		{
+			std::vector<size_t> points;
+			const carve::mesh::Edge<3>* edge = face->edge;
+			do
+			{
+				points.push_back(meshset.vertexIndex(edge->vert));
+				edge = edge->next;
+			} while (edge != face->edge);
+			std::vector<size_t> opposite(points.rbegin(), points.rend());
+			std::rotate(points.begin(), std::min_element(points.begin(), points.end()), points.end());
+			std::rotate(opposite.begin(), std::min_element(opposite.begin(), opposite.end()), opposite.end());
+
+			const auto it = facesWithoutCounterpart.find(points);
+			if (it == facesWithoutCounterpart.end())
+			{
+				facesWithoutCounterpart[opposite].push_back(frontFaces.size());
+				frontFaces.push_back(points);
+				continue;
+			}
+			it->second.pop_back();
+			if (it->second.empty())
+			{
+				facesWithoutCounterpart.erase(it);
+			}
+		}
+		if (facesWithoutCounterpart.size() > 0)
+		{
+			return shared_ptr<MeshSet3>();
+		}
+
+		carve::input::PolyhedronData polyhedron;
+		std::unordered_map<size_t, int> pointMap;
+		std::vector<int> face;
+		for (const std::vector<size_t>& points : frontFaces)
+		{
+			face.clear();
+			for (size_t point : points)
+			{
+				const auto result = pointMap.emplace(point, int(pointMap.size()));
+				if (result.second)
+				{
+					polyhedron.addVertex(meshset.vertex_storage[point].v);
+				}
+				face.push_back(result.first->second);
+			}
+			polyhedron.addFace(face.begin(), face.end());
+		}
+		return shared_ptr<MeshSet3>(polyhedron.createMesh(eps));
+	}
+
 	void sendWarning(const char* message, const GeomProcessingParams& params)
 	{
 		if (params.callbackFunc)
@@ -224,9 +302,18 @@ namespace
 			params.callbackFunc->messageCallback(message, StatusCallback::MESSAGE_TYPE_WARNING, "", params.ifc_entity);
 		}
 	}
+
+	/// \brief PreparedOperand: a second operand that is used for all mesh sets of an item, so that it is repaired and divided only once
+	struct PreparedOperand
+	{
+		shared_ptr<MeshSet3> repaired;
+		std::vector<Solid> solids;
+		double tolerance = -1;			// that has been used for the solids
+	};
+	typedef std::unordered_map<const MeshSet3*, PreparedOperand> PreparedOperands;
 }
 
-void CSG_Adapter::computeCSG(shared_ptr<MeshSet3>& op1, const std::vector<shared_ptr<MeshSet3> >& operands2, MeshBoolean::Operation operation, const GeomProcessingParams& params)
+static void computeWithPreparedOperands(shared_ptr<MeshSet3>& op1, const std::vector<shared_ptr<MeshSet3> >& operands2, MeshBoolean::Operation operation, const GeomProcessingParams& params, PreparedOperands& prepared)
 {
 	const auto isEmpty = [](const shared_ptr<MeshSet3>& operand) { return !operand || operand->meshes.empty(); };
 	if (isEmpty(op1) && operation != MeshBoolean::Operation::UNION)
@@ -249,21 +336,25 @@ void CSG_Adapter::computeCSG(shared_ptr<MeshSet3>& op1, const std::vector<shared
 	}
 	const double tolerance = std::min(MAX_TOLERANCE, MAX_RELATIVE_TOLERANCE * box1.diagonal());
 	AxisAlignedBox box1Margin = box1;
-	box1Margin.addMargin(OPERAND_DISTANCE * tolerance);
+	box1Margin.addMargin(MeshBoolean::getMinDistanceOfParts(operation, tolerance));
 
-	std::vector<std::vector<Solid> > operandSolids;
+	std::vector<std::vector<const Solid*> > operandSolids;
 	PolygonMesh notMerged;
 	for (const shared_ptr<MeshSet3>& operand2 : operands2)
 	{
-		std::vector<Solid> solids;
+		std::vector<const Solid*> solids;
 		if (!isEmpty(operand2) && (operation == MeshBoolean::Operation::UNION || computeBox(*operand2).overlaps(box1Margin)))
 		{
-			const shared_ptr<MeshSet3> repaired = repairOperand(operand2, params.epsMergePoints);
-			if (!repaired->isClosed())
+			PreparedOperand& operand = prepared[operand2.get()];
+			if (!operand.repaired)
+			{
+				operand.repaired = repairOperand(operand2, params.epsMergePoints);
+			}
+			if (!operand.repaired->isClosed())
 			{
 				if (operation == MeshBoolean::Operation::UNION)
 				{
-					notMerged.addMeshes(getOpenMeshes(*repaired), *repaired, tolerance);
+					notMerged.addMeshes(getOpenMeshes(*operand.repaired), *operand.repaired, tolerance);
 				}
 				else
 				{
@@ -274,7 +365,15 @@ void CSG_Adapter::computeCSG(shared_ptr<MeshSet3>& op1, const std::vector<shared
 					continue;
 				}
 			}
-			solids = divideIntoSolids(*repaired, tolerance);
+			if (operand.tolerance != tolerance)
+			{
+				operand.solids = divideIntoSolids(*operand.repaired, tolerance);
+				operand.tolerance = tolerance;
+			}
+			for (const Solid& solid : operand.solids)
+			{
+				solids.push_back(&solid);
+			}
 		}
 		if (solids.size() > 0)
 		{
@@ -291,20 +390,21 @@ void CSG_Adapter::computeCSG(shared_ptr<MeshSet3>& op1, const std::vector<shared
 		return;
 	}
 
+	std::list<Solid> unitedSolids;
 	if (operation == MeshBoolean::Operation::INTERSECTION)
 	{
 		// each operand needs to be one mesh without overlapping parts
-		for (std::vector<Solid>& solids : operandSolids)
+		for (std::vector<const Solid*>& solids : operandSolids)
 		{
 			if (solids.size() > 1)
 			{
-				Solid united = std::move(solids[0]);
+				unitedSolids.push_back(*solids[0]);
+				Solid& united = unitedSolids.back();
 				solids.erase(solids.begin());
 				computeWithSolids(united.mesh, solids, MeshBoolean::Operation::UNION, tolerance);
 				united.mesh.separateTouchingParts();
 				united.box = computeBox(united.mesh);
-				solids.clear();
-				solids.push_back(std::move(united));
+				solids.assign(1, &united);
 			}
 		}
 	}
@@ -313,18 +413,48 @@ void CSG_Adapter::computeCSG(shared_ptr<MeshSet3>& op1, const std::vector<shared
 		// the order doesn't matter, so solids of all operands can be combined
 		for (size_t ii = 1; ii < operandSolids.size(); ++ii)
 		{
-			operandSolids[0].insert(operandSolids[0].end(), std::make_move_iterator(operandSolids[ii].begin()), std::make_move_iterator(operandSolids[ii].end()));
+			operandSolids[0].insert(operandSolids[0].end(), operandSolids[ii].begin(), operandSolids[ii].end());
 		}
 		operandSolids.resize(1);
 	}
 
 	PolygonMesh closedMesh;
 	PolygonMesh openMesh;
+	PolygonMesh sheets;			// front faces of surfaces that have also faces for the back side
+	std::vector<Solid> solidsOfFirst;
 	if (!isEmpty(op1))
 	{
 		const shared_ptr<MeshSet3> repaired = op1->isClosed() ? op1 : MeshRepair::createClosedMeshSet(*op1, params.epsMergePoints);
 		std::vector<Mesh3*> meshes;
 		std::copy_if(repaired->meshes.begin(), repaired->meshes.end(), std::back_inserter(meshes), [](const Mesh3* mesh) { return mesh->isClosed(); });
+		if (operation != MeshBoolean::Operation::UNION && std::all_of(meshes.begin(), meshes.end(), [tolerance](const Mesh3* mesh) { return isSheet(*mesh, tolerance); }))
+		{
+			// Front and back faces of a surface would be removed as a volume without thickness. So only one side is cut, like an open mesh.
+			// If there is also a volume, the parts without thickness are only a remainder of faces that are given twice, then it is right to remove them
+			std::vector<Mesh3*> thinMeshes;
+			for (Mesh3* mesh : meshes)
+			{
+				if (const shared_ptr<MeshSet3> frontFaces = getFrontFaces(*mesh, *repaired, params.epsMergePoints))
+				{
+					sheets.addMeshes(frontFaces->meshes, *frontFaces, tolerance);
+				}
+				else
+				{
+					thinMeshes.push_back(mesh);		// for example a thin layer that is left from another operation
+				}
+			}
+			meshes.swap(thinMeshes);
+		}
+		if (operation == MeshBoolean::Operation::UNION && meshes.size() > 1)
+		{
+			// The parts of the first operand can overlap each other, so they are united like the other operands, beginning with an empty mesh
+			solidsOfFirst = divideIntoSolids(*repaired, tolerance);
+			for (const Solid& solid : solidsOfFirst)
+			{
+				operandSolids[0].push_back(&solid);
+			}
+			meshes.clear();
+		}
 		closedMesh.addMeshes(meshes, *repaired, tolerance);
 		if (closedMesh.computeVolume() < 0)
 		{
@@ -349,7 +479,7 @@ void CSG_Adapter::computeCSG(shared_ptr<MeshSet3>& op1, const std::vector<shared
 	const auto computeWithOperands = [&](PolygonMesh& mesh)
 	{
 		mesh.simplify(tolerance);
-		for (const std::vector<Solid>& solids : operandSolids)
+		for (const std::vector<const Solid*>& solids : operandSolids)
 		{
 			computeWithSolids(mesh, solids, operation, tolerance);
 		}
@@ -362,21 +492,34 @@ void CSG_Adapter::computeCSG(shared_ptr<MeshSet3>& op1, const std::vector<shared
 	{
 		computeWithOperands(openMesh);
 	}
+	if (sheets.m_faces.size() > 0)
+	{
+		computeWithOperands(sheets);
+		sheets.addOppositeFaces();
+	}
 	closedMesh.append(openMesh);
+	closedMesh.append(sheets);
 	closedMesh.append(notMerged);
 	op1 = closedMesh.createMeshSet(params.epsMergePoints);
 }
 
+void CSG_Adapter::computeCSG(shared_ptr<MeshSet3>& op1, const std::vector<shared_ptr<MeshSet3> >& operands2, MeshBoolean::Operation operation, const GeomProcessingParams& params)
+{
+	PreparedOperands prepared;
+	computeWithPreparedOperands(op1, operands2, operation, params, prepared);
+}
+
 void CSG_Adapter::computeCSG(ItemShapeData& item, const std::vector<shared_ptr<MeshSet3> >& operands2, MeshBoolean::Operation operation, const GeomProcessingParams& params)
 {
+	PreparedOperands prepared;
 	for (shared_ptr<MeshSet3>& meshset : item.m_meshsets)
 	{
-		computeCSG(meshset, operands2, operation, params);
+		computeWithPreparedOperands(meshset, operands2, operation, params, prepared);
 	}
 	for (shared_ptr<MeshSet3>& meshset : item.m_meshsets_open)
 	{
 		const shared_ptr<MeshSet3> original = meshset;
-		computeCSG(meshset, operands2, operation, params);
+		computeWithPreparedOperands(meshset, operands2, operation, params, prepared);
 		if (meshset && meshset != original && meshset->isClosed())
 		{
 			// it has been repaired
@@ -387,4 +530,17 @@ void CSG_Adapter::computeCSG(ItemShapeData& item, const std::vector<shared_ptr<M
 	{
 		meshsets->erase(std::remove(meshsets->begin(), meshsets->end(), nullptr), meshsets->end());
 	}
+}
+
+std::vector<PolygonMesh> CSG_Adapter::createSolids(const shared_ptr<MeshSet3>& meshset, double tolerance)
+{
+	std::vector<PolygonMesh> meshes;
+	for (Solid& solid : divideIntoSolids(*repairOperand(meshset, tolerance), tolerance))
+	{
+		if (!solid.mesh.m_faces.empty())	// nothing remains of a mesh without volume
+		{
+			meshes.push_back(std::move(solid.mesh));
+		}
+	}
+	return meshes;
 }

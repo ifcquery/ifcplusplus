@@ -18,6 +18,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numeric>
 #include <optional>
 
@@ -43,6 +44,9 @@ namespace
 	const double MAX_RELATIVE_HOLE_AREA = 0.35;
 	const double MAX_RELATIVE_CURVED_HOLE_AREA = 0.01;
 
+	// Curved holes that are so small compared with the surface of all parts are always closed, otherwise the complete body would be open because of a tiny part
+	const double MAX_RELATIVE_TINY_HOLE_AREA = 0.001;
+
 	// maximum distance of the points of a plane hole to its plane, relative to the size of the hole
 	const double MAX_RELATIVE_HOLE_DEPTH = 0.05;
 
@@ -54,6 +58,26 @@ namespace
 
 	// number of points that are compared with the faces of a mesh, before it is worth to create a tree with these faces
 	const int MIN_TESTS_FOR_TREE = 64;
+
+	/// Sets of connected objects, given by their indices
+	class ConnectedSets
+	{
+	public:
+		explicit ConnectedSets(size_t numObjects) : m_parents(numObjects) { std::iota(m_parents.begin(), m_parents.end(), 0); }
+		int find(int index)
+		{
+			while (m_parents[index] != index)
+			{
+				m_parents[index] = m_parents[m_parents[index]];
+				index = m_parents[index];
+			}
+			return index;
+		}
+		void unite(int index, int other) { m_parents[find(index)] = find(other); }
+
+	private:
+		std::vector<int> m_parents;
+	};
 
 	/// Polygons with common points. The connections between the polygons are only given by the point indices
 	class ConnectedPolygons
@@ -75,6 +99,7 @@ namespace
 
 		size_t getNumOpenEdges() const { return m_openEdges.size(); }
 		double computeSurfaceArea() const;
+		double getRemovedArea() const { return m_removedArea; }
 
 		/// Merges points and divides edges, until nothing changes any more
 		void connect(double tolerance)
@@ -141,17 +166,22 @@ namespace
 			bool isPlane;
 			bool isConnected = false;	// to another hole
 			bool isTube = false;		// connected by a tube, so there is no polygon in the hole
+			std::vector<int> tubeTriangles;	// of the tube that begins at this hole
+			double tubeArea = 0;
+			bool isTubeBetweenParts = false;
+			bool isEndOfBody = false;	// at a gap between two bodies
 			int outerHole;		// the hole that contains this one, or -1
 			std::vector<int> innerHoles;
 		};
 
 		size_t getNumPolygons() const { return m_firstIndices.size() - 1; }
-		bool findHoles(std::vector<Hole>& holes) const;
+		bool findHoles(std::vector<Hole>& holes, ConnectedSets& parts) const;
 		void computeHoleProperties(Hole& hole) const;
 		bool isInsideHole(const Hole& hole, const Hole& other) const;
 		double createTube(const Hole& hole, const Hole& other, std::vector<int>& triangles) const;
 		bool isOnSurface(const std::vector<int>& triangles, double tolerance, const BoxTree& polygonTree) const;
-		double connectHoles(std::vector<Hole>& holes, const BoxTree& tree, std::vector<int>& triangles) const;
+		bool isGapBetweenBodies(const Hole& hole, const Hole& other, const BoxTree& polygonTree, ConnectedSets& parts) const;
+		void connectHoles(std::vector<Hole>& holes, const BoxTree& tree, ConnectedSets& parts) const;
 		void getSortedEdges(std::vector<PolygonEdge>& edges) const;
 		void update();
 		void findOpenEdges();
@@ -168,6 +198,7 @@ namespace
 		std::vector<int> m_indices;			// point indices of all polygons, one polygon after the other
 		std::vector<int> m_firstIndices;	// index of the first point of each polygon, and the end of the last one
 		std::vector<PolygonEdge> m_openEdges;
+		double m_removedArea = 0;			// of polygons that were given twice
 	};
 
 	void ConnectedPolygons::getSortedEdges(std::vector<PolygonEdge>& edges) const
@@ -331,11 +362,13 @@ namespace
 		}
 		std::sort(polygons.begin(), polygons.end());
 		std::vector<int> copies;
+		std::vector<int> originals;
 		for (size_t ii = 1; ii < polygons.size(); ++ii)
 		{
 			if (polygons[ii].first == polygons[ii - 1].first && haveSamePoints(polygons[ii].second, polygons[ii - 1].second))
 			{
 				copies.push_back(polygons[ii].second);
+				originals.push_back(polygons[ii - 1].second);
 			}
 		}
 
@@ -403,6 +436,10 @@ namespace
 		{
 			if (numOpenEdges[findPart(int(ii))] > 0)
 			{
+				// If the directions are opposite, it can be the other side of a thin part, and not a copy
+				const vec3 areaVector = computeAreaVector(&m_indices[m_firstIndices[copies[ii]]], m_firstIndices[copies[ii] + 1] - m_firstIndices[copies[ii]]);
+				const vec3 originalAreaVector = computeAreaVector(&m_indices[m_firstIndices[originals[ii]]], m_firstIndices[originals[ii] + 1] - m_firstIndices[originals[ii]]);
+				m_removedArea += dot(areaVector, originalAreaVector) > 0 ? areaVector.length() : 0;
 				isRemoved[copies[ii]] = 1;
 				anyRemoved = true;
 			}
@@ -699,13 +736,15 @@ namespace
 		return false;
 	}
 
-	/// \brief findHoles: follows the open edges. Returns false if polygons with different orientation have a common edge
-	bool ConnectedPolygons::findHoles(std::vector<Hole>& holes) const
+	/// \brief findHoles: follows the open edges. A part is ignored if it has polygons with different orientation at a common edge. Returns false if there is such a part
+	/// \param parts: connected points
+	bool ConnectedPolygons::findHoles(std::vector<Hole>& holes, ConnectedSets& parts) const
 	{
 		// A missing polygon goes along the open edges in the opposite direction
 		std::vector<PolygonEdge> edges;
 		getSortedEdges(edges);
 		std::vector<std::pair<int, int> > holeEdges;
+		std::vector<int> ignoredParts;
 		for (size_t begin = 0, end = 0; begin < edges.size(); begin = end)
 		{
 			int balance = 0;
@@ -716,9 +755,9 @@ namespace
 			}
 			if (std::abs(balance) > 1)
 			{
-				return false;
+				ignoredParts.push_back(parts.find(edges[begin].point1));
 			}
-			if (balance > 0)
+			else if (balance > 0)
 			{
 				holeEdges.push_back({ edges[begin].point2, edges[begin].point1 });
 			}
@@ -726,6 +765,12 @@ namespace
 			{
 				holeEdges.push_back({ edges[begin].point1, edges[begin].point2 });
 			}
+		}
+		if (ignoredParts.size() > 0)
+		{
+			std::sort(ignoredParts.begin(), ignoredParts.end());
+			const auto isIgnored = [&](const std::pair<int, int>& edge) { return std::binary_search(ignoredParts.begin(), ignoredParts.end(), parts.find(edge.first)); };
+			holeEdges.erase(std::remove_if(holeEdges.begin(), holeEdges.end(), isIgnored), holeEdges.end());
 		}
 		std::sort(holeEdges.begin(), holeEdges.end());
 
@@ -771,7 +816,7 @@ namespace
 			}
 			positionInPath[path[0]] = -1;
 		}
-		return true;
+		return ignoredParts.empty();
 	}
 
 	void ConnectedPolygons::computeHoleProperties(Hole& hole) const
@@ -903,10 +948,31 @@ namespace
 		return areaOnSurface > 0.5 * area;
 	}
 
+	/// \brief isGapBetweenBodies: two bodies in a row can have open ends that face each other. Then each end needs its own polygon, and not a tube through the gap
+	bool ConnectedPolygons::isGapBetweenBodies(const Hole& hole, const Hole& other, const BoxTree& polygonTree, ConnectedSets& parts) const
+	{
+		if (!hole.isPlane || !other.isPlane || parts.find(hole.points[0]) == parts.find(other.points[0]))
+		{
+			return false;
+		}
+		// If only the narrow sides of a plate are missing, there are already polygons in both holes: its top and its bottom.
+		// The direction of the holes is not useful here, because the complete surface can still be inside out
+		const auto isCovered = [&](const Hole& end)
+		{
+			std::vector<int> triangles;
+			for (size_t ii = 2; ii < end.points.size(); ++ii)
+			{
+				triangles.insert(triangles.end(), { int(end.points[0]), int(end.points[ii - 1]), int(end.points[ii]) });
+			}
+			return isOnSurface(triangles, MAX_RELATIVE_HOLE_DEPTH * end.size, polygonTree);
+		};
+		return !isCovered(hole) && !isCovered(other);
+	}
+
 	/// \brief connectHoles: two holes with opposite orientation can be both ends of a missing tube, for example of the inner surface of a pipe. This is the case if the tube is smaller
-	/// than the polygons in both holes, and if it is not a part of the existing surface. Adds the triangles of such tubes, and returns their area.
+	/// than the polygons in both holes, and if it is not a part of the existing surface. The triangles of the tube are stored in the first hole.
 	/// If one hole is inside of the other one, both are the boundaries of a ring
-	double ConnectedPolygons::connectHoles(std::vector<Hole>& holes, const BoxTree& tree, std::vector<int>& triangles) const
+	void ConnectedPolygons::connectHoles(std::vector<Hole>& holes, const BoxTree& tree, ConnectedSets& parts) const
 	{
 		struct Tube
 		{
@@ -937,7 +1003,7 @@ namespace
 		}
 		if (tubes.empty())
 		{
-			return 0;
+			return;
 		}
 
 		BoxTree polygonTree;
@@ -953,8 +1019,7 @@ namespace
 
 		// the smallest tubes first
 		std::stable_sort(tubes.begin(), tubes.end(), [](const Tube& first, const Tube& second) { return first.area < second.area; });
-		double area = 0;
-		for (const Tube& tube : tubes)
+		for (Tube& tube : tubes)
 		{
 			Hole& hole1 = holes[tube.hole1];
 			Hole& hole2 = holes[tube.hole2];
@@ -962,7 +1027,6 @@ namespace
 			{
 				continue;
 			}
-			hole1.isConnected = hole2.isConnected = true;
 			if (isInsideHole(hole1, hole2))
 			{
 				hole1.outerHole = tube.hole2;
@@ -971,21 +1035,46 @@ namespace
 			{
 				hole2.outerHole = tube.hole1;
 			}
+			else if (hole1.isEndOfBody || hole2.isEndOfBody)
+			{
+				// A longer tube to another hole would be wrong too
+				continue;
+			}
+			else if (isGapBetweenBodies(hole1, hole2, polygonTree, parts))
+			{
+				hole1.isEndOfBody = hole2.isEndOfBody = true;
+				continue;
+			}
 			else
 			{
 				hole1.isTube = hole2.isTube = true;
-				triangles.insert(triangles.end(), tube.triangles.begin(), tube.triangles.end());
-				area += tube.area;
+				hole1.tubeTriangles.swap(tube.triangles);
+				hole1.tubeArea = tube.area;
+				hole1.isTubeBetweenParts = parts.find(hole1.points[0]) != parts.find(hole2.points[0]);
 			}
+			hole1.isConnected = hole2.isConnected = true;
+			parts.unite(hole1.points[0], hole2.points[0]);
 		}
-		return area;
 	}
 
-	/// \brief closeHoles: adds the missing polygons of a surface that is nearly closed. Does nothing if it's not possible to close all holes
+	/// \brief closeHoles: adds the missing polygons of a surface that is nearly closed. Each part of the surface that is not connected with the others is closed completely or not at all
 	void ConnectedPolygons::closeHoles()
 	{
+		if (m_openEdges.empty())
+		{
+			return;
+		}
+		ConnectedSets parts(m_points.size());
+		for (size_t ii = 0; ii < getNumPolygons(); ++ii)
+		{
+			for (int jj = m_firstIndices[ii] + 1; jj < m_firstIndices[ii + 1]; ++jj)
+			{
+				parts.unite(m_indices[jj], m_indices[jj - 1]);
+			}
+		}
 		std::vector<Hole> holes;
-		if (m_openEdges.empty() || !findHoles(holes))
+		bool isAllClosable = findHoles(holes, parts);
+		if (holes.empty())
 		{
 			return;
 		}
@@ -996,8 +1085,7 @@ namespace
 		}
 		BoxTree tree;
 		tree.build(boxes);
-		std::vector<int> tubeTriangles;
-		double holeArea = connectHoles(holes, tree, tubeTriangles);
+		connectHoles(holes, tree, parts);
 		for (size_t ii = 0; ii < holes.size(); ++ii)
 		{
 			AxisAlignedBox box = holes[ii].box;
@@ -1014,57 +1102,96 @@ namespace
 			if (holes[ii].outerHole >= 0)
 			{
 				holes[holes[ii].outerHole].innerHoles.push_back(int(ii));
+				parts.unite(holes[ii].points[0], holes[holes[ii].outerHole].points[0]);
 			}
 		}
 
-		const double surfaceArea = computeSurfaceArea();
-		if (holeArea > MAX_RELATIVE_HOLE_AREA * surfaceArea)
+		// If all holes can be closed, they must be small compared with the complete surface. Otherwise only parts are closed that are nearly closed without the others: if something is missing
+		// anyway, it is not clear if two parts belong together, or if a flat part needs a back side
+		struct PartArea
 		{
-			return;
+			double surface = 0;
+			double holes = 0;
+			bool isClosable = true;
+			bool isIndependent = true;
+			bool isTooOpen() const { return holes > MAX_RELATIVE_HOLE_AREA * surface; }
+		};
+		std::vector<PartArea> partAreas(m_points.size());		// for the index that represents the part
+		PartArea total;
+		for (size_t ii = 0; ii < getNumPolygons(); ++ii)
+		{
+			const double area = computeArea(&m_indices[m_firstIndices[ii]], m_firstIndices[ii + 1] - m_firstIndices[ii]);
+			partAreas[parts.find(m_indices[m_firstIndices[ii]])].surface += area;
+			total.surface += area;
+		}
+		for (const Hole& hole : holes)
+		{
+			PartArea& part = partAreas[parts.find(hole.points[0])];
+			part.holes += hole.tubeArea;
+			part.isIndependent &= !hole.isTubeBetweenParts;
+			total.holes += hole.tubeArea;
 		}
 		PolyInputCache3D newPolygons(0);
 		newPolygons.m_poly_data->points = m_points;
 		const std::vector<int>& newIndices = newPolygons.m_poly_data->faceIndices;
+		std::vector<size_t> newIndicesEnds;		// for each hole
 		FaceBuilder faceBuilder(newPolygons);
 		for (size_t ii = 0; ii < holes.size(); ++ii)
 		{
+			PartArea& part = partAreas[parts.find(holes[ii].points[0])];
 			bool isInnerBoundary = false;
 			for (int outer = holes[ii].outerHole; outer >= 0; outer = holes[outer].outerHole)
 			{
 				isInnerBoundary = !isInnerBoundary;
 			}
-			if (isInnerBoundary || holes[ii].isTube)
+			if (!isInnerBoundary && !holes[ii].isTube && part.isClosable && !(part.isTooOpen() && total.isTooOpen()))
 			{
-				continue;
+				faceBuilder.addLoop(holes[ii].points.data(), holes[ii].points.size());
+				for (const int innerHole : holes[ii].innerHoles)
+				{
+					faceBuilder.addLoop(holes[innerHole].points.data(), holes[innerHole].points.size());
+				}
+				const size_t begin = newIndices.size();
+				faceBuilder.createFace();
+				double area = 0;
+				for (size_t pos = begin; pos < newIndices.size(); pos += newIndices[pos] + 1)
+				{
+					area += computeArea(&newIndices[pos + 1], newIndices[pos]);
+				}
+				part.holes += area;
+				total.holes += area;
+				// A curved hole in a small part can be greater, but it must not decide about the shape of the part
+				const double maxAreaInSmallPart = std::min(MAX_RELATIVE_CURVED_HOLE_AREA * total.surface, MAX_RELATIVE_HOLE_AREA * part.surface);
+				part.isClosable = holes[ii].isPlane || area <= std::max({ MAX_RELATIVE_CURVED_HOLE_AREA * part.surface, maxAreaInSmallPart, MAX_RELATIVE_TINY_HOLE_AREA * total.surface });
+				isAllClosable &= part.isClosable;
 			}
-			faceBuilder.addLoop(holes[ii].points.data(), holes[ii].points.size());
-			for (const int innerHole : holes[ii].innerHoles)
-			{
-				faceBuilder.addLoop(holes[innerHole].points.data(), holes[innerHole].points.size());
-			}
-			const size_t begin = newIndices.size();
-			faceBuilder.createFace();
-			double area = 0;
-			for (size_t pos = begin; pos < newIndices.size(); pos += newIndices[pos] + 1)
-			{
-				area += computeArea(&newIndices[pos + 1], newIndices[pos]);
-			}
-			holeArea += area;
-			if (holeArea > MAX_RELATIVE_HOLE_AREA * surfaceArea || (!holes[ii].isPlane && area > MAX_RELATIVE_CURVED_HOLE_AREA * surfaceArea))
-			{
-				return;
-			}
+			newIndicesEnds.push_back(newIndices.size());
 		}
 
-		for (size_t pos = 0; pos < newIndices.size(); pos += newIndices[pos] + 1)
+		const auto isClosed = [&](const Hole& hole)
 		{
-			m_indices.insert(m_indices.end(), newIndices.begin() + pos + 1, newIndices.begin() + pos + 1 + newIndices[pos]);
-			m_firstIndices.push_back(int(m_indices.size()));
+			const PartArea& part = partAreas[parts.find(hole.points[0])];
+			return (isAllClosable && !total.isTooOpen()) || (part.isClosable && part.isIndependent && !part.isTooOpen());
+		};
+		size_t pos = 0;
+		for (size_t ii = 0; ii < holes.size(); ++ii)
+		{
+			for (; pos < newIndicesEnds[ii]; pos += newIndices[pos] + 1)
+			{
+				if (isClosed(holes[ii]))
+				{
+					m_indices.insert(m_indices.end(), newIndices.begin() + pos + 1, newIndices.begin() + pos + 1 + newIndices[pos]);
+					m_firstIndices.push_back(int(m_indices.size()));
+				}
+			}
 		}
-		for (size_t pos = 0; pos < tubeTriangles.size(); pos += 3)
+		for (const Hole& hole : holes)
 		{
-			m_indices.insert(m_indices.end(), tubeTriangles.begin() + pos, tubeTriangles.begin() + pos + 3);
-			m_firstIndices.push_back(int(m_indices.size()));
+			for (size_t ii = 0; ii < hole.tubeTriangles.size() && isClosed(hole); ii += 3)
+			{
+				m_indices.insert(m_indices.end(), hole.tubeTriangles.begin() + ii, hole.tubeTriangles.begin() + ii + 3);
+				m_firstIndices.push_back(int(m_indices.size()));
+			}
 		}
 	}
 
@@ -1111,6 +1238,16 @@ namespace
 		return box;
 	}
 
+	AxisAlignedBox computeMeshBox(const carve::mesh::Mesh<3>& mesh)
+	{
+		AxisAlignedBox box;
+		for (const carve::mesh::Face<3>* face : mesh.faces)
+		{
+			box.extend(computeFaceBox(*face));
+		}
+		return box;
+	}
+
 	/// Closed mesh, that can be the outer surface of a solid or the surface of a void in it
 	struct Component
 	{
@@ -1119,16 +1256,6 @@ namespace
 			const double volume = mesh.volume();
 			m_volume = std::abs(volume);
 			m_isNegative = volume < 0;
-		}
-
-		AxisAlignedBox computeBox() const
-		{
-			AxisAlignedBox box;
-			for (const carve::mesh::Face<3>* face : m_mesh->faces)
-			{
-				box.extend(computeFaceBox(*face));
-			}
-			return box;
 		}
 
 		/// Point close to the center of the biggest face. Points on the surface are not useful, because other components can have faces in the same plane
@@ -1201,51 +1328,140 @@ namespace
 		int m_numTests = 0;
 		std::optional<vec3> m_innerPoint;
 	};
+
+	/// \brief repairPolygons: connects the polygons and closes holes. The closed meshes of the result can still be inside out
+	/// \param meshset: created from the same polygons without a repair
+	/// \param isOrientationKnown: result, false if adjacent polygons had different orientations
+	shared_ptr<carve::mesh::MeshSet<3> > repairPolygons(const carve::input::PolyhedronData& polyhedron, const carve::mesh::MeshSet<3>& meshset, double eps, bool& isOrientationKnown)
+	{
+		ConnectedPolygons polygons(polyhedron);
+		ConnectedPolygons best(polygons);
+		const double surfaceArea = polygons.computeSurfaceArea() + polygons.getRemovedArea();
+		const vec3 size = meshset.getAABB().extent * 2.0;
+		const double maxTolerance = std::min(MAX_RELATIVE_TOLERANCE * size.length(), MAX_TOLERANCE_PER_THICKNESS * std::min({ size.x, size.y, size.z }));
+		for (double mergeTolerance : MERGE_TOLERANCES)
+		{
+			if (best.getNumOpenEdges() == 0 || maxTolerance <= 0)
+			{
+				break;
+			}
+			const double tolerance = std::min(mergeTolerance, maxTolerance);
+			polygons.connect(tolerance);
+			if (polygons.computeSurfaceArea() + polygons.getRemovedArea() < MIN_RELATIVE_SURFACE * surfaceArea)
+			{
+				break;
+			}
+			if (polygons.getNumOpenEdges() < best.getNumOpenEdges())
+			{
+				best = polygons;
+			}
+			if (tolerance == maxTolerance)
+			{
+				break;
+			}
+		}
+
+		isOrientationKnown = best.orientPolygons();
+		best.closeHoles();
+		return best.createMeshSet(eps);
+	}
+
+	/// \brief orientMeshes: inverts closed meshes if their normal vectors point to the inside, see MeshRepair::orientClosedMeshes. Open meshes are not changed
+	/// \param numKnownFaces: the orientation of meshes that begin with a later face is not known
+	void orientMeshes(carve::mesh::MeshSet<3>& meshset, size_t numKnownFaces)
+	{
+		const auto isKnownMesh = [&](const carve::mesh::Mesh<3>& mesh) { return meshset.faceIndex(mesh.faces[0]) < numKnownFaces; };
+		std::vector<Component> components;
+		components.reserve(meshset.meshes.size());
+		bool isAllKnown = true;
+		for (carve::mesh::Mesh<3>* mesh : meshset.meshes)
+		{
+			if (mesh->isClosed())
+			{
+				components.emplace_back(*mesh);
+				isAllKnown &= isKnownMesh(*mesh);
+			}
+		}
+		if (isAllKnown && std::none_of(components.begin(), components.end(), [](const Component& component) { return component.m_isNegative; }))
+		{
+			return;
+		}
+
+		std::vector<AxisAlignedBox> openBoxes;
+		for (const carve::mesh::Mesh<3>* mesh : meshset.meshes)
+		{
+			if (!mesh->isClosed())
+			{
+				openBoxes.push_back(computeMeshBox(*mesh));
+			}
+		}
+
+		// From the outside to the inside: a component has a smaller volume than the components around it
+		std::stable_sort(components.begin(), components.end(), [](const Component& first, const Component& second) { return first.m_volume > second.m_volume; });
+		std::vector<AxisAlignedBox> boxes;
+		boxes.reserve(components.size());
+		for (const Component& component : components)
+		{
+			boxes.push_back(computeMeshBox(*component.m_mesh));
+		}
+		BoxTree tree;
+		tree.build(boxes);
+		for (size_t ii = 0; ii < components.size(); ++ii)
+		{
+			Component& component = components[ii];
+			int directContainer = -1;
+			int numSurroundingSolids = 0;
+			bool isKnown = isKnownMesh(*component.m_mesh);
+			tree.query(boxes[ii], [&](size_t jj)
+				{
+					const Component& other = components[jj];
+					if (other.m_volume * (1.0 - RELATIVE_EPSILON) > component.m_volume && boxes[jj].contains(boxes[ii], BOX_TOLERANCE * boxes[jj].diagonal())
+						&& components[jj].computeWindingNumber(component.getInnerPoint()) != 0)
+					{
+						directContainer = std::max(directContainer, int(jj));
+						numSurroundingSolids += other.m_isNegative ? -1 : 1;
+						isKnown = isKnown && !other.m_isInverted;
+					}
+				});
+
+			const auto isAround = [&](const AxisAlignedBox& openBox) { return openBox.contains(boxes[ii], BOX_TOLERANCE * openBox.diagonal()); };
+			if (directContainer < 0 && std::any_of(openBoxes.begin(), openBoxes.end(), isAround))
+			{
+				// It can be a void in a solid that is still open, so the orientation stays as it is
+				continue;
+			}
+			if (!isKnown)
+			{
+				// Solids and voids alternate from the outside to the inside
+				component.m_isNegative = directContainer >= 0 && !components[directContainer].m_isNegative;
+			}
+			else if (component.m_isNegative && numSurroundingSolids <= 0)
+			{
+				// It is not a void, because there is no solid around it
+				component.m_isNegative = false;
+				component.m_isInverted = true;
+			}
+		}
+		for (const Component& component : components)
+		{
+			if (component.m_isNegative != component.m_mesh->isNegative())
+			{
+				component.m_mesh->invert();
+			}
+		}
+	}
 }
 
 shared_ptr<carve::mesh::MeshSet<3> > MeshRepair::createClosedMeshSet(const carve::input::PolyhedronData& polyhedron, double eps)
 {
 	shared_ptr<carve::mesh::MeshSet<3> > meshset(polyhedron.createMesh(eps));
-	if (meshset->isClosed())
+	bool isOrientationKnown = true;
+	if (!meshset->isClosed())
 	{
-		orientClosedMeshes(*meshset);
-		return meshset;
+		meshset = repairPolygons(polyhedron, *meshset, eps, isOrientationKnown);
 	}
-
-	ConnectedPolygons polygons(polyhedron);
-	ConnectedPolygons best(polygons);
-	const double surfaceArea = polygons.computeSurfaceArea();
-	const vec3 size = meshset->getAABB().extent * 2.0;
-	const double maxTolerance = std::min(MAX_RELATIVE_TOLERANCE * size.length(), MAX_TOLERANCE_PER_THICKNESS * std::min({ size.x, size.y, size.z }));
-	for (double mergeTolerance : MERGE_TOLERANCES)
-	{
-		if (best.getNumOpenEdges() == 0 || maxTolerance <= 0)
-		{
-			break;
-		}
-		const double tolerance = std::min(mergeTolerance, maxTolerance);
-		polygons.connect(tolerance);
-		if (polygons.computeSurfaceArea() < MIN_RELATIVE_SURFACE * surfaceArea)
-		{
-			break;
-		}
-		if (polygons.getNumOpenEdges() < best.getNumOpenEdges())
-		{
-			best = polygons;
-		}
-		if (tolerance == maxTolerance)
-		{
-			break;
-		}
-	}
-
-	const bool isOrientationKnown = best.orientPolygons();
-	best.closeHoles();
-	meshset = best.createMeshSet(eps);
-	if (meshset->isClosed())
-	{
-		orientClosedMeshes(*meshset, isOrientationKnown);
-	}
+	// If a part is still open, only meshes that are clearly inside out are inverted. The orientation of the other parts can be right although it was not in the open part
+	orientClosedMeshes(*meshset, isOrientationKnown || !meshset->isClosed());
 	return meshset;
 }
 
@@ -1255,78 +1471,31 @@ shared_ptr<carve::mesh::MeshSet<3> > MeshRepair::createClosedMeshSet(const carve
 	const auto isOpen = [](const carve::mesh::Mesh<3>* mesh) { return !mesh->isClosed(); };
 	carve::input::PolyhedronData openPolyhedron;
 	addPolygons(meshset, isOpen, openPolyhedron);
-	const shared_ptr<carve::mesh::MeshSet<3> > repaired = createClosedMeshSet(openPolyhedron, eps);
 	if (std::none_of(meshset.meshes.begin(), meshset.meshes.end(), isClosed))
 	{
-		return repaired;
+		return createClosedMeshSet(openPolyhedron, eps);
 	}
 
+	shared_ptr<carve::mesh::MeshSet<3> > repaired(openPolyhedron.createMesh(eps));
+	bool isOrientationKnown = true;
+	if (!repaired->isClosed())
+	{
+		repaired = repairPolygons(openPolyhedron, *repaired, eps, isOrientationKnown);
+	}
 	carve::input::PolyhedronData polyhedron;
 	addPolygons(meshset, isClosed, polyhedron);
+	const size_t numKnownFaces = isOrientationKnown || !repaired->isClosed() ? std::numeric_limits<size_t>::max() : polyhedron.getFaceCount();
 	addPolygons(*repaired, [](const carve::mesh::Mesh<3>*) { return true; }, polyhedron);
-	return shared_ptr<carve::mesh::MeshSet<3> >(polyhedron.createMesh(eps));
+
+	// The orientation needs all meshes, because one of them can be a void inside of another one
+	const shared_ptr<carve::mesh::MeshSet<3> > result(polyhedron.createMesh(eps));
+	orientMeshes(*result, numKnownFaces);
+	return result;
 }
 
 void MeshRepair::orientClosedMeshes(carve::mesh::MeshSet<3>& meshset, bool isOrientationKnown)
 {
-	std::vector<Component> components;
-	components.reserve(meshset.meshes.size());
-	for (carve::mesh::Mesh<3>* mesh : meshset.meshes)
-	{
-		components.emplace_back(*mesh);
-	}
-	if (isOrientationKnown && std::none_of(components.begin(), components.end(), [](const Component& component) { return component.m_isNegative; }))
-	{
-		return;
-	}
-
-	// From the outside to the inside: a component has a smaller volume than the components around it
-	std::stable_sort(components.begin(), components.end(), [](const Component& first, const Component& second) { return first.m_volume > second.m_volume; });
-	std::vector<AxisAlignedBox> boxes;
-	boxes.reserve(components.size());
-	for (const Component& component : components)
-	{
-		boxes.push_back(component.computeBox());
-	}
-	BoxTree tree;
-	tree.build(boxes);
-	for (size_t ii = 0; ii < components.size(); ++ii)
-	{
-		Component& component = components[ii];
-		int directContainer = -1;
-		int numSurroundingSolids = 0;
-		bool isKnown = isOrientationKnown;
-		tree.query(boxes[ii], [&](size_t jj)
-			{
-				const Component& other = components[jj];
-				if (other.m_volume * (1.0 - RELATIVE_EPSILON) > component.m_volume && boxes[jj].contains(boxes[ii], BOX_TOLERANCE * boxes[jj].diagonal())
-					&& components[jj].computeWindingNumber(component.getInnerPoint()) != 0)
-				{
-					directContainer = std::max(directContainer, int(jj));
-					numSurroundingSolids += other.m_isNegative ? -1 : 1;
-					isKnown = isKnown && !other.m_isInverted;
-				}
-			});
-
-		if (!isKnown)
-		{
-			// Solids and voids alternate from the outside to the inside
-			component.m_isNegative = directContainer >= 0 && !components[directContainer].m_isNegative;
-		}
-		else if (component.m_isNegative && numSurroundingSolids <= 0)
-		{
-			// It is not a void, because there is no solid around it
-			component.m_isNegative = false;
-			component.m_isInverted = true;
-		}
-	}
-	for (const Component& component : components)
-	{
-		if (component.m_isNegative != component.m_mesh->isNegative())
-		{
-			component.m_mesh->invert();
-		}
-	}
+	orientMeshes(meshset, isOrientationKnown ? std::numeric_limits<size_t>::max() : 0);
 }
 
 std::vector<int> MeshRepair::findSolidsAroundVoids(const carve::mesh::MeshSet<3>& meshset)
@@ -1336,7 +1505,7 @@ std::vector<int> MeshRepair::findSolidsAroundVoids(const carve::mesh::MeshSet<3>
 	for (carve::mesh::Mesh<3>* mesh : meshset.meshes)
 	{
 		components.emplace_back(*mesh);
-		boxes.push_back(components.back().computeBox());
+		boxes.push_back(computeMeshBox(*mesh));
 	}
 
 	std::vector<int> result(components.size(), -1);

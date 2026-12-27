@@ -17,64 +17,100 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <algorithm>
 #include <cmath>
-#include <osg/Math>
-#include <osg/Quat>
 #include "Orbit3DManipulator.h"
 
-osg::Vec3d Orbit3DManipulator::getViewDirection() const
+using carve::geom::VECTOR;
+
+namespace
 {
-	return osg::Vec3d( std::cos( m_pitch )*std::cos( m_yaw ), std::cos( m_pitch )*std::sin( m_yaw ), std::sin( m_pitch ) );
+	constexpr double PI = 3.14159265358979323846;
+
+	//\brief Rotation of a vector around an axis with length 1 (formula of Rodrigues)
+	vec3 rotateVector( const vec3& vector, const vec3& axis, double angle )
+	{
+		const double cos_angle = std::cos( angle );
+		return vector*cos_angle + carve::geom::cross( axis, vector )*std::sin( angle ) + axis*( carve::geom::dot( axis, vector )*( 1.0 - cos_angle ) );
+	}
 }
 
-osg::Vec3d Orbit3DManipulator::getRightDirection() const
+vec3 Orbit3DManipulator::getViewDirection() const
 {
-	return osg::Vec3d( std::sin( m_yaw ), -std::cos( m_yaw ), 0.0 );
+	return VECTOR( std::cos( m_pitch )*std::cos( m_yaw ), std::cos( m_pitch )*std::sin( m_yaw ), std::sin( m_pitch ) );
 }
 
-osg::Matrixd Orbit3DManipulator::getViewMatrix() const
+vec3 Orbit3DManipulator::getRightDirection() const
 {
-	return osg::Matrixd::lookAt( m_eye, m_eye + getViewDirection(), getUpDirection() );
+	return VECTOR( std::sin( m_yaw ), -std::cos( m_yaw ), 0.0 );
 }
 
-void Orbit3DManipulator::rotate( const osg::Vec3d& center, double yaw, double pitch )
+void Orbit3DManipulator::rotate( const vec3& center, double yaw, double pitch )
 {
 	m_is_animating = false;
-	const double max_pitch = osg::PI_2 - 0.001;
+	const double max_pitch = 0.5*PI - 0.001;
 	const double new_pitch = std::clamp( m_pitch + pitch, -max_pitch, max_pitch );
-	const osg::Quat pitch_rotation( new_pitch - m_pitch, getRightDirection() );
-	const osg::Quat yaw_rotation( yaw, osg::Vec3d( 0, 0, 1 ) );
-	m_eye = center + yaw_rotation*( pitch_rotation*( m_eye - center ) );
+	const vec3 pitched = rotateVector( m_eye - center, getRightDirection(), new_pitch - m_pitch );
+	m_eye = center + rotateVector( pitched, VECTOR( 0, 0, 1 ), yaw );
 	m_pitch = new_pitch;
-	m_yaw = std::remainder( m_yaw + yaw, 2.0*osg::PI );
+	m_yaw = std::remainder( m_yaw + yaw, 2.0*PI );
 }
 
-void Orbit3DManipulator::move( const osg::Vec3d& translation )
+void Orbit3DManipulator::move( const vec3& translation )
 {
 	m_is_animating = false;
 	m_eye += translation;
 }
 
-void Orbit3DManipulator::zoomToBoundingSphere( const osg::BoundingSphere& sphere, double view_angle )
+void Orbit3DManipulator::zoomToBoundingSphere( const vec3& center, double radius, double view_angle )
 {
-	if( !sphere.valid() )
-	{
-		return;
-	}
-	const double radius = std::max( static_cast<double>( sphere.radius() ), 0.5 );
-	m_animation_start = m_eye;
-	m_animation_end = osg::Vec3d( sphere.center() ) - getViewDirection()*( radius/std::sin( 0.5*view_angle ) );
+	radius = std::max( radius, 0.5 );
+	startAnimation( center, m_yaw, m_pitch, VECTOR( 0, 0, radius/std::sin( 0.5*view_angle ) ), 400.0 );
+}
+
+void Orbit3DManipulator::setViewDirection( const vec3& center, const vec3& direction )
+{
+	const double horizontal = std::hypot( direction.x, direction.y );
+	const double max_pitch = 0.5*PI - 0.001;
+	const double pitch = std::clamp( std::atan2( direction.z, horizontal ), -max_pitch, max_pitch );
+	const double yaw = horizontal > 1.0e-6 ? std::atan2( direction.y, direction.x ) : 0.5*PI;
+	startAnimation( center, m_yaw + std::remainder( yaw - m_yaw, 2.0*PI ), pitch, getPositionInPicture( center ), 600.0 );
+}
+
+vec3 Orbit3DManipulator::getPositionInPicture( const vec3& point ) const
+{
+	const vec3 to_point = point - m_eye;
+	return VECTOR( carve::geom::dot( to_point, getRightDirection() ), carve::geom::dot( to_point, getUpDirection() ), carve::geom::dot( to_point, getViewDirection() ) );
+}
+
+void Orbit3DManipulator::startAnimation( const vec3& point, double end_yaw, double end_pitch, const vec3& end_position, double duration )
+{
+	m_animation_point = point;
+	m_animation_start_yaw = m_yaw;
+	m_animation_end_yaw = end_yaw;
+	m_animation_start_pitch = m_pitch;
+	m_animation_end_pitch = end_pitch;
+	m_animation_start_position = getPositionInPicture( point );
+	m_animation_end_position = end_position;
+	m_animation_duration = duration;
 	m_animation_timer.start();
 	m_is_animating = true;
 }
 
 bool Orbit3DManipulator::updateAnimation()
 {
-	if( m_is_animating )
+	if( !m_is_animating )
 	{
-		const double duration = 400.0;	// milliseconds
-		const double progress = std::min( m_animation_timer.elapsed()/duration, 1.0 );
-		m_eye = m_animation_start + ( m_animation_end - m_animation_start )*progress;
-		m_is_animating = progress < 1.0;
+		return false;
+	}
+	const double time = std::min( m_animation_timer.elapsed()/m_animation_duration, 1.0 );
+	const double progress = time*time*( 3.0 - 2.0*time );		// slow at the start and at the end
+	m_yaw = m_animation_start_yaw + ( m_animation_end_yaw - m_animation_start_yaw )*progress;
+	m_pitch = m_animation_start_pitch + ( m_animation_end_pitch - m_animation_start_pitch )*progress;
+	const vec3 position = m_animation_start_position + ( m_animation_end_position - m_animation_start_position )*progress;
+	m_eye = m_animation_point - getRightDirection()*position.x - getUpDirection()*position.y - getViewDirection()*position.z;
+	if( time >= 1.0 )
+	{
+		m_is_animating = false;
+		m_yaw = std::remainder( m_yaw, 2.0*PI );
 	}
 	return m_is_animating;
 }

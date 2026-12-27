@@ -45,7 +45,7 @@ void writeEnum( StepStream& stream, const std::string_view( &enum_names )[N], in
 	writeEnum( stream, enum_names, N, value );
 }
 
-//\brief Writes a reference like #12, or undefined_arg if there is no entity
+//\brief Writes a reference like #12, or undefined_arg if there is no entity, or if the entity is not in the model
 void writeReference( StepStream& stream, const BuildingEntity* entity, char undefined_arg = '$' );
 
 // Empty lists are written as $ if the attribute is optional, otherwise as ()
@@ -63,7 +63,14 @@ void writeAttribute( StepStream& stream, const shared_ptr<T>& object, bool is_se
 {
 	if( object )
 	{
+		const size_t begin = stream.m_buffer.size();
 		object->writeStepParameter( stream, is_select_type, precision );
+		if( is_select_type && stream.m_buffer.size() >= begin + 3 && stream.m_buffer.compare( stream.m_buffer.size() - 3, 3, "($)" ) == 0 )
+		{
+			// The value is not valid, for example NaN. IFCREAL($) is not allowed in STEP
+			stream.m_buffer.resize( begin );
+			stream << '$';
+		}
 	}
 	else
 	{

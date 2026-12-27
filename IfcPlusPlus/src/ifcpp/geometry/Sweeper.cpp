@@ -66,22 +66,6 @@ namespace
 		}
 	};
 
-	/// \brief isInside: if both loops are the same, the result is true. If they cross each other, the position of most points counts
-	bool isInside(const std::vector<vec2>& loop, const std::vector<vec2>& outerLoop)
-	{
-		int balance = 0;
-		for (size_t ii = 0; ii < loop.size() && std::abs(balance) < 3; ++ii)
-		{
-			const vec2& next = loop[ii + 1 < loop.size() ? ii + 1 : 0];
-			for (const vec2& point : { loop[ii], (loop[ii] + next) * 0.5 })
-			{
-				const GeomUtils::PointPosition position = GeomUtils::getPointPosition(point, outerLoop, MIN_POINT_DISTANCE);
-				balance += position == GeomUtils::INSIDE ? 1 : (position == GeomUtils::OUTSIDE ? -1 : 0);
-			}
-		}
-		return balance >= 0;
-	}
-
 	/// \brief findProfileAreas: finds the loops that are outer boundaries, and the holes inside of them
 	std::vector<ProfileArea> findProfileAreas(const Sweeper::ProfileLoops& loops)
 	{
@@ -109,7 +93,7 @@ namespace
 			for (size_t jj = ii; jj-- > 0 && !isRepeatedHole;)
 			{
 				const LoopInfo& other = infos[jj];
-				if (info.overlaps(other) && isInside(loops[info.index], loops[other.index]))
+				if (info.overlaps(other) && GeomUtils::isPolygonInside(loops[info.index], loops[other.index], MIN_POINT_DISTANCE))
 				{
 					isRepeatedHole = other.isHole && std::abs(info.area) > (1.0 - 1e-6) * std::abs(other.area);
 					info.isHole = !other.isHole || isRepeatedHole;
@@ -192,27 +176,61 @@ namespace
 		return triangles;
 	}
 
+	/// \brief normalize: moves and scales a polygon, so that its bounding box goes from 0 to 1
+	std::vector<vec2> normalize(const std::vector<vec2>& polygon)
+	{
+		vec2 min = polygon.front();
+		vec2 max = polygon.front();
+		for (const vec2& point : polygon)
+		{
+			min = carve::geom::VECTOR(std::min(min.x, point.x), std::min(min.y, point.y));
+			max = carve::geom::VECTOR(std::max(max.x, point.x), std::max(max.y, point.y));
+		}
+		std::vector<vec2> result;
+		for (const vec2& point : polygon)
+		{
+			result.push_back(carve::geom::VECTOR((point.x - min.x) / std::max(max.x - min.x, MIN_POINT_DISTANCE), (point.y - min.y) / std::max(max.y - min.y, MIN_POINT_DISTANCE)));
+		}
+		return result;
+	}
+
+	/// \brief alignDirection: if two closed polygons have opposite directions, the second one is reversed, and begins at the corner that belongs to the first point of the other polygon.
+	/// Otherwise the faces between them would cross each other
+	void alignDirection(const std::vector<vec2>& first, std::vector<vec2>& second)
+	{
+		if (!(GeomUtils::signedArea(first) * GeomUtils::signedArea(second) < 0))
+		{
+			return;
+		}
+		std::reverse(second.begin(), second.end());
+		constexpr size_t MAX_POINTS = 5000;		// the time is proportional to the square of the number of points
+		const std::vector<vec2> firstPoints = normalize(first);
+		const std::vector<vec2> secondPoints = normalize(second);
+		const size_t numPoints = second.size();
+		const size_t numCompared = first.size() == numPoints && numPoints <= MAX_POINTS ? numPoints : 1;		// with different numbers of points, only the first point is compared
+		size_t begin = 0;
+		double minDistance = std::numeric_limits<double>::max();
+		for (size_t ii = 0; ii < numPoints; ++ii)
+		{
+			double distance = 0;
+			for (size_t jj = 0; jj < numCompared && distance < minDistance; ++jj)
+			{
+				distance += (firstPoints[jj] - secondPoints[(ii + jj) % numPoints]).length2();
+			}
+			if (distance < minDistance - 1e-9)
+			{
+				minDistance = distance;
+				begin = ii;
+			}
+		}
+		std::rotate(second.begin(), second.begin() + begin, second.end());
+	}
+
 	/// \brief matchPoints: finds the corresponding points of two closed polygons with different numbers of points. The result contains pairs of indices. In each pair, one or both indices are
 	/// increased by 1, compared to the previous pair. The first points of both polygons belong together, and the sum of all distances is as small as possible. To compute the distances, both
 	/// polygons are moved and scaled to the same bounding box
 	std::vector<std::pair<int, int> > matchPoints(const std::vector<vec2>& first, const std::vector<vec2>& second)
 	{
-		const auto normalize = [](const std::vector<vec2>& polygon)
-		{
-			vec2 min = polygon.front();
-			vec2 max = polygon.front();
-			for (const vec2& point : polygon)
-			{
-				min = carve::geom::VECTOR(std::min(min.x, point.x), std::min(min.y, point.y));
-				max = carve::geom::VECTOR(std::max(max.x, point.x), std::max(max.y, point.y));
-			}
-			std::vector<vec2> result;
-			for (const vec2& point : polygon)
-			{
-				result.push_back(carve::geom::VECTOR((point.x - min.x) / std::max(max.x - min.x, MIN_POINT_DISTANCE), (point.y - min.y) / std::max(max.y - min.y, MIN_POINT_DISTANCE)));
-			}
-			return result;
-		};
 		const std::vector<vec2> firstPoints = normalize(first);
 		const std::vector<vec2> secondPoints = normalize(second);
 
@@ -760,6 +778,7 @@ bool Sweeper::matchProfiles(std::vector<ProfileLoops>& profiles)
 		{
 			std::vector<vec2>& points = profiles[ii][loopIndex];
 			const std::vector<vec2>& previousPoints = profiles[ii - 1][loopIndex];
+			alignDirection(previousPoints, points);
 			const bool hasSameNumber = points.size() == numPreviousPoints;
 			numPreviousPoints = points.size();
 			if (!hasSameNumber)
@@ -838,15 +857,34 @@ bool Sweeper::connectProfiles(const std::vector<ProfileLoops>& profiles, const s
 	}
 
 	std::vector<const ProfileLoops*> sectionLoops;
-	std::vector<Section> sections;
-	for (size_t ii = 0; ii < profiles.size(); ++ii)
+	for (const ProfileLoops& loops : openLoops)
 	{
-		sectionLoops.push_back(&openLoops[ii]);
-		const carve::math::Matrix& matrix = placements[ii];
+		sectionLoops.push_back(&loops);
+	}
+	addSolids(sectionLoops, getSections(placements), false, itemData, params);
+	return true;
+}
+
+bool Sweeper::connectPlacements(const ProfileLoops& profile, const std::vector<carve::math::Matrix>& placements, shared_ptr<ItemShapeData>& itemData, const GeomProcessingParams& params)
+{
+	if (placements.size() < 2)
+	{
+		return false;
+	}
+	const ProfileLoops loops = simplifyLoops(profile, params.epsMergePoints);
+	addSolids(std::vector<const ProfileLoops*>(placements.size(), &loops), getSections(placements), false, itemData, params);
+	return true;
+}
+
+std::vector<Sweeper::Section> Sweeper::getSections(const std::vector<carve::math::Matrix>& placements)
+{
+	std::vector<Section> sections;
+	sections.reserve(placements.size());
+	for (const carve::math::Matrix& matrix : placements)
+	{
 		sections.push_back({ carve::geom::VECTOR(matrix._41, matrix._42, matrix._43), carve::geom::VECTOR(matrix._11, matrix._12, matrix._13), carve::geom::VECTOR(matrix._21, matrix._22, matrix._23) });
 	}
-	addSolids(sectionLoops, sections, false, itemData, params);
-	return true;
+	return sections;
 }
 
 void Sweeper::extrudeSurface(const ProfileLoops& lines, bool areLinesClosed, const vec3& extrusionVector, shared_ptr<ItemShapeData>& itemData, const GeomProcessingParams& params)

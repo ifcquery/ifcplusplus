@@ -19,6 +19,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <atomic>
 #include <memory>
+#include <vector>
 #include <QString>
 #include <QThread>
 #include <ifcpp/geometry/GeometrySettings.h>
@@ -36,9 +37,9 @@ public:
 	/*
 	  \param[in] path IFC file, also compressed (*.ifczip)
 	  \param[in] settings Settings for the geometry. They are copied, so they can be changed while the model is loaded
-	  \param[in] previous_model This model is deleted first, to use less memory. Can be null
+	  \param[in] previous_models These models are deleted first, to use less memory
 	*/
-	ModelLoader( const QString& path, const GeometrySettings& settings, std::unique_ptr<ViewerModel> previous_model, QObject* parent );
+	ModelLoader( const QString& path, const GeometrySettings& settings, std::vector<std::unique_ptr<ViewerModel> > previous_models, QObject* parent );
 	~ModelLoader() override;
 
 	//\brief Stops loading as soon as possible. There is no result in this case
@@ -62,6 +63,7 @@ private:
 
 	const QString						m_path;
 	const shared_ptr<GeometrySettings>	m_settings;
+	std::vector<std::unique_ptr<ViewerModel> >	m_previous_models;
 	std::unique_ptr<ViewerModel>		m_model;
 	std::atomic<bool>					m_canceled{ false };
 };

@@ -24,17 +24,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <ifcpp/IFC4X3/EntityFactory.h>
 #include <ifcpp/model/AttributeObject.h>
 #include <ifcpp/reader/ReaderUtil.h>
-#include <IfcCartesianPoint.h>
-#include <IfcDirection.h>
-#include <IfcIdentifier.h>
-#include <IfcLabel.h>
-#include <IfcObject.h>
-#include <IfcPositiveLengthMeasure.h>
-#include <IfcPropertyEnumeratedValue.h>
-#include <IfcPropertyListValue.h>
-#include <IfcPropertySet.h>
-#include <IfcPropertySingleValue.h>
-#include <IfcRelDefinesByProperties.h>
+#include <ifcpp/IFC4X3/Entities.h>
 #include "IfcPlusPlusSystem.h"
 #include "EntityAttributeWidget.h"
 

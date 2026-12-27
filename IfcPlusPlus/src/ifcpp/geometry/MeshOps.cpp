@@ -166,6 +166,12 @@ double MeshOps::computeShapeSurfaceArea(const shared_ptr<ItemShapeData>& item_da
 		{
 			area += computeShapeSurfaceArea(child);
 		}
+		if (item_data->m_transform)
+		{
+			// the scale is the same in all directions
+			const carve::math::Matrix& mat = *item_data->m_transform;
+			area *= carve::geom::VECTOR(mat._11, mat._12, mat._13).length2();
+		}
 	}
 	return area;
 }

@@ -16,17 +16,19 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 */
 
 #include <algorithm>
+#include <unordered_set>
 #include <QAbstractItemModel>
 #include <QHeaderView>
 #include <QScopedValueRollback>
 #include <ifcpp/IFC4X3/EntityFactory.h>
-#include <IfcLabel.h>
+#include <ifcpp/IFC4X3/Entities.h>
 #include "IfcPlusPlusSystem.h"
 #include "IfcTreeWidget.h"
 
 using namespace IFC4X3;
 
-//\brief Gives access to the objects of class ViewerModel. The texts are only created for items that are visible
+//\brief Gives access to the objects of class ViewerModel. The texts are only created for items that are visible.
+//  The child items of an object are only added when it is expanded the first time
 class IfcTreeModel : public QAbstractItemModel
 {
 public:
@@ -34,24 +36,56 @@ public:
 
 	enum Column { LABEL, OBJECT_ID, CLASS_NAME, NUM_COLUMNS };
 
-	//\param[in] root Its children are the top level items. Can be null
-	void setRoot( const ViewerObject* root )
+	//\param[in] models The roots of the models are the top level items
+	void setModels( std::vector<const ViewerModel*> models )
 	{
 		beginResetModel();
-		m_root = root;
+		m_models = std::move( models );
+		m_fetched_objects.clear();
 		endResetModel();
+	}
+
+	//\brief Adds the items of the parent objects, so that the object has an item
+	void fetchParents( const ViewerObject* object )
+	{
+		std::vector<const ViewerObject*> parents;
+		for( const ViewerObject* parent = object ? object->m_parent : nullptr; parent; parent = parent->m_parent )
+		{
+			parents.push_back( parent );
+		}
+		for( auto it = parents.rbegin(); it != parents.rend(); ++it )
+		{
+			const QModelIndex index = getIndex( *it );
+			if( canFetchMore( index ) )
+			{
+				fetchMore( index );
+			}
+		}
 	}
 
 	static ViewerObject* getObject( const QModelIndex& index ) { return static_cast<ViewerObject*>( index.internalPointer() ); }
 
 	QModelIndex getIndex( const ViewerObject* object, int column = 0 ) const
 	{
-		return object && object != m_root ? createIndex( object->getRow(), column, object ) : QModelIndex();
+		if( !object )
+		{
+			return QModelIndex();
+		}
+		if( object->m_parent )
+		{
+			return createIndex( object->getRow(), column, object );
+		}
+		const auto it_model = std::find_if( m_models.begin(), m_models.end(), [object]( const ViewerModel* model ) { return &model->m_root == object; } );
+		return it_model != m_models.end() ? createIndex( static_cast<int>( it_model - m_models.begin() ), column, object ) : QModelIndex();
 	}
 
 	QModelIndex index( int row, int column, const QModelIndex& parent = QModelIndex() ) const override
 	{
-		return hasIndex( row, column, parent ) ? getIndex( &getParentObject( parent )->m_children[row], column ) : QModelIndex();
+		if( !hasIndex( row, column, parent ) )
+		{
+			return QModelIndex();
+		}
+		return getIndex( parent.isValid() ? &getObject( parent )->m_children[row] : &m_models[row]->m_root, column );
 	}
 
 	QModelIndex parent( const QModelIndex& index ) const override
@@ -61,8 +95,42 @@ public:
 
 	int rowCount( const QModelIndex& parent = QModelIndex() ) const override
 	{
-		const ViewerObject* object = getParentObject( parent );
-		return object && parent.column() <= 0 ? static_cast<int>( object->m_children.size() ) : 0;
+		if( parent.column() > 0 )
+		{
+			return 0;
+		}
+		if( !parent.isValid() )
+		{
+			return static_cast<int>( m_models.size() );
+		}
+		const ViewerObject* object = getObject( parent );
+		return m_fetched_objects.count( object ) ? static_cast<int>( object->m_children.size() ) : 0;
+	}
+
+	bool hasChildren( const QModelIndex& parent = QModelIndex() ) const override
+	{
+		if( parent.column() > 0 )
+		{
+			return false;
+		}
+		return parent.isValid() ? !getObject( parent )->m_children.empty() : !m_models.empty();
+	}
+
+	bool canFetchMore( const QModelIndex& parent ) const override
+	{
+		return parent.isValid() && parent.column() == 0 && !getObject( parent )->m_children.empty() && !m_fetched_objects.count( getObject( parent ) );
+	}
+
+	void fetchMore( const QModelIndex& parent ) override
+	{
+		if( !canFetchMore( parent ) )
+		{
+			return;
+		}
+		const ViewerObject* object = getObject( parent );
+		beginInsertRows( parent, 0, static_cast<int>( object->m_children.size() ) - 1 );
+		m_fetched_objects.insert( object );
+		endInsertRows();
 	}
 
 	int columnCount( const QModelIndex& = QModelIndex() ) const override { return NUM_COLUMNS; }
@@ -79,10 +147,15 @@ public:
 		{
 			return QVariant();
 		}
-		const shared_ptr<IfcObjectDefinition>& ifc_object = getObject( index )->m_ifc_object;
+		const ViewerObject* object = getObject( index );
+		const shared_ptr<IfcObjectDefinition>& ifc_object = object->m_ifc_object;
 		if( !ifc_object )
 		{
-			return index.column() == LABEL ? "OutsideSpatialStructure" : QVariant();
+			if( index.column() != LABEL )
+			{
+				return QVariant();
+			}
+			return object->m_parent ? QString( "OutsideSpatialStructure" ) : QString::fromStdString( m_models[index.row()]->m_file_name );
 		}
 		switch( index.column() )
 		{
@@ -96,9 +169,8 @@ public:
 	}
 
 private:
-	const ViewerObject* getParentObject( const QModelIndex& parent ) const { return parent.isValid() ? getObject( parent ) : m_root; }
-
-	const ViewerObject* m_root = nullptr;
+	std::vector<const ViewerModel*>			m_models;
+	std::unordered_set<const ViewerObject*>	m_fetched_objects;		// objects whose child items exist
 };
 
 IfcTreeWidget::IfcTreeWidget( IfcPlusPlusSystem* system, QWidget* parent ) : QTreeView( parent ), m_system( system ), m_tree_model( new IfcTreeModel( this ) )
@@ -121,9 +193,12 @@ IfcTreeWidget::~IfcTreeWidget() = default;
 
 void IfcTreeWidget::slotModelChanged()
 {
-	const ViewerModel* model = m_system->getModel();
-	m_tree_model->setRoot( model ? &model->m_root : nullptr );
-	expandToDepth( 3 );
+	std::vector<const ViewerModel*> models;
+	for( const std::unique_ptr<ViewerModel>& model : m_system->getModels() )
+	{
+		models.push_back( model.get() );
+	}
+	m_tree_model->setModels( std::move( models ) );
 }
 
 //\brief The selection has been changed in this widget
@@ -159,6 +234,7 @@ void IfcTreeWidget::slotObjectsSelected()
 	QItemSelection selection;
 	for( const ViewerObject* object : m_system->getSelectedObjects() )
 	{
+		m_tree_model->fetchParents( object );		// for example if the object has been selected in the 3D view
 		const QModelIndex index = m_tree_model->getIndex( object );
 		selection.select( index, index );
 	}

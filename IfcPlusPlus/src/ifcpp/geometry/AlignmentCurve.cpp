@@ -17,27 +17,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <algorithm>
 #include <cmath>
-#include <ifcpp/IFC4X3/include/IfcAxis2Placement2D.h>
-#include <ifcpp/IFC4X3/include/IfcAxis2Placement3D.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPoint.h>
-#include <ifcpp/IFC4X3/include/IfcCircle.h>
-#include <ifcpp/IFC4X3/include/IfcClothoid.h>
-#include <ifcpp/IFC4X3/include/IfcCompositeCurve.h>
-#include <ifcpp/IFC4X3/include/IfcCosineSpiral.h>
-#include <ifcpp/IFC4X3/include/IfcCurveSegment.h>
-#include <ifcpp/IFC4X3/include/IfcDirection.h>
-#include <ifcpp/IFC4X3/include/IfcGradientCurve.h>
-#include <ifcpp/IFC4X3/include/IfcLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcLine.h>
-#include <ifcpp/IFC4X3/include/IfcParameterValue.h>
-#include <ifcpp/IFC4X3/include/IfcPolynomialCurve.h>
-#include <ifcpp/IFC4X3/include/IfcPositiveLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcSecondOrderPolynomialSpiral.h>
-#include <ifcpp/IFC4X3/include/IfcSegmentedReferenceCurve.h>
-#include <ifcpp/IFC4X3/include/IfcSeventhOrderPolynomialSpiral.h>
-#include <ifcpp/IFC4X3/include/IfcSineSpiral.h>
-#include <ifcpp/IFC4X3/include/IfcThirdOrderPolynomialSpiral.h>
-#include <ifcpp/IFC4X3/include/IfcVector.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 #include <ifcpp/model/BuildingException.h>
 #include <ifcpp/model/UnitConverter.h>
@@ -52,6 +32,7 @@ using carve::geom::VECTOR;
 namespace
 {
 	constexpr double MIN_SEGMENT_LENGTH = 1e-7;
+	constexpr double MAX_CONNECTION_DISTANCE = 1e-6;	// the last point of a segment and the first point of the next one are the same
 	constexpr double MIN_POINT_SPACING = 1e-3;		// positions with a lower distance are merged
 	constexpr double MAX_CHORD_DISTANCE = 0.01;		// distance between the curve and its approximation by straight lines, in meter
 	constexpr double MAX_ANGLE_PER_PART = 0.5;		// for the numerical integration
@@ -370,19 +351,18 @@ AlignmentCurve::AlignmentCurve(const shared_ptr<IfcCurve>& curve, CurveConverter
 	}
 	else
 	{
-		m_points = curveConverter.getCurvePoints(baseCurve);
-		if (!m_vertical.empty())
+		std::vector<CurveConverter::CurveSegment> segments;
+		curveConverter.convertIfcCurve(baseCurve, segments);
+		for (CurveConverter::CurveSegment& segment : segments)
 		{
-			for (vec3& point : m_points)
+			if (!m_vertical.empty())
 			{
-				point.z = 0;
+				for (vec3& point : segment.m_points)
+				{
+					point.z = 0;
+				}
 			}
-		}
-		GeomUtils::removeDuplicates(m_points, MIN_SEGMENT_LENGTH);
-		for (size_t ii = 0; ii < m_points.size(); ++ii)
-		{
-			m_length += ii > 0 ? (m_points[ii] - m_points[ii - 1]).length() : 0.0;
-			m_pointDistances.push_back(m_length);
+			addPoints(segment.m_points, segment.arcOrCircleRadius * std::abs(segment.arcOpeningAngle));
 		}
 		m_distances = m_pointDistances;
 	}
@@ -403,6 +383,31 @@ AlignmentCurve::AlignmentCurve(const shared_ptr<IfcCurve>& curve, CurveConverter
 	}
 	std::sort(m_distances.begin(), m_distances.end());
 	m_distances.erase(std::unique(m_distances.begin(), m_distances.end(), [](double first, double second) { return second - first < MIN_POINT_SPACING; }), m_distances.end());
+}
+
+/// \brief addPoints: adds the points of a segment
+/// \param arcLength: length of an arc, 0 for all other segments
+void AlignmentCurve::addPoints(const std::vector<vec3>& points, double arcLength)
+{
+	double lineLength = 0;
+	for (size_t ii = 1; ii < points.size(); ++ii)
+	{
+		lineLength += (points[ii] - points[ii - 1]).length();
+	}
+	const double arcScale = arcLength > 0 && lineLength > 0 ? lineLength / arcLength : 1.0;
+	for (size_t ii = 0; ii < points.size(); ++ii)
+	{
+		const double length = m_points.empty() ? 0.0 : (points[ii] - m_points.back()).length();
+		const double maxConnectionDistance = ii == 0 ? MAX_CONNECTION_DISTANCE : MIN_SEGMENT_LENGTH;
+		if (!m_points.empty() && length <= maxConnectionDistance)
+		{
+			continue;
+		}
+		m_lineScales.push_back(ii == 0 ? 1.0 : arcScale);
+		m_length += length / m_lineScales.back();
+		m_points.push_back(points[ii]);
+		m_pointDistances.push_back(m_length);
+	}
 }
 
 bool AlignmentCurve::isAlignment(const IfcCompositeCurve& curve)
@@ -752,7 +757,7 @@ void AlignmentCurve::getPolylinePosition(double distance, vec3& position, vec3& 
 	const size_t nextPoint = std::upper_bound(m_pointDistances.begin(), m_pointDistances.end(), distance) - m_pointDistances.begin();
 	const size_t index = std::min(std::max(nextPoint, size_t(1)), m_points.size() - 1) - 1;
 	direction = (m_points[index + 1] - m_points[index]).normalized();
-	position = m_points[index] + direction * (distance - m_pointDistances[index]);
+	position = m_points[index] + direction * ((distance - m_pointDistances[index]) * m_lineScales[index + 1]);
 
 	// average direction at a point between two lines
 	vec3 otherDirection = direction;

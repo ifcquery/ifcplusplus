@@ -17,22 +17,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #define _USE_MATH_DEFINES
 #include <cmath>
-#include <IfcConversionBasedUnit.h>
-#include <IfcLabel.h>
-#include <IfcLengthMeasure.h>
-#include <IfcMeasureWithUnit.h>
-#include <IfcNumericMeasure.h>
-#include <IfcPlaneAngleMeasure.h>
-#include <IfcProject.h>
-#include <IfcRatioMeasure.h>
-#include <IfcReal.h>
-#include <IfcUnit.h>
-#include <IfcSIUnit.h>
-#include <IfcSIUnitName.h>
-#include <IfcSIPrefix.h>
-#include <IfcUnitAssignment.h>
-#include <IfcUnitEnum.h>
-#include <IfcValue.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 #include "ifcpp/reader/ReaderUtil.h"
 #include "UnitConverter.h"

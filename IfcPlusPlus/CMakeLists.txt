@@ -1,11 +1,18 @@
 set(IFCPP_SOURCE_FILES
+	src/ifcpp/IFC4X3/Entities.cpp
 	src/ifcpp/IFC4X3/EntityFactory.cpp
+	src/ifcpp/IFC4X3/SchemaRules.cpp
 	src/ifcpp/IFC4X3/TypeFactory.cpp
+	src/ifcpp/IFC4X3/Types.cpp
+	src/ifcpp/authoring/Author.cpp
+	src/ifcpp/authoring/Geometry.cpp
+	src/ifcpp/authoring/Sections.cpp
 	src/ifcpp/model/AttributeObject.cpp
 	src/ifcpp/model/BuildingGuid.cpp
 	src/ifcpp/model/BuildingModel.cpp
 	src/ifcpp/model/BuildingObject.cpp
 	src/ifcpp/model/ParallelLoop.cpp
+	src/ifcpp/model/SchemaCheck.cpp
 	src/ifcpp/model/StepObjectAllocator.cpp
 	src/ifcpp/model/UnitConverter.cpp
 	src/ifcpp/reader/MappedFile.cpp
@@ -17,6 +24,7 @@ set(IFCPP_SOURCE_FILES
 	src/ifcpp/geometry/AlignmentCurve.cpp
 	src/ifcpp/geometry/BoxTree.cpp
 	src/ifcpp/geometry/CSG_Adapter.cpp
+	src/ifcpp/geometry/ClashCheck.cpp
 	src/ifcpp/geometry/CurveConverter.cpp
 	src/ifcpp/geometry/FaceBuilder.cpp
 	src/ifcpp/geometry/FaceConverter.cpp
@@ -63,9 +71,7 @@ target_compile_definitions(IfcPlusPlus PUBLIC
 )
 target_include_directories(IfcPlusPlus PUBLIC
 	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
-	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/ifcpp/IFC4X3/include>
 	$<INSTALL_INTERFACE:include>
-	$<INSTALL_INTERFACE:include/ifcpp/IFC4X3/include>
 )
 target_include_directories(IfcPlusPlus SYSTEM PUBLIC
 	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/external/Carve/src/include>
@@ -77,7 +83,7 @@ target_link_libraries(IfcPlusPlus PUBLIC Threads::Threads)
 # Warnings are only enabled for the own source files
 if(MSVC)
 	set_source_files_properties(${IFCPP_SOURCE_FILES} PROPERTIES COMPILE_OPTIONS /W4)
-	set_source_files_properties(src/ifcpp/IFC4X3/EntityFactory.cpp src/ifcpp/IFC4X3/TypeFactory.cpp PROPERTIES COMPILE_OPTIONS "/W4;/bigobj")
+	set_source_files_properties(src/ifcpp/IFC4X3/Entities.cpp src/ifcpp/IFC4X3/EntityFactory.cpp src/ifcpp/IFC4X3/TypeFactory.cpp src/ifcpp/IFC4X3/Types.cpp PROPERTIES COMPILE_OPTIONS "/W4;/bigobj")
 else()
 	set_source_files_properties(${IFCPP_SOURCE_FILES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 	set_source_files_properties(${IFCPP_EXTERNAL_SOURCE_FILES} PROPERTIES COMPILE_OPTIONS -w COMPILE_DEFINITIONS _LARGEFILE64_SOURCE)
@@ -87,7 +93,7 @@ endif()
 set(IFCPP_CONFIG_DIR share/IFCPP/cmake)
 install(DIRECTORY src/ifcpp src/external/Carve/src/include/carve
 	DESTINATION include
-	FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp"
+	FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp" PATTERN "*.def"
 )
 install(TARGETS IfcPlusPlus EXPORT IfcPlusPlus-targets ARCHIVE DESTINATION lib)
 install(EXPORT IfcPlusPlus-targets NAMESPACE IFCPP:: DESTINATION ${IFCPP_CONFIG_DIR})

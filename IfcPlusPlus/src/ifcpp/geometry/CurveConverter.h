@@ -90,6 +90,11 @@ public:
 	/// Same as getCurvePoints, for curves in the xy plane, for example the boundary of a profile
 	std::vector<vec2> getCurvePoints2D(const shared_ptr<IFC4X3::IfcCurve>& curve);
 
+	/// Same as getCurvePoints2D, for the boundary of an IfcPolygonalBoundedHalfSpace. Some versions of Revit convert the points of boundaries with arcs from feet to the length unit of the file twice, but the
+	/// radius only once, so that the arcs are up to some kilometers away from the other segments. This is corrected if it closes the boundary
+	/// \param isCorrected: true if the points were converted twice
+	std::vector<vec2> getHalfSpaceBoundary2D(const shared_ptr<IFC4X3::IfcCurve>& curve, bool& isCorrected);
+
 	/// Returns the points of the outer boundary of a profile, and then of each inner boundary. Arcs with the same center get the same number of points
 	std::vector<std::vector<vec2> > getBoundaries2D(const shared_ptr<IFC4X3::IfcCurve>& outerCurve, const std::vector<shared_ptr<IFC4X3::IfcCurve> >& innerCurves);
 
@@ -111,7 +116,8 @@ private:
 	/// Position on a curve: a point or a parameter
 	struct TrimPosition
 	{
-		bool m_isPoint = false;
+		bool m_isPoint = false;		// the point is used, otherwise the parameter
+		bool m_hasPoint = false;	// for curves where a parameter can't be used, or only if there is no point
 		vec3 m_point;
 		double m_parameter = 0;
 	};

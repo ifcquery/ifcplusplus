@@ -31,6 +31,9 @@ namespace
 	const double MAX_PLANE_DISTANCE = 1e-5;				// [m]
 	const double MAX_RELATIVE_PLANE_DISTANCE = 1e-4;	// relative to the size of the face
 
+	const double MIN_AREA_REDUCTION = 0.9999;			// another triangulation is only used if its area is lower than the current one, multiplied with this value
+	const double MAX_RELATIVE_ROUNDING = 0.01;			// a face with a lower distance (relative to the square root of its area) is not curved, but its coordinates can be rounded
+
 	double signedArea2(const vec2* points, size_t numPoints)
 	{
 		double area = 0;
@@ -135,6 +138,20 @@ namespace
 		}
 		return 0.5 * area;
 	}
+
+	/// Returns true if the polygon has four points, and the other diagonal does not give a smaller area. This is the case for most of the faces that are only not plane because of rounded coordinates
+	bool isSmallestQuad(const std::vector<vec3>& points, const std::vector<int>& triangles)
+	{
+		if (points.size() != 4)
+		{
+			return false;
+		}
+		const vec3 diagonal = points[2] - points[0];
+		const vec3 otherDiagonal = points[3] - points[1];
+		const double area = cross(points[1] - points[0], diagonal).length() + cross(diagonal, points[3] - points[0]).length();
+		const double otherArea = cross(points[2] - points[1], otherDiagonal).length() + cross(otherDiagonal, points[0] - points[1]).length();
+		return 0.5 * std::min(area, otherArea) >= MIN_AREA_REDUCTION * computeArea(points, triangles);
+	}
 }
 
 FaceBuilder::FaceBuilder(PolyInputCache3D& mesh) : m_mesh(mesh)
@@ -226,7 +243,7 @@ void FaceBuilder::clear()
 	m_loops.clear();
 }
 
-bool FaceBuilder::createFace(bool isReversed, const SurfaceMapping* surface, bool isSameSense)
+bool FaceBuilder::createFace(bool isReversed, const SurfaceMapping* surface, bool isSameSense, bool isRounded)
 {
 	m_isOnSurface = true;
 	if (m_loops.empty())
@@ -300,14 +317,22 @@ bool FaceBuilder::createFace(bool isReversed, const SurfaceMapping* surface, boo
 			{
 				m_mesh.m_poly_data->addFace(indices, indices + outer.size);
 			}
-			else if (!isPlane)
+			// If a face is curved, or if it is a thin strip, the projection does not show which loops are separate parts
+			bool isNearlyPlane = isPlane;
+			if (isRounded && !isPlane && m_loops.size() > 1 && area > 1e-9 * size * size)
 			{
-				triangulate(areaVector, false);
+				for (const uint32_t index : m_indices)
+				{
+					const double offset = dot(points[index] - origin, areaVector);
+					minOffset = std::min(minOffset, offset);
+					maxOffset = std::max(maxOffset, offset);
+				}
+				isNearlyPlane = maxOffset - minOffset <= MAX_RELATIVE_ROUNDING * std::sqrt(area) * area;
 			}
-			while (isPlane && !isPolygon && !m_loops.empty())
+			while (!isPolygon && !m_loops.empty())
 			{
-				const std::vector<Loop> separateLoops = removeSeparateLoops(areaVector);
-				triangulate(areaVector, true);
+				const std::vector<Loop> separateLoops = isNearlyPlane ? removeSeparateLoops(areaVector) : std::vector<Loop>();
+				triangulate(areaVector, isPlane);
 				m_loops = separateLoops;
 				moveOuterLoopToFront();
 			}
@@ -366,15 +391,31 @@ std::vector<FaceBuilder::Loop> FaceBuilder::removeSeparateLoops(const vec3& area
 	}
 	const Projection projection(areaVector);
 	const double tolerance = MAX_RELATIVE_PLANE_DISTANCE * std::sqrt(areaVector.length());
-	std::vector<std::vector<vec2> > polygons(m_loops.size());
+	// The boxes are in the projection too: a hole can be a little above or below the outer loop if the face is not exactly plane
 	std::vector<AxisAlignedBox> boxes(m_loops.size());
 	for (size_t ii = 0; ii < m_loops.size(); ++ii)
 	{
 		for (size_t jj = 0; jj < m_loops[ii].size; ++jj)
 		{
-			const vec3& point = m_mesh.m_poly_data->points[m_indices[m_loops[ii].begin + jj]];
-			polygons[ii].push_back(projection.getPoint(point));
-			boxes[ii].extend(point);
+			const vec2 point = projection.getPoint(m_mesh.m_poly_data->points[m_indices[m_loops[ii].begin + jj]]);
+			boxes[ii].extend(carve::geom::VECTOR(point.x, point.y, 0));
+		}
+	}
+	AxisAlignedBox outerBox = boxes[0];
+	outerBox.addMargin(tolerance);
+	if (std::none_of(boxes.begin() + 1, boxes.end(), [&outerBox](const AxisAlignedBox& box) { return box.overlaps(outerBox); }))
+	{
+		// This function is called again for the other loops. Without this test, a face with thousands of loops next to each other would take minutes
+		separateLoops.assign(m_loops.begin() + 1, m_loops.end());
+		m_loops.resize(1);
+		return separateLoops;
+	}
+	std::vector<std::vector<vec2> > polygons(m_loops.size());
+	for (size_t ii = 0; ii < m_loops.size(); ++ii)
+	{
+		for (size_t jj = 0; jj < m_loops[ii].size; ++jj)
+		{
+			polygons[ii].push_back(projection.getPoint(m_mesh.m_poly_data->points[m_indices[m_loops[ii].begin + jj]]));
 		}
 	}
 	BoxTree tree;
@@ -442,13 +483,13 @@ void FaceBuilder::triangulate(const vec3& areaVector, bool isPlane)
 	if (!isPlane)
 	{
 		TriangleOptimizer(m_points3D, m_triangles).flipEdges();
-		if (m_loops.size() == 1)
+		if (m_loops.size() == 1 && !isSmallestQuad(m_points3D, m_triangles))
 		{
 			// The projection is not suitable for strongly curved faces like a half cylinder. The surface with the smaller area is the right one
 			std::vector<int> triangles;
 			PolygonTriangulator::triangulateCurvedLoop(m_points3D, triangles);
 			TriangleOptimizer(m_points3D, triangles).flipEdges();
-			if (computeArea(m_points3D, triangles) < 0.9999 * computeArea(m_points3D, m_triangles))
+			if (computeArea(m_points3D, triangles) < MIN_AREA_REDUCTION * computeArea(m_points3D, m_triangles))
 			{
 				m_triangles.swap(triangles);
 			}

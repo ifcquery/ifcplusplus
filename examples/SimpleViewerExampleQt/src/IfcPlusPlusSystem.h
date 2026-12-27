@@ -26,7 +26,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 class ViewController;
 
-/*\brief Class IfcPlusPlusSystem: holds the loaded model, the selected objects, and the actions that can be undone.
+/*\brief Class IfcPlusPlusSystem: holds the loaded models, the selected objects, and the actions that can be undone.
   The widgets don't know each other, they only change the data of this class and react to its signals.
 */
 class IfcPlusPlusSystem : public QObject
@@ -43,10 +43,12 @@ public:
 	//\brief Settings for the next model that is loaded
 	const shared_ptr<GeometrySettings>& getGeometrySettings() const { return m_geom_settings; }
 
-	//\brief The loaded model, can be null
-	ViewerModel* getModel() { return m_model.get(); }
-	void setModel( std::unique_ptr<ViewerModel> model );
-	std::unique_ptr<ViewerModel> takeModel();
+	//\brief The loaded models, in the order in which they have been loaded
+	const std::vector<std::unique_ptr<ViewerModel> >& getModels() const { return m_models; }
+	void addModel( std::unique_ptr<ViewerModel> model );
+
+	//\brief Removes all models
+	std::vector<std::unique_ptr<ViewerModel> > takeModels();
 
 	//\brief The object that has been selected last is at the end of the list
 	const std::vector<ViewerObject*>& getSelectedObjects() const { return m_selected_objects; }
@@ -59,7 +61,7 @@ signals:
 private:
 	std::unique_ptr<ViewController>		m_view_controller;
 	shared_ptr<GeometrySettings>		m_geom_settings;
-	std::unique_ptr<ViewerModel>		m_model;
+	std::vector<std::unique_ptr<ViewerModel> >	m_models;
 	std::vector<ViewerObject*>			m_selected_objects;
 	QUndoStack							m_undo_stack;
 };

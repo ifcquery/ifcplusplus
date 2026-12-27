@@ -24,9 +24,17 @@ CmdRemoveSelectedObjects::CmdRemoveSelectedObjects( IfcPlusPlusSystem* system ) 
 	for( ViewerObject* object : system->getSelectedObjects() )
 	{
 		// objects that are hidden already must not become visible with undo
-		if( ViewController::isVisible( object->m_node ) )
+		if( ViewController::isVisible( object ) )
 		{
 			m_objects.push_back( object );
+			const ObjectRange& range = object->m_range;
+			for( uint32_t number = range.m_begin; number < range.m_end; ++number )
+			{
+				if( range.m_scene->getObjectState( number ) & OBJECT_HIDDEN )
+				{
+					m_hidden_children.push_back( { range.m_scene, number, number + 1 } );
+				}
+			}
 		}
 	}
 }
@@ -36,7 +44,7 @@ void CmdRemoveSelectedObjects::redo()
 	m_system->setSelectedObjects( {} );
 	for( const ViewerObject* object : m_objects )
 	{
-		m_system->getViewController()->setVisible( object->m_node, false );
+		m_system->getViewController()->setVisible( object, false );
 	}
 }
 
@@ -44,7 +52,11 @@ void CmdRemoveSelectedObjects::undo()
 {
 	for( const ViewerObject* object : m_objects )
 	{
-		m_system->getViewController()->setVisible( object->m_node, true );
+		m_system->getViewController()->setVisible( object, true );
+	}
+	for( const ObjectRange& range : m_hidden_children )
+	{
+		range.m_scene->setObjectState( range.m_begin, range.m_end, OBJECT_HIDDEN, true );
 	}
 	m_system->setSelectedObjects( m_objects );
 }

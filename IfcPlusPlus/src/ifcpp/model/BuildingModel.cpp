@@ -19,41 +19,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <ctime>
 #include <limits>
 #include <memory>
+#include <unordered_set>
 
-#include "IfcApplication.h"
-#include "IfcAxis2Placement3D.h"
-#include "IfcBuilding.h"
-#include "IfcCartesianPoint.h"
-#include "IfcChangeActionEnum.h"
-#include "IfcCoordinateOperation.h"
-#include "IfcDimensionCount.h"
-#include "IfcDirection.h"
-#include "IfcElementAssembly.h"
-#include "IfcExtendedProperties.h"
-#include "IfcGeometricRepresentationContext.h"
-#include "IfcGloballyUniqueId.h"
-#include "IfcIdentifier.h"
-#include "IfcIndexedColourMap.h"
-#include "IfcLabel.h"
-#include "IfcMaterialDefinitionRepresentation.h"
-#include "IfcOrganization.h"
-#include "IfcOwnerHistory.h"
-#include "IfcPerson.h"
-#include "IfcPersonAndOrganization.h"
-#include "IfcPresentationLayerAssignment.h"
-#include "IfcProject.h"
-#include "IfcReal.h"
-#include "IfcRelAggregates.h"
-#include "IfcResourceLevelRelationship.h"
-#include "IfcShapeAspect.h"
-#include "IfcSite.h"
-#include "IfcSIUnit.h"
-#include "IfcSIUnitName.h"
-#include "IfcStyledItem.h"
-#include "IfcTextureCoordinate.h"
-#include "IfcTimeStamp.h"
-#include "IfcUnitAssignment.h"
-#include "IfcUnitEnum.h"
+#include "ifcpp/IFC4X3/Entities.h"
 #include "ifcpp/IFC4X3/EntityFactory.h"
 #include "ifcpp/writer/WriterUtil.h"
 
@@ -76,7 +44,7 @@ BuildingModel::BuildingModel()
 
 BuildingModel::~BuildingModel()
 {
-	if( m_unit_converter )
+	if( m_unit_converter && m_unit_converter->getMessageTarget() == this )
 	{
 		// the unit converter can be used by others
 		m_unit_converter->setMessageTarget( nullptr );
@@ -275,7 +243,7 @@ void BuildingModel::setIfcGeometricRepresentationContext3D( shared_ptr<IfcGeomet
 
 void BuildingModel::setUnitConverter( shared_ptr<UnitConverter>& uc )
 {
-	if( m_unit_converter && m_unit_converter != uc )
+	if( m_unit_converter && m_unit_converter != uc && m_unit_converter->getMessageTarget() == this )
 	{
 		// the previous unit converter can be used by others
 		m_unit_converter->setMessageTarget( nullptr );
@@ -330,6 +298,15 @@ bool BuildingModel::insertEntity( shared_ptr<BuildingEntity> e, bool overwrite_e
 	// key already exists
 	if( overwrite_existing )
 	{
+		// the project and the context are also stored outside of the map
+		if( it->second == m_ifc_project )
+		{
+			m_ifc_project = dynamic_pointer_cast<IfcProject>( e );
+		}
+		if( it->second == m_geom_context_3d )
+		{
+			m_geom_context_3d = dynamic_pointer_cast<IfcGeometricRepresentationContext>( e );
+		}
 		it->second = e;
 	}
 	else if( warn_on_existing_entities )
@@ -343,13 +320,35 @@ void BuildingModel::insertEntities( std::vector<std::pair<int, shared_ptr<Buildi
 {
 	for( auto& [tag, entity] : entities )
 	{
-		if( m_map_entities.count( tag ) > 0 )
+		if( m_map_entities.tryEmplace( tag, entity ).second )
 		{
-			continue;
+			m_max_entity_id = std::max( m_max_entity_id, tag );
 		}
-		m_map_entities.emplace( tag, std::move( entity ) );
-		m_max_entity_id = std::max( m_max_entity_id, tag );
 	}
+}
+
+bool BuildingModel::insertEntityLists( const std::vector<std::vector<std::pair<int, shared_ptr<BuildingEntity> > >*>& lists )
+{
+	if( m_map_entities.insertAscending( lists ) )
+	{
+		for( const std::vector<std::pair<int, shared_ptr<BuildingEntity> > >* list : lists )
+		{
+			m_max_entity_id = list->empty() ? m_max_entity_id : std::max( m_max_entity_id, list->back().first );
+		}
+		return true;
+	}
+
+	size_t num_entities = m_map_entities.size();
+	for( const std::vector<std::pair<int, shared_ptr<BuildingEntity> > >* list : lists )
+	{
+		num_entities += list->size();
+	}
+	m_map_entities.reserve( num_entities );
+	for( std::vector<std::pair<int, shared_ptr<BuildingEntity> > >* list : lists )
+	{
+		insertEntities( *list );
+	}
+	return m_map_entities.size() == num_entities;
 }
 
 //\brief Calls function( entity, bucket ) for all entities in several threads
@@ -369,23 +368,38 @@ static void forEachEntityParallel( BuildingModelMapType<int, shared_ptr<Building
 		} );
 }
 
+//\brief Calls the function if object is an entity, or for each entity if it is a list
+template<typename Function>
+static void forEachEntity( const shared_ptr<BuildingObject>& object, const Function& function )
+{
+	if( const shared_ptr<BuildingEntity> entity = fastDynamicPointerCast<BuildingEntity>( object ) )
+	{
+		function( entity );
+	}
+	else if( const AttributeObjectVector* list = fastDynamicCast<const AttributeObjectVector>( object.get() ) )
+	{
+		for( const shared_ptr<BuildingObject>& element : list->m_vec )
+		{
+			forEachEntity( element, function );
+		}
+	}
+	else if( const IfcPropertySetDefinitionSet* property_sets = fastDynamicCast<const IfcPropertySetDefinitionSet>( object.get() ) )
+	{
+		// the only TYPE that contains entities
+		for( const shared_ptr<IfcPropertySetDefinition>& property_set : property_sets->m_vec )
+		{
+			forEachEntity( property_set, function );
+		}
+	}
+}
+
 //\brief Calls the function for each entity in attributes, including the entities in lists
 template<typename Function>
-static void forEachEntity( const std::vector<AttributeNameAndValue>& attributes, Function function )
+static void forEachEntity( const std::vector<AttributeNameAndValue>& attributes, const Function& function )
 {
 	for( const AttributeNameAndValue& attribute : attributes )
 	{
-		if( const AttributeObjectVector* list = dynamic_cast<const AttributeObjectVector*>( attribute.second.get() ) )
-		{
-			for( const shared_ptr<BuildingObject>& object : list->m_vec )
-			{
-				forEachEntity( { AttributeNameAndValue( std::string(), object ) }, function );
-			}
-		}
-		else if( const shared_ptr<BuildingEntity> entity = dynamic_pointer_cast<BuildingEntity>( attribute.second ) )
-		{
-			function( entity );
-		}
+		forEachEntity( attribute.second, function );
 	}
 }
 
@@ -409,7 +423,55 @@ void BuildingModel::removeEntity( shared_ptr<BuildingEntity> e )
 	forEachEntity( attributes_inverse, [&e]( const shared_ptr<BuildingEntity>& entity ) { entity->removeReferencesTo( e.get() ); } );
 
 	e->unlinkFromInverseCounterparts();
-	m_map_entities.erase( it_find );
+	eraseEntity( it_find );
+}
+
+void BuildingModel::eraseEntity( BuildingModelMapType<int, shared_ptr<BuildingEntity> >::iterator it )
+{
+	// the project and the context are also stored outside of the map
+	if( it->second == m_ifc_project )
+	{
+		m_ifc_project.reset();
+	}
+	if( it->second == m_geom_context_3d )
+	{
+		m_geom_context_3d.reset();
+	}
+	m_map_entities.erase( it );
+	m_has_removed_entities = true;
+}
+
+void BuildingModel::removeEntities( const std::vector<shared_ptr<BuildingEntity> >& entities )
+{
+	std::unordered_set<const BuildingEntity*> removed_entities;
+	for( const shared_ptr<BuildingEntity>& e : entities )
+	{
+		const auto it_find = e ? m_map_entities.find( e->m_tag ) : m_map_entities.end();
+		if( it_find == m_map_entities.end() || it_find->second != e )
+		{
+			messageCallback( "Entity not found in model", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, e.get() );
+			continue;
+		}
+		removed_entities.insert( e.get() );
+		eraseEntity( it_find );
+	}
+
+	std::vector<AttributeNameAndValue> attributes_inverse;
+	for( const BuildingEntity* e : removed_entities )
+	{
+		attributes_inverse.clear();
+		e->getAttributesInverse( attributes_inverse );
+		forEachEntity( attributes_inverse, [&]( const shared_ptr<BuildingEntity>& entity )
+			{
+				if( removed_entities.count( entity.get() ) == 0 )
+				{
+					entity->removeReferencesTo( e );
+				}
+			} );
+	}
+
+	// this is one pass for all entities, instead of a search in the inverse attributes for each removed one
+	resolveInverseAttributes();
 }
 
 void BuildingModel::removeEntity( int tag )
@@ -426,19 +488,21 @@ int BuildingModel::getNextUnusedEntityTagFast()
 	if( m_map_entities.empty() )
 	{
 		m_max_entity_id = 0;
+		m_next_gap_id = 1;
 	}
-	if( m_max_entity_id == std::numeric_limits<int>::max() )
+	// entities can also have been added directly to the map
+	while( m_max_entity_id < std::numeric_limits<int>::max() && m_map_entities.count( m_max_entity_id + 1 ) > 0 )
 	{
-		return getLowestUnusedEntityTagSlow();
+		++m_max_entity_id;
+	}
+	if( m_max_entity_id < std::numeric_limits<int>::max() )
+	{
+		return m_max_entity_id + 1;
 	}
 
-	int next_unused_id = m_max_entity_id + 1;
-	while( m_map_entities.count( next_unused_id ) > 0 )
-	{
-		// entities have been added directly to the map
-		++next_unused_id;
-	}
-	return next_unused_id;
+	// There is no higher tag, so use the gaps. The search continues where the previous one has ended, otherwise it would take longer and longer
+	while( m_map_entities.count( m_next_gap_id ) > 0 ) { ++m_next_gap_id; }
+	return m_next_gap_id;
 }
 
 int BuildingModel::getLowestUnusedEntityTagSlow()
@@ -473,27 +537,47 @@ static bool isUsedWithoutReference( const shared_ptr<BuildingEntity>& entity )
 		|| dynamic_pointer_cast<IfcCoordinateOperation>( entity )
 		|| dynamic_pointer_cast<IfcIndexedColourMap>( entity )
 		|| dynamic_pointer_cast<IfcTextureCoordinate>( entity )
-		|| dynamic_pointer_cast<IfcShapeAspect>( entity );
+		|| dynamic_pointer_cast<IfcShapeAspect>( entity )
+		|| dynamic_pointer_cast<IfcWellKnownText>( entity )
+		|| dynamic_pointer_cast<IfcMaterialClassificationRelationship>( entity );
 }
 
 void BuildingModel::removeUnreferencedEntities()
 {
-	// if an entity is removed, the entities in its attributes can become unreferenced
+	// the context is not used only because it is stored here
+	const weak_ptr<IfcGeometricRepresentationContext> geom_context_3d = m_geom_context_3d;
+	m_geom_context_3d.reset();
+
+	std::vector<int> referenced_entities;		// entities that are kept because of a reference
+	referenced_entities.reserve( m_map_entities.size() );
+	for( const auto& it : m_map_entities )
+	{
+		referenced_entities.push_back( it.first );
+	}
+
+	// If an entity is removed, the entities in its attributes can become unreferenced. In most files, entities refer to entities in front of them, so begin at the end
 	size_t num_entities_before = m_map_entities.size() + 1;
 	while( m_map_entities.size() < num_entities_before )
 	{
 		num_entities_before = m_map_entities.size();
-		for( auto it = m_map_entities.begin(); it != m_map_entities.end(); )
+		size_t first_kept = referenced_entities.size();
+		for( size_t ii = referenced_entities.size(); ii-- > 0; )
 		{
+			const int tag = referenced_entities[ii];
+			const auto it = m_map_entities.find( tag );
 			// if use_count is only 1, the entity is only referenced in m_map_entities, so no other entity or other object holds a shared_ptr
-			if( it->second.use_count() > 1 || isUsedWithoutReference( it->second ) )
+			if( it->second.use_count() > 1 )
 			{
-				++it;
-				continue;
+				referenced_entities[--first_kept] = tag;
 			}
-			it = m_map_entities.erase( it );
+			else if( !isUsedWithoutReference( it->second ) )
+			{
+				m_map_entities.erase( it );
+			}
 		}
+		referenced_entities.erase( referenced_entities.begin(), referenced_entities.begin() + first_kept );
 	}
+	m_geom_context_3d = geom_context_3d.lock();
 
 	// the inverse attributes can still contain removed entities. For many entities, this is faster than removing each one from the inverse attributes of others
 	resolveInverseAttributes();
@@ -536,9 +620,24 @@ void BuildingModel::setFileName( const std::string& name )
 void BuildingModel::removeAllEntities()
 {
 	clearCache();
-	forEachEntityParallel( m_map_entities, []( shared_ptr<BuildingEntity>& entity, size_t ) { entity.reset(); } );
+
+	// In most files, entities refer to entities in front of them. Beginning at the end, each thread destroys the entities of its own buckets. In the other direction, most entities would only
+	// be destroyed together with a list or relationship at the end of the file, by a few threads. Neighbouring entities share their memory, so several buckets are assigned to a thread at once
+	const size_t num_buckets = m_map_entities.bucket_count();
+	parallelFor( num_buckets, 16, [this, num_buckets]( size_t ii )
+		{
+			const StepObjectRemovalScope removal_scope;
+			const size_t bucket = num_buckets - 1 - ii;
+			const auto bucket_end = m_map_entities.end( bucket );
+			for( auto it = m_map_entities.begin( bucket ); it != bucket_end; ++it )
+			{
+				it->second.reset();
+			}
+		} );
 	m_map_entities.clear();
 	m_max_entity_id = 0;
+	m_next_gap_id = 1;
+	m_has_removed_entities = false;
 }
 
 void BuildingModel::clearIfcModel()
@@ -617,7 +716,11 @@ void BuildingModel::resolveInverseAttributes()
 {
 	// the inverse attributes can already be set
 	unsetInverseAttributes();
+	addInverseAttributes();
+}
 
+void BuildingModel::addInverseAttributes()
+{
 	// the number of entities that are processed at the same time is limited, because the list of references needs memory
 	const size_t num_buckets = m_map_entities.bucket_count();
 	std::vector<InverseReferences> references( std::min( num_buckets, size_t( 128 ) ) );
@@ -662,7 +765,7 @@ void BuildingModel::collectDependentEntities( shared_ptr<BuildingObject> obj, st
 		};
 
 	// the first entity can already be in the map
-	forEachEntity( { AttributeNameAndValue( std::string(), obj ) }, [&]( const shared_ptr<BuildingEntity>& entity )
+	forEachEntity( obj, [&]( const shared_ptr<BuildingEntity>& entity )
 		{
 			target_map[entity.get()] = entity;
 			entities.push_back( entity );

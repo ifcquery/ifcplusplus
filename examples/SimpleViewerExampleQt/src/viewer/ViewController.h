@@ -17,14 +17,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
+#include <vector>
 #include <QObject>
-#include <osg/Group>
-#include <osg/MatrixTransform>
-#include <osg/StateSet>
-#include <osg/Switch>
-#include <osg/Vec3d>
+#include "Renderer.h"
+#include "SceneData.h"
 
-//\brief Class ViewController: the 3D scene with the loaded model, coordinate axes, lights, and markers for the mouse pointer
+struct ViewerObject;
+
+//\brief Class ViewController: the scenes of the loaded models, the coordinate axes, the settings of the picture, and markers for the mouse pointer
 class ViewController : public QObject
 {
 	Q_OBJECT
@@ -33,50 +33,50 @@ public:
 	ViewController();
 	~ViewController() override;
 
-	osg::Group* getRootNode() { return m_root_node; }
-	osg::Group* getModelNode() { return m_model_node; }
+	//\brief Scenes of the models, they can have transparent surfaces
+	const std::vector<const SceneData*>& getModelScenes() const { return m_model_scenes; }
 
-	//\brief Shows a model instead of the current one. Can be null
-	void setModelNode( osg::Node* node );
+	//\brief Coordinate axes and markers
+	std::vector<const SceneData*> getOtherScenes() const { return { &m_markers }; }
+
+	//\brief Shows a model in addition to the current ones. The scene must exist until removeModelScenes is called
+	void addModelScene( const SceneData* scene );
+	void removeModelScenes();
+
+	const Renderer::Settings& getSettings() const { return m_settings; }
 
 	//\brief Makes one side of the surfaces invisible
 	void setCullFrontFaces( bool cull );
 	void setCullBackFaces( bool cull );
 
 	//\brief Additional light from above. Without it, there is only the light at the camera
-	bool isSunLightOn() const { return m_sun_light_on; }
+	bool isSunLightOn() const { return m_settings.m_sun_light_on; }
 	void setSunLightOn( bool light_on );
 
-	//\brief Shows or hides all lines of the model, for example axes of walls, grids and alignments
+	//\brief Shows or hides all lines of the models, for example axes of walls, grids and alignments
 	void setShowCurveRepresentation( bool show );
 
-	//\brief Changes a single object. Nothing happens if node is null
-	void setHighlighted( osg::Node* node, bool highlighted );
-	void setVisible( osg::Switch* node, bool visible );
-	static bool isVisible( const osg::Switch* node );
+	//\brief Changes an object and its child objects. Nothing happens if object is null
+	void setHighlighted( const ViewerObject* object, bool highlighted );
+	void setVisible( const ViewerObject* object, bool visible );
+	static bool isVisible( const ViewerObject* object );
 
 	//\brief Marker for the point around which the model is rotated
-	void showRotateCenter( const osg::Vec3d& point, double size );
+	void showRotateCenter( const vec3& point, double size );
 	void hideRotateCenter();
 
 	//\brief Marker for a vertex of the model at the mouse pointer
-	void showSnapPoint( const osg::Vec3d& point );
+	void showSnapPoint( const vec3& point );
 	void hideSnapPoint();
 
 signals:
 	void signalSceneChanged();
 
 private:
-	void updateCulling();
+	void setMarker( uint32_t marker, bool visible, const vec3& position, double scale );
+	void updateAxes();
 
-	osg::ref_ptr<osg::Group>			m_root_node;
-	osg::ref_ptr<osg::Group>			m_model_node;
-	osg::ref_ptr<osg::Group>			m_coordinate_axes;
-	osg::ref_ptr<osg::StateSet>			m_stateset_selected;
-	osg::ref_ptr<osg::MatrixTransform>	m_rotate_center;
-	osg::ref_ptr<osg::MatrixTransform>	m_snap_point;
-	bool								m_cull_front_faces = false;
-	bool								m_cull_back_faces = true;
-	bool								m_sun_light_on = false;
-	bool								m_show_curves = true;
+	std::vector<const SceneData*>	m_model_scenes;
+	SceneData						m_markers;			// coordinate axes, rotate center and snap point
+	Renderer::Settings				m_settings;
 };

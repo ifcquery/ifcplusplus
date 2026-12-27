@@ -17,30 +17,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <algorithm>
 #include <cmath>
-#include <ifcpp/IFC4X3/include/IfcArbitraryProfileDefWithVoids.h>
-#include <ifcpp/IFC4X3/include/IfcAsymmetricIShapeProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcAxis2Placement2D.h>
-#include <ifcpp/IFC4X3/include/IfcBoundedCurve.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianTransformationOperator2D.h>
-#include <ifcpp/IFC4X3/include/IfcCenterLineProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcCircleHollowProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcCompositeProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcCShapeProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcEllipseProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcIShapeProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcLShapeProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcMirroredProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcNonNegativeLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcPlaneAngleMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcPolyline.h>
-#include <ifcpp/IFC4X3/include/IfcPositiveLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcRectangleHollowProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcRoundedRectangleProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcTrapeziumProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcTShapeProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcUShapeProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcZShapeProfileDef.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 #include <ifcpp/model/UnitConverter.h>
 #include "CurveConverter.h"
@@ -59,6 +36,8 @@ namespace
 {
 	constexpr double MIN_RADIUS = 1e-6;		// [m]
 	constexpr double MIN_CROSSING_DISTANCE = 1e-6;		// [m]
+	constexpr size_t MAX_NESTED_PROFILES = 100000;
+	thread_local GeomUtils::ConversionCounter::State s_profileCounter;
 
 	/// \param distance: positive values are on the left side
 	std::vector<vec2> getOffsetPolyline2D(const std::vector<vec3>& points, double distance)
@@ -111,6 +90,44 @@ namespace
 		return false;
 	}
 
+	/// The inner curves of a profile are always holes. The Sweeper finds out from the position of the loops what is a hole, so inner curves outside of the outer curve or inside of another inner curve
+	/// would create additional parts. They don't change the shape of the profile, and are removed
+	void removeIneffectiveHoles(ProfileConverter::ProfileLoops& loops)
+	{
+		std::vector<double> areas;
+		for (const std::vector<vec2>& loop : loops)
+		{
+			areas.push_back(std::abs(GeomUtils::signedArea(loop)));
+		}
+		if (loops.empty() || *std::max_element(areas.begin(), areas.end()) > areas.front())
+		{
+			return;		// some files have the outer curve in the list of the inner curves
+		}
+		std::vector<carve::geom::aabb<2> > boxes;
+		for (const std::vector<vec2>& loop : loops)
+		{
+			boxes.emplace_back(loop.begin(), loop.end());
+		}
+		std::vector<bool> isIneffective(loops.size(), false);
+		for (size_t ii = 1; ii < loops.size(); ++ii)
+		{
+			isIneffective[ii] = !GeomUtils::isPolygonInside(loops[ii], loops[0], MIN_CROSSING_DISTANCE);
+			for (size_t jj = 1; jj < loops.size() && !isIneffective[ii]; ++jj)
+			{
+				isIneffective[ii] = areas[jj] > areas[ii] && boxes[ii].intersects(boxes[jj], MIN_CROSSING_DISTANCE) && GeomUtils::isPolygonInside(loops[ii], loops[jj], MIN_CROSSING_DISTANCE);
+			}
+		}
+		size_t numLoops = 0;
+		for (size_t ii = 0; ii < loops.size(); ++ii)
+		{
+			if (!isIneffective[ii])
+			{
+				std::swap(loops[numLoops++], loops[ii]);
+			}
+		}
+		loops.resize(numLoops);
+	}
+
 	/// Applies a transform in the xy plane
 	void transformLoops(const Matrix& matrix, ProfileConverter::ProfileLoops& loops)
 	{
@@ -132,6 +149,7 @@ void ProfileConverter::convertIfcProfileDef(const shared_ptr<IfcProfileDef>& pro
 {
 	// ENTITY IfcProfileDef SUPERTYPE OF(ONEOF(IfcArbitraryClosedProfileDef, IfcArbitraryOpenProfileDef, IfcCompositeProfileDef, IfcDerivedProfileDef, IfcOpenCrossProfileDef, IfcParameterizedProfileDef))
 	const RecursionGuard recursionGuard("Profile contains itself");
+	const GeomUtils::ConversionCounter conversionCounter(s_profileCounter, MAX_NESTED_PROFILES, "Profile has too many nested parts");
 	if (const IfcCompositeProfileDef* compositeProfile = fastDynamicCast<const IfcCompositeProfileDef>(profile.get()))
 	{
 		for (const shared_ptr<IfcProfileDef>& part : compositeProfile->m_Profiles)
@@ -158,6 +176,14 @@ void ProfileConverter::convertIfcProfileDef(const shared_ptr<IfcProfileDef>& pro
 	else if (const IfcArbitraryClosedProfileDef* closedProfile = fastDynamicCast<const IfcArbitraryClosedProfileDef>(profile.get()))
 	{
 		convertArbitraryClosedProfile(*closedProfile, loops);
+		if (loops.size() > 1)
+		{
+			removeIneffectiveHoles(loops);
+			if (haveCrossings(loops))
+			{
+				messageCallback("The boundaries of the profile cross each other", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, profile.get());
+			}
+		}
 	}
 	else if (const IfcCenterLineProfileDef* centerLineProfile = fastDynamicCast<const IfcCenterLineProfileDef>(profile.get()))
 	{
@@ -564,6 +590,18 @@ void ProfileConverter::addEllipse(double radiusX, double radiusY, int numPoints,
 /// Adds a closed polygon with rounded corners
 void ProfileConverter::addPolygon(const std::vector<Corner>& corners, ProfileLoops& loops) const
 {
+	std::vector<vec2> loop;
+	if (std::none_of(corners.begin(), corners.end(), [](const Corner& corner) { return corner.radius > 0; }))
+	{
+		loop.reserve(corners.size());
+		for (const Corner& corner : corners)
+		{
+			loop.push_back(VECTOR(corner.x, corner.y));
+		}
+		loops.push_back(std::move(loop));
+		return;
+	}
+
 	std::vector<vec3> points;
 	std::vector<double> radii;
 	for (const Corner& corner : corners)
@@ -571,7 +609,6 @@ void ProfileConverter::addPolygon(const std::vector<Corner>& corners, ProfileLoo
 		points.push_back(VECTOR(corner.x, corner.y, 0));
 		radii.push_back(corner.radius);
 	}
-	std::vector<vec2> loop;
 	for (const vec3& point : GeomUtils::roundCorners(points, radii, true, [this](double radius, double openingAngle) { return m_curve_converter->getNumArcPoints(radius, openingAngle); }))
 	{
 		loop.push_back(VECTOR(point.x, point.y));

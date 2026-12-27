@@ -24,7 +24,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <ifcpp/model/GlobalDefines.h>
 #include <ifcpp/model/StatusCallback.h>
 #include <ifcpp/model/UnitConverter.h>
-#include <ifcpp/IFC4X3/include/IfcAxis2Placement.h>
+#include <ifcpp/IFC4X3/Entities.h>
 #include "GeometryInputData.h"
 #include "IncludeCarveHeaders.h"
 

@@ -41,4 +41,7 @@ public:
 
 	/// Computes the boolean operation A_MINUS_B or INTERSECTION for each mesh set of an item, without its child items. Mesh sets are removed if nothing is left
 	static void computeCSG(ItemShapeData& item, const std::vector<shared_ptr<carve::mesh::MeshSet<3> > >& operands2, MeshBoolean::Operation operation, const GeomProcessingParams& params);
+
+	/// Divides the closed meshes of a mesh set into solids, in the format for MeshBoolean. Each solid includes the voids inside of it
+	static std::vector<PolygonMesh> createSolids(const shared_ptr<carve::mesh::MeshSet<3> >& meshset, double tolerance);
 };

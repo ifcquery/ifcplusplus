@@ -31,8 +31,6 @@ SettingsWidget::SettingsWidget( IfcPlusPlusSystem* system, QWidget* parent )
 	ViewController* view_controller = system->getViewController();
 	const shared_ptr<GeometrySettings> geom_settings = system->getGeometrySettings();
 
-	m_check_auto_hide = createCheckBox( "Auto hide file open widget after file is loaded", "AutoHideFileWidget", true, []( bool ) {} );
-
 	QCheckBox* check_light = createCheckBox( "Light on/off", "SunLight", view_controller->isSunLightOn(), [view_controller]( bool on ) { view_controller->setSunLightOn( on ); } );
 	QCheckBox* check_cull_front = createCheckBox( "Cull front faces", "cullFrontFaces", false, [view_controller]( bool cull ) { view_controller->setCullFrontFaces( cull ); } );
 	QCheckBox* check_cull_back = createCheckBox( "Cull back faces", "cullBackFaces", true, [view_controller]( bool cull ) { view_controller->setCullBackFaces( cull ); } );
@@ -65,7 +63,6 @@ SettingsWidget::SettingsWidget( IfcPlusPlusSystem* system, QWidget* parent )
 		layout->addLayout( group_layout );
 		layout->addSpacing( 15 );
 	};
-	addGroup( "Application settings:", { m_check_auto_hide } );
 	addGroup( "Visualization settings:", { check_light, check_cull_front, check_cull_back, check_curves } );
 	addGroup( "Model settings that require a re-load:", { spinbox_circle_vertices, new QLabel( "Number of vertices per circle" ), check_ignore_radius } );
 }
@@ -83,11 +80,6 @@ QCheckBox* SettingsWidget::createCheckBox( const QString& text, const QString& s
 		apply( checked );
 	} );
 	return check_box;
-}
-
-bool SettingsWidget::isAutoHideFileWidget() const
-{
-	return m_check_auto_hide->isChecked();
 }
 
 void SettingsWidget::paintEvent( QPaintEvent* event )

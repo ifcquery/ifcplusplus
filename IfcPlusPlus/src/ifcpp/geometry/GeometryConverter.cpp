@@ -19,39 +19,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <algorithm>
 
 #include <ifcpp/IFC4X3/EntityFactory.h>
-#include <ifcpp/IFC4X3/include/IfcAxis2Placement3D.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPoint.h>
-#include <ifcpp/IFC4X3/include/IfcConnectionGeometry.h>
-#include <ifcpp/IFC4X3/include/IfcDistributionElement.h>
-#include <ifcpp/IFC4X3/include/IfcElement.h>
-#include <ifcpp/IFC4X3/include/IfcFacility.h>
-#include <ifcpp/IFC4X3/include/IfcGeometricRepresentationContext.h>
-#include <ifcpp/IFC4X3/include/IfcGloballyUniqueId.h>
-#include <ifcpp/IFC4X3/include/IfcLocalPlacement.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialDefinitionRepresentation.h>
-#include <ifcpp/IFC4X3/include/IfcPort.h>
-#include <ifcpp/IFC4X3/include/IfcPresentationItem.h>
-#include <ifcpp/IFC4X3/include/IfcPresentationLayerAssignment.h>
-#include <ifcpp/IFC4X3/include/IfcPresentationStyle.h>
-#include <ifcpp/IFC4X3/include/IfcProductRepresentation.h>
-#include <ifcpp/IFC4X3/include/IfcProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcProject.h>
-#include <ifcpp/IFC4X3/include/IfcRelAggregates.h>
-#include <ifcpp/IFC4X3/include/IfcRelAssignsToGroup.h>
-#include <ifcpp/IFC4X3/include/IfcRelConnectsPortToElement.h>
-#include <ifcpp/IFC4X3/include/IfcRelContainedInSpatialStructure.h>
-#include <ifcpp/IFC4X3/include/IfcRelNests.h>
-#include <ifcpp/IFC4X3/include/IfcRelServicesBuildings.h>
-#include <ifcpp/IFC4X3/include/IfcRelSpaceBoundary.h>
-#include <ifcpp/IFC4X3/include/IfcRepresentationItem.h>
-#include <ifcpp/IFC4X3/include/IfcRepresentationMap.h>
-#include <ifcpp/IFC4X3/include/IfcShapeAspect.h>
-#include <ifcpp/IFC4X3/include/IfcShapeRepresentation.h>
-#include <ifcpp/IFC4X3/include/IfcSite.h>
-#include <ifcpp/IFC4X3/include/IfcStyledItem.h>
-#include <ifcpp/IFC4X3/include/IfcStyledRepresentation.h>
-#include <ifcpp/IFC4X3/include/IfcSystem.h>
-#include <ifcpp/IFC4X3/include/IfcTypeProduct.h>
+#include <ifcpp/IFC4X3/Entities.h>
 #include <ifcpp/model/BuildingGuid.h>
 #include <ifcpp/model/ParallelLoop.h>
 #include <ifcpp/model/ParallelProgress.h>
@@ -315,32 +283,38 @@ void GeometryConverter::clearIfcRepresentationsInModel( bool resetRepresentation
 	}
 	BuildingModelMapType<int, shared_ptr<BuildingEntity> >& map_entities = m_ifc_model->getMapIfcEntities();
 	std::unordered_map<uint32_t, ClearAction> actions;		// for each class
-	for( auto it = map_entities.begin(); it != map_entities.end(); )
+
+	// In most files, entities refer to entities in front of them, so begin with the last ones. Otherwise a long chain of entities would be destroyed at the end by nested destructor calls
+	for( size_t bucket = map_entities.bucket_count(); bucket-- > 0; )
 	{
-		BuildingEntity* entity = it->second.get();
-		if( !entity )
+		const auto end = map_entities.end( bucket );
+		for( auto it = map_entities.begin( bucket ); it != end; )
 		{
+			BuildingEntity* entity = it->second.get();
+			if( !entity )
+			{
+				++it;
+				continue;
+			}
+
+			const auto it_action = actions.emplace( entity->classID(), ClearAction::KEEP );
+			ClearAction& action = it_action.first->second;
+			if( it_action.second )
+			{
+				action = getClearAction( entity, resetRepresentationInProducts, clearStyles, clearIfcElements );
+			}
+
+			if( action == ClearAction::REMOVE )
+			{
+				it = map_entities.erase( it );
+				continue;
+			}
+			if( action == ClearAction::RESET_REFERENCES )
+			{
+				resetReferences( entity );
+			}
 			++it;
-			continue;
 		}
-
-		const auto it_action = actions.emplace( entity->classID(), ClearAction::KEEP );
-		ClearAction& action = it_action.first->second;
-		if( it_action.second )
-		{
-			action = getClearAction( entity, resetRepresentationInProducts, clearStyles, clearIfcElements );
-		}
-
-		if( action == ClearAction::REMOVE )
-		{
-			it = map_entities.erase( it );
-			continue;
-		}
-		if( action == ClearAction::RESET_REFERENCES )
-		{
-			resetReferences( entity );
-		}
-		++it;
 	}
 }
 
@@ -354,6 +328,10 @@ void GeometryConverter::convertGeometry()
 	progressTextCallback( "Creating geometry..." );
 	progressValueCallback( 0, "geometry" );
 	clearInputCache();
+	if( m_representation_converter->getUnitConverter() != m_ifc_model->getUnitConverter() )
+	{
+		m_representation_converter->setUnitConverter( m_ifc_model->getUnitConverter() );	// see BuildingModel::setUnitConverter
+	}
 
 	std::vector<shared_ptr<IfcObjectDefinition> > object_definitions;
 	std::vector<shared_ptr<IfcObjectPlacement> > object_placements;
@@ -477,14 +455,24 @@ void GeometryConverter::createStructure( const shared_ptr<IfcObjectDefinition>& 
 		}
 	}
 
+	std::vector<size_t> objects_outside;
 	for( size_t ii = 0; ii < objects.size(); ++ii )
 	{
 		if( !product_shapes[ii]->m_added_to_spatial_structure && !fastDynamicCast<IfcTypeObject>( objects[ii].get() ) )
 		{
 			m_map_outside_spatial_structure[product_shapes[ii]->m_entity_guid] = objects[ii];
-			if( !isPartOfProduct( *objects[ii] ) )
+			objects_outside.push_back( ii );
+		}
+	}
+	// begin with storeys, spaces etc., so that their elements are already connected with them
+	for( const bool is_spatial_element : { true, false } )
+	{
+		for( const size_t index : objects_outside )
+		{
+			const bool is_spatial = fastDynamicCast<IfcSpatialElement>( objects[index].get() ) != nullptr;
+			if( is_spatial == is_spatial_element && product_shapes[index]->m_parent.expired() && !isPartOfProduct( *objects[index] ) )
 			{
-				addParts( product_shapes[ii], *objects[ii], 1 );
+				addParts( product_shapes[index], *objects[index], 1 );
 			}
 		}
 	}
@@ -719,7 +707,9 @@ void GeometryConverter::resolveStructure( const shared_ptr<ProductShapeData>& pr
 		{
 			if( const shared_ptr<IfcRelContainedInSpatialStructure> contains_elements = contains_elements_weak.lock() )
 			{
-				addToStructure( contains_elements->m_RelatedElements, product_data, resolved_groups );
+				auto elements = contains_elements->m_RelatedElements;
+				elements.erase( std::remove_if( elements.begin(), elements.end(), [this]( const auto& element ) { return element && isInContainedAssembly( *element ); } ), elements.end() );
+				addToStructure( elements, product_data, resolved_groups );
 			}
 		}
 	}
@@ -778,18 +768,44 @@ bool GeometryConverter::isPartOfProduct( const IfcObjectDefinition& object ) con
 	return fastDynamicCast<IfcProduct>( parent.get() ) && m_product_shape_data.find( getGuid( *parent ) ) != m_product_shape_data.end();
 }
 
-/// Connects an assembly that is not in the spatial structure with its parts
+/// Checks if the object is part of an assembly that is in the spatial structure. Some files contain such a part also directly in a storey, but it has only one place in the structure
+bool GeometryConverter::isInContainedAssembly( const IfcObjectDefinition& object ) const
+{
+	shared_ptr<IfcObjectDefinition> parent = getParent( object );
+	for( int level = 0; level < MAX_STRUCTURE_LEVELS && parent && m_product_shape_data.find( getGuid( *parent ) ) != m_product_shape_data.end(); ++level )
+	{
+		const IfcElement* assembly = fastDynamicCast<IfcElement>( parent.get() );
+		if( !assembly || !assembly->m_ContainedInStructure_inverse.empty() )
+		{
+			return assembly != nullptr;
+		}
+		parent = getParent( *assembly );
+	}
+	return false;
+}
+
+/// Connects an assembly that is not in the spatial structure with its parts, and a spatial element (for example a storey without building) with its elements
 void GeometryConverter::addParts( const shared_ptr<ProductShapeData>& product_data, const IfcObjectDefinition& object, int level )
 {
 	if( !fastDynamicCast<const IfcProduct>( &object ) )
 	{
 		return;
 	}
-	if( level >= MAX_STRUCTURE_LEVELS && !object.m_IsDecomposedBy_inverse.empty() )
+	const IfcSpatialElement* spatial_element = fastDynamicCast<const IfcSpatialElement>( &object );
+	if( level >= MAX_STRUCTURE_LEVELS && ( !object.m_IsDecomposedBy_inverse.empty() || ( spatial_element && !spatial_element->m_ContainsElements_inverse.empty() ) ) )
 	{
 		messageCallback( "Objects are nested too deeply", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, product_data->m_ifc_object_definition.lock().get() );
 		return;
 	}
+	const auto add_part = [&]( const IfcObjectDefinition& part )
+	{
+		const auto it_part = m_product_shape_data.find( getGuid( part ) );
+		if( it_part != m_product_shape_data.end() && !it_part->second->m_added_to_spatial_structure && it_part->second->m_parent.expired() )
+		{
+			product_data->addChildProduct( it_part->second, product_data );
+			addParts( it_part->second, part, level + 1 );
+		}
+	};
 	for( const weak_ptr<IfcRelAggregates>& is_decomposed_by_weak : object.m_IsDecomposedBy_inverse )
 	{
 		const shared_ptr<IfcRelAggregates> is_decomposed_by = is_decomposed_by_weak.lock();
@@ -799,11 +815,28 @@ void GeometryConverter::addParts( const shared_ptr<ProductShapeData>& product_da
 		}
 		for( const shared_ptr<IfcObjectDefinition>& part : is_decomposed_by->m_RelatedObjects )
 		{
-			const auto it_part = part ? m_product_shape_data.find( getGuid( *part ) ) : m_product_shape_data.end();
-			if( it_part != m_product_shape_data.end() && !it_part->second->m_added_to_spatial_structure && it_part->second->m_parent.expired() )
+			if( part )
 			{
-				product_data->addChildProduct( it_part->second, product_data );
-				addParts( it_part->second, *part, level + 1 );
+				add_part( *part );
+			}
+		}
+	}
+	if( !spatial_element )
+	{
+		return;
+	}
+	for( const weak_ptr<IfcRelContainedInSpatialStructure>& contains_elements_weak : spatial_element->m_ContainsElements_inverse )
+	{
+		const shared_ptr<IfcRelContainedInSpatialStructure> contains_elements = contains_elements_weak.lock();
+		if( !contains_elements )
+		{
+			continue;
+		}
+		for( const auto& element : contains_elements->m_RelatedElements )
+		{
+			if( element && !isInContainedAssembly( *element ) )
+			{
+				add_part( *element );
 			}
 		}
 	}

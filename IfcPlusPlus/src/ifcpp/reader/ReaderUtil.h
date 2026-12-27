@@ -17,6 +17,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -45,6 +46,9 @@ struct IFCQUERY_EXPORT StepReadContext
 {
 	explicit StepReadContext( const BuildingModelMapType<int, shared_ptr<BuildingEntity> >& map_entities ) : m_map_entities( map_entities ) {}
 
+	static constexpr size_t MAX_NUM_ERRORS = 1000;			// further errors are only counted, a damaged file can have millions of them
+	static constexpr size_t MAX_ERROR_TEXT_LENGTH = 300;	// longer texts are cut
+
 	//\brief Adds an error of the current entity
 	void addError( const std::string& text );
 
@@ -57,6 +61,7 @@ struct IFCQUERY_EXPORT StepReadContext
 	const BuildingModelMapType<int, shared_ptr<BuildingEntity> >& m_map_entities;
 	const BuildingEntity* m_current_entity = nullptr;
 	std::vector<std::pair<std::string, std::string> > m_errors;		// key (empty in case of addError) and text
+	size_t m_num_omitted_errors = 0;								// number of errors which are not in m_errors
 	std::unordered_set<std::string> m_error_keys;
 	std::set<int> m_entity_ids_not_found;
 };
@@ -66,6 +71,11 @@ IFCQUERY_EXPORT void decodeStepString( std::string_view step_string, std::string
 
 //\brief Returns the position behind the closing apostrophe of the string that begins at position
 size_t findEndOfStepString( std::string_view text, size_t position );
+
+/*\brief If an apostrophe is missing or not escaped, then the text between two strings is treated as a string, for example '),$);#13=IFCLABEL(' with a line break behind the semicolon.
+  Returns the position of the semicolon in this case, otherwise the size of the string.
+*/
+size_t findStatementInString( std::string_view string_text );
 
 //\brief Splits for example 'a',$,(1.,2.) into 'a' and $ and (1.,2.)
 void splitStepArguments( std::string_view text, std::vector<std::string_view>& args );
@@ -83,14 +93,19 @@ class StepListReader
 {
 public:
 	explicit StepListReader( std::string_view list );
-	size_t size() const { return m_num_items; }
 
-	//\brief Returns the next item. This function can be called size() times.
+	//\brief Returns the number of items of the list, also after next(). This needs to search the text, so use isEmpty() if the number is not necessary
+	size_t size() const;
+	//\brief Returns true if next() has returned all items
+	bool isEmpty() const { return !m_has_item; }
+
+	//\brief Returns the next item
 	std::string_view next();
 
 private:
 	std::string_view m_remaining_text;
-	size_t m_num_items = 0;
+	size_t m_num_taken = 0;
+	bool m_has_item = false;		// also true for an item without text, for example the last one of (#1,)
 };
 
 // Single values. If the value can not be read, an error is added to the context, and the return value is false.
@@ -189,14 +204,45 @@ void readSelectType( std::string_view arg, shared_ptr<T>& target, bool( *is_sele
 	}
 }
 
+//\brief Adds an error for a list like (#1,$,#2). The list of the attribute does not contain the item without value, so the following items have another position than in the file
+void addMissingItemError( std::string_view list, StepReadContext& context );
+
 //\brief Reads a list, without undefined items. readItem converts the text of an item to shared_ptr<T>
+template<typename T, typename ReadItem>
+void readObjectList( std::string_view arg, std::vector<shared_ptr<T> >& target, ReadItem readItem, StepReadContext& context )
+{
+	StepListReader list( arg );
+	target.clear();
+	if( list.isEmpty() )
+	{
+		return;
+	}
+	target.reserve( std::count( arg.begin(), arg.end(), ',' ) + 1 );	// exact for a list of references
+	bool has_missing_item = false;
+	while( !list.isEmpty() )
+	{
+		if( shared_ptr<T> object = readItem( list.next() ) )
+		{
+			target.push_back( std::move( object ) );
+		}
+		else
+		{
+			has_missing_item = true;
+		}
+	}
+	if( has_missing_item )
+	{
+		addMissingItemError( arg, context );
+	}
+}
+
+//\brief As above, for existing code. An item without value gives no error
 template<typename T, typename ReadItem>
 void readObjectList( std::string_view arg, std::vector<shared_ptr<T> >& target, ReadItem readItem )
 {
 	StepListReader list( arg );
 	target.clear();
-	target.reserve( list.size() );
-	for( size_t ii = 0; ii < list.size(); ++ii )
+	while( !list.isEmpty() )
 	{
 		if( shared_ptr<T> object = readItem( list.next() ) )
 		{
@@ -214,7 +260,7 @@ void readEntityList( std::string_view arg, std::vector<shared_ptr<T> >& target, 
 			shared_ptr<T> entity;
 			readEntityReference( item, entity, context );
 			return entity;
-		} );
+		}, context );
 }
 
 //\brief Reads a list of lists of references, for example ((#287,#291),(#295,#299))
@@ -239,14 +285,14 @@ void readSelectTypeList( std::string_view arg, std::vector<shared_ptr<T> >& targ
 			shared_ptr<T> object;
 			readSelectType( item, object, is_select_type, context );
 			return object;
-		} );
+		}, context );
 }
 
 //\brief Reads a list of TYPE values, for example ('Tahoma','Arial')
 template<typename T>
 void readTypeList( std::string_view arg, std::vector<shared_ptr<T> >& target, StepReadContext& context )
 {
-	readObjectList( arg, target, [&]( std::string_view item ) { return T::createObjectFromSTEP( item, context ); } );
+	readObjectList( arg, target, [&]( std::string_view item ) { return T::createObjectFromSTEP( item, context ); }, context );
 }
 
 //\brief Finds the name of a class in a map with names in upper case. The names in STEP files should be in upper case, but this is not always the case.

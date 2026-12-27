@@ -47,8 +47,11 @@ public:
 	};
 
 	/// \brief SplineSurface: control points, all points with the same index in the first direction one after the other
-	struct SplineSurface
+	struct IFCQUERY_EXPORT SplineSurface
 	{
+		/// Returns false if the numbers of points, knots and weights don't fit together, or if the degree is not supported
+		bool isValid() const;
+
 		int degrees[2] = { 0, 0 };
 		int numPoints[2] = { 0, 0 };
 		std::vector<double> knots[2];
@@ -62,7 +65,8 @@ public:
 	/// \param profile: points of the line that is rotated around the axis. At both ends, the surface continues in the direction of the line
 	static std::unique_ptr<SurfaceMapping> createRevolution(const vec3& axisLocation, const vec3& axisDirection, const std::vector<vec3>& profile);
 	static std::unique_ptr<SurfaceMapping> createExtrusion(const vec3& direction, const std::vector<vec3>& profile);
-	static std::unique_ptr<SurfaceMapping> createSpline(const SplineSurface& spline);
+	/// \param isCurvedOnly: if false, the function does not return null for a plane surface
+	static std::unique_ptr<SurfaceMapping> createSpline(const SplineSurface& spline, bool isCurvedOnly = true);
 
 	/// Returns false if the point is not on the surface. A parameter is NaN if it is not defined at this point, for example the angle of a point on the axis of a surface of revolution
 	/// \param parameters: on input, an estimate like the parameters of an adjacent point makes the search faster

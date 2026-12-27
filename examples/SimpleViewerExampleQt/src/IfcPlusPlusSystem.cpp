@@ -25,28 +25,25 @@ IfcPlusPlusSystem::IfcPlusPlusSystem()
 
 IfcPlusPlusSystem::~IfcPlusPlusSystem() = default;
 
-void IfcPlusPlusSystem::setModel( std::unique_ptr<ViewerModel> model )
+void IfcPlusPlusSystem::addModel( std::unique_ptr<ViewerModel> model )
 {
-	takeModel();
-	m_model = std::move( model );
-	if( m_model )
-	{
-		m_view_controller->setModelNode( m_model->m_node );
-	}
+	m_view_controller->addModelScene( &model->m_scene );
+	m_models.push_back( std::move( model ) );
 	emit signalModelChanged();
 }
 
-std::unique_ptr<ViewerModel> IfcPlusPlusSystem::takeModel()
+std::vector<std::unique_ptr<ViewerModel> > IfcPlusPlusSystem::takeModels()
 {
 	setSelectedObjects( {} );
 	m_undo_stack.clear();
-	std::unique_ptr<ViewerModel> model = std::move( m_model );
-	if( model )
+	std::vector<std::unique_ptr<ViewerModel> > models = std::move( m_models );
+	m_models.clear();
+	if( !models.empty() )
 	{
-		m_view_controller->setModelNode( nullptr );
+		m_view_controller->removeModelScenes();
 		emit signalModelChanged();
 	}
-	return model;
+	return models;
 }
 
 void IfcPlusPlusSystem::setSelectedObjects( const std::vector<ViewerObject*>& objects )
@@ -57,12 +54,12 @@ void IfcPlusPlusSystem::setSelectedObjects( const std::vector<ViewerObject*>& ob
 	}
 	for( const ViewerObject* object : m_selected_objects )
 	{
-		m_view_controller->setHighlighted( object->m_node, false );
+		m_view_controller->setHighlighted( object, false );
 	}
 	m_selected_objects = objects;
 	for( const ViewerObject* object : m_selected_objects )
 	{
-		m_view_controller->setHighlighted( object->m_node, true );
+		m_view_controller->setHighlighted( object, true );
 	}
 	emit signalSelectionChanged();
 }

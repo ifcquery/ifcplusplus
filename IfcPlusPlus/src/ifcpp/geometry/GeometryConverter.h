@@ -41,7 +41,7 @@ namespace IFC4X3
 
 /*\brief Class GeometryConverter: creates the geometry for all products of a model.
   The result is a ProductShapeData object for each IfcObjectDefinition. After convertGeometry, the objects of the spatial structure are connected: project, site, building, storey, elements.
-  Assemblies that are not in the spatial structure are connected with their parts.
+  Assemblies that are not in the spatial structure are connected with their parts, and storeys, spaces etc. that are not connected with the project are connected with their elements.
 */
 class IFCQUERY_EXPORT GeometryConverter : public StatusCallback
 {
@@ -107,6 +107,7 @@ private:
 	void addSecondaryStructure( const shared_ptr<ProductShapeData>& product_data, const IFC4X3::IfcObjectDefinition& object, ResolvedGroups& resolved_groups );
 	void addParts( const shared_ptr<ProductShapeData>& product_data, const IFC4X3::IfcObjectDefinition& object, int level );
 	bool isPartOfProduct( const IFC4X3::IfcObjectDefinition& object ) const;
+	bool isInContainedAssembly( const IFC4X3::IfcObjectDefinition& object ) const;
 	template<typename T>
 	void addToStructure( const std::vector<shared_ptr<T> >& objects, const shared_ptr<ProductShapeData>& parent, ResolvedGroups* resolved_groups );
 

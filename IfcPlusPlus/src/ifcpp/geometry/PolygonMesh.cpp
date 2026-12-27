@@ -388,6 +388,22 @@ void PolygonMesh::append(const PolygonMesh& other)
 	}
 }
 
+void PolygonMesh::addOppositeFaces()
+{
+	const int numEdges = int(m_edges.size());
+	const int numFaces = int(m_faces.size());
+	for (int ii = 0; ii < numEdges; ++ii)
+	{
+		const HalfEdge edge = m_edges[ii];
+		m_edges.push_back({ edge.end, edge.start, edge.pair >= 0 ? edge.pair + numEdges : -1, edge.face + numFaces });
+	}
+	for (int ii = 0; ii < numFaces; ++ii)
+	{
+		const Face face = m_faces[ii];
+		m_faces.push_back({ -face.normal, face.center, face.firstEdge + numEdges, face.numEdges });
+	}
+}
+
 void PolygonMesh::invert()
 {
 	for (HalfEdge& edge : m_edges)
@@ -458,12 +474,16 @@ void PolygonMesh::simplify(double tolerance)
 	}
 	compact();
 
+	// Only one folded face of each big face is merged at a time, for example at one of many openings in a wall. So rounds with folded faces have a higher limit
 	const int maxNumRounds = 10;
+	const int maxNumFoldedRounds = 200;
+	int numFoldedRounds = 0;
 	bool isFolded = true;
-	for (int round = 0; round < maxNumRounds; ++round)
+	bool isMoved = false;
+	for (int round = 0; round - numFoldedRounds < maxNumRounds; ++round)
 	{
 		const bool isRemoved = removeSmallEdgesAndFaces(tolerance);
-		if (!isRemoved && !isFolded)
+		if (!isRemoved && !isFolded && !isMoved)
 		{
 			break;
 		}
@@ -471,12 +491,13 @@ void PolygonMesh::simplify(double tolerance)
 		isFolded = mergeFoldedFaces(tolerance);	// first, because bigger faces are often only partly covered
 		const bool isMerged = mergeCoplanarFaces(tolerance);
 		isFolded |= mergeFoldedFaces(tolerance);
+		numFoldedRounds += isFolded && numFoldedRounds < maxNumFoldedRounds ? 1 : 0;
 		const bool isStraightened = removePointsInStraightEdges(tolerance);
 		if (!isRemoved && !isMerged && !isFolded && !isStraightened)
 		{
 			break;
 		}
-		movePointsToPlanes(tolerance);
+		isMoved = movePointsToPlanes(tolerance);	// faces that were not in the same plane before can be in the same plane now
 	}
 }
 
@@ -717,12 +738,13 @@ bool PolygonMesh::removePointsInStraightEdges(double tolerance)
 
 /// \brief movePointsToPlanes: after faces have been merged, or thin parts between them have been removed, points can have a distance to the planes of their faces. If it would stay, faces would not be
 /// recognized as faces in the same plane in the next operation
-void PolygonMesh::movePointsToPlanes(double tolerance)
+/// \return true if a point has been moved by a distance that is relevant for the other steps
+bool PolygonMesh::movePointsToPlanes(double tolerance)
 {
 	std::vector<char> isPointOfChangedFace;
 	if (!findPointsOfChangedFaces(startStep(MOVE_POINTS), isPointOfChangedFace))
 	{
-		return;
+		return false;
 	}
 
 	const double maxDistance = 0.01 * tolerance;
@@ -745,7 +767,7 @@ void PolygonMesh::movePointsToPlanes(double tolerance)
 	}
 	if (numMoved == 0)
 	{
-		return;
+		return false;
 	}
 
 	std::vector<PointMovement> movements(numMoved);
@@ -757,13 +779,18 @@ void PolygonMesh::movePointsToPlanes(double tolerance)
 			markAsChanged(edge.face);
 		}
 	}
+	const double minRelevantDistance = 0.1 * tolerance;
+	bool isMoved = false;
 	for (size_t ii = 0; ii < m_points.size(); ++ii)
 	{
 		if (movementIndices[ii] >= 0)
 		{
-			m_points[ii] += movements[movementIndices[ii]].compute(3.0 * tolerance);
+			const vec3 movement = movements[movementIndices[ii]].compute(3.0 * tolerance);
+			m_points[ii] += movement;
+			isMoved |= movement.length2() > minRelevantDistance * minRelevantDistance;
 		}
 	}
+	return isMoved;
 }
 
 /// \brief removeSmallEdgesAndFaces: removes edges that are shorter than the tolerance, and faces or parts of faces that are thinner than the tolerance

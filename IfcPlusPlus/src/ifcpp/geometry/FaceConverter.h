@@ -71,7 +71,8 @@ public:
 
 	/// Returns null if the surface is not curved, not supported or not valid
 	/// \param boundary: points on this surface. Some programs write the curve of a swept surface relative to its position, others don't. The points are used to find out
-	std::unique_ptr<SurfaceMapping> createSurfaceMapping(const shared_ptr<IFC4X3::IfcSurface>& surface, const std::vector<vec3>& boundary);
+	/// \param isNotUsable: if given, it is set to true if the surface is not supported or not valid. It is not changed if the surface is only not curved
+	std::unique_ptr<SurfaceMapping> createSurfaceMapping(const shared_ptr<IFC4X3::IfcSurface>& surface, const std::vector<vec3>& boundary, bool* isNotUsable = nullptr);
 
 	void setMessageTarget(StatusCallback* other) override;
 	void clearCache();
@@ -82,11 +83,12 @@ private:
 	void convertCurveBoundedPlane(const IFC4X3::IfcCurveBoundedPlane& surface, shared_ptr<ItemShapeData>& item_data);
 	void convertCurveBoundedSurface(IFC4X3::IfcCurveBoundedSurface& surface, shared_ptr<ItemShapeData>& item_data, double plane_span_default);
 	void convertRectangularTrimmedSurface(IFC4X3::IfcRectangularTrimmedSurface& surface, shared_ptr<ItemShapeData>& item_data);
+	bool convertUnboundedSurface(const shared_ptr<IFC4X3::IfcSurface>& surface, shared_ptr<ItemShapeData>& item_data);
 	void convertSweptSurface(const shared_ptr<IFC4X3::IfcSweptSurface>& surface, shared_ptr<ItemShapeData>& item_data);
 	void getAxis(const IFC4X3::IfcSurfaceOfRevolution& surface, vec3& location, vec3& direction) const;
-	bool convertIfcFace(const IFC4X3::IfcFace& face, FaceBuilder& faceBuilder);
-	std::unique_ptr<SurfaceMapping> createSweptSurfaceMapping(const IFC4X3::IfcSweptSurface& surface, const std::vector<vec3>& boundary);
-	std::unique_ptr<SurfaceMapping> createSplineMapping(const IFC4X3::IfcBSplineSurface& surface) const;
+	bool convertIfcFace(const IFC4X3::IfcFace& face, FaceBuilder& faceBuilder, std::vector<vec3>& loop, bool& isSurfaceNotUsable);
+	std::unique_ptr<SurfaceMapping> createSweptSurfaceMapping(const IFC4X3::IfcSweptSurface& surface, const std::vector<vec3>& boundary, bool& isNotUsable);
+	std::unique_ptr<SurfaceMapping> createSplineMapping(const IFC4X3::IfcBSplineSurface& surface, bool isCurvedOnly, bool& isNotUsable) const;
 
 	shared_ptr<CurveConverter> m_surface_curve_converter;	// for the profiles of curved surfaces, with a high resolution
 };

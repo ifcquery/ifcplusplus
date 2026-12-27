@@ -20,14 +20,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <charconv>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <set>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include <external/zip-master/zip.h>
-#include <IfcPresentationStyleAssignment.h>
-#include <IfcStyledItem.h>
+#include <ifcpp/IFC4X3/Entities.h>
 #include "ifcpp/IFC4X3/EntityFactory.h"
 #include "ifcpp/model/BuildingException.h"
 #include "ifcpp/model/ParallelLoop.h"
@@ -115,18 +115,40 @@ static bool isEntityBegin( std::string_view text, size_t position )
 	return position > digits_begin && equal_sign < text.size() && text[equal_sign] == '=';
 }
 
-/*\brief If an apostrophe is missing or not escaped, then the text between two strings is treated as a string, for example '),$);#13=IFCLABEL(' with a line break behind the semicolon.
-  Returns the position of the semicolon in this case, otherwise the size of the string.
-*/
-static size_t findStatementInString( std::string_view string_text )
+size_t findStatementInString( std::string_view string_text )
 {
-	for( size_t semicolon = string_text.find( ';' ); semicolon != std::string_view::npos; semicolon = string_text.find( ';', semicolon + 1 ) )
+	// In damaged files, there can be a lot of semicolons in front of the same comment or statement. Each part of the text is searched only once, otherwise this could take hours
+	size_t comments_end = 0;			// end of the comments that have been skipped
+	size_t other_text = 0;				// position where no statement begins
+	size_t semicolon = string_text.find( ';' );
+	while( semicolon != std::string_view::npos )
 	{
-		const size_t next = skipWhitespaceAndComments( string_text, semicolon + 1 );
-		if( isEntityBegin( string_text, next ) && string_text.substr( semicolon, next - semicolon ).find_first_of( "\r\n" ) != std::string_view::npos )
+		size_t next = skipWhitespace( string_text, semicolon + 1 );
+		if( next < string_text.size() && isCommentBegin( string_text, next ) )
 		{
-			return semicolon;
+			// if the semicolon is inside of a comment, then the end is already known. Only the end of /*/ would be different
+			if( next >= comments_end || string_text.substr( next, 3 ) == "/*/" )
+			{
+				comments_end = std::max( comments_end, skipWhitespaceAndComments( string_text, next ) );
+			}
+			next = comments_end;
 		}
+
+		size_t search_begin = semicolon + 1;
+		if( next != other_text && isEntityBegin( string_text, next ) )
+		{
+			if( string_text.substr( semicolon, next - semicolon ).find_first_of( "\r\n" ) != std::string_view::npos )
+			{
+				return semicolon;
+			}
+			// there is no line break behind the other semicolons in front of this statement either
+			search_begin = next;
+		}
+		else
+		{
+			other_text = next;
+		}
+		semicolon = string_text.find( ';', search_begin );
 	}
 	return string_text.size();
 }
@@ -150,6 +172,7 @@ static StepStatement readStatement( std::string_view text, size_t& position, boo
 	static constexpr std::array<bool, 256> is_special = createStatementCharacterTable();
 
 	StepStatement statement;
+	bool has_arguments = false;			// only used if ignore_strings is true
 	const size_t statement_begin = position;
 	while( position < text.size() )
 	{
@@ -160,8 +183,13 @@ static StepStatement readStatement( std::string_view text, size_t& position, boo
 		}
 		else if( c == ';' )
 		{
-			const std::string_view previous_text = ignore_strings ? removeWhitespaceAtEnd( text.substr( statement_begin, position - statement_begin ) ) : ")";
-			if( endsWith( previous_text, ")" ) || previous_text.find( '(' ) == std::string_view::npos )
+			if( !ignore_strings )
+			{
+				break;
+			}
+			const std::string_view previous_text = removeWhitespaceAtEnd( text.substr( statement_begin, position - statement_begin ) );
+			has_arguments = has_arguments || previous_text.find( '(' ) != std::string_view::npos;
+			if( endsWith( previous_text, ")" ) || !has_arguments )
 			{
 				break;
 			}
@@ -186,13 +214,14 @@ static StepStatement readStatement( std::string_view text, size_t& position, boo
 		}
 		else if( c != '/' )
 		{
-			// line break
-			if( isEntityBegin( text, skipWhitespace( text, position ) ) )
+			// line break. Continue behind the whitespace, so that a lot of empty lines are not searched again for each line
+			const size_t next = skipWhitespace( text, position );
+			if( isEntityBegin( text, next ) )
 			{
 				break;
 			}
 			statement.m_needs_cleaning = true;
-			++position;
+			position = next;
 		}
 		else if( isCommentBegin( text, position ) )
 		{
@@ -237,7 +266,8 @@ static std::string_view cleanStatement( std::string_view statement, std::string&
 //\brief Splits for example #12=IFCAXIS2PLACEMENT3D(#10,$,$) into 12, IFCAXIS2PLACEMENT3D and #10,$,$
 static bool splitStatement( std::string_view statement, int& tag, std::string_view& keyword, std::string_view& arguments )
 {
-	if( !startsWith( statement, "#" ) )
+	// std::from_chars also accepts negative numbers, which are not valid here
+	if( statement.size() < 2 || statement[0] != '#' || !isDigit( statement[1] ) )
 	{
 		return false;
 	}
@@ -307,6 +337,8 @@ struct ReadChunk
 		m_unknown_entities.clear();
 		m_has_section_end = false;
 		m_context.m_errors.clear();
+		m_context.m_error_keys.clear();
+		m_context.m_num_omitted_errors = 0;
 	}
 };
 
@@ -342,6 +374,10 @@ static void createEntities( std::string_view data, ReadChunk& chunk )
 		if( !entity )
 		{
 			entity = createReplacedEntity( keyword );
+			if( std_iequal( keyword, "IFCRELOVERRIDESPROPERTIES" ) )
+			{
+				chunk.m_context.addErrorOnce( "IfcRelOverridesProperties", "OverridingProperties of IfcRelOverridesProperties is not supported, the values of the property set are used: " + std::string( text.substr( 0, 100 ) ) );
+			}
 		}
 		if( !entity )
 		{
@@ -401,6 +437,11 @@ static void readEntityArguments( std::string_view data, ReadChunk& chunk )
 		try
 		{
 			entity->readStepArguments( args, chunk.m_context );
+		}
+		catch( const std::bad_alloc& )
+		{
+			// not an error of this entity, the model would not be complete
+			throw;
 		}
 		catch( std::exception& e )
 		{
@@ -602,29 +643,53 @@ static bool unzip( std::string_view archive_content, std::string& target )
 		zip_entry_close( archive.get() );
 	}
 
+	// closing the archive does not release the name of the entry
+	const std::unique_ptr<zip_t, decltype( &zip_entry_close )> entry( archive.get(), zip_entry_close );
 	const ssize_t index = ifc_index >= 0 ? ifc_index : first_file_index;
 	if( index < 0 || zip_entry_openbyindex( archive.get(), index ) != 0 )
 	{
 		return false;
 	}
+	// a small archive can contain or state a huge size, to use up the memory. IFC files are usually 5 to 20 times larger than the compressed data
+	constexpr unsigned long long MAX_SIZE_ANY_RATIO = 100ull*1024*1024;		// [bytes]
+	constexpr unsigned long long MAX_RATIO = 200;							// for larger files: size of the file / size of the compressed data
+	const unsigned long long size = zip_entry_size( archive.get() );
+	const unsigned long long compressed_size = zip_entry_comp_size( archive.get() );
+	if( compressed_size > archive_content.size() || ( compressed_size == 0 && size > 0 ) || ( size > MAX_SIZE_ANY_RATIO && size/MAX_RATIO > compressed_size ) )
+	{
+		return false;
+	}
 	try
 	{
-		target.resize( static_cast<size_t>( zip_entry_size( archive.get() ) ) );
+		target.resize( static_cast<size_t>( size ) );
 	}
 	catch( std::exception& )
 	{
 		// not enough memory, or a wrong size in a damaged file
 		return false;
 	}
-	const bool is_complete = zip_entry_noallocread( archive.get(), &target[0], target.size() ) == static_cast<ssize_t>( target.size() );
-	zip_entry_close( archive.get() );
-	return is_complete;
+	return zip_entry_noallocread( archive.get(), &target[0], target.size() ) == static_cast<ssize_t>( target.size() );
 }
 
 //\brief Reads everything from the current position of the stream to the end
 static std::string readStream( std::istream& stream, std::streampos file_end_pos )
 {
-	const std::streamoff expected_size = file_end_pos - stream.tellg();
+	const std::streampos begin = stream.tellg();
+	std::streamoff expected_size = file_end_pos - begin;
+	constexpr std::streamoff MAX_UNCHECKED_SIZE = 64*1024*1024;		// [bytes]
+	if( expected_size > MAX_UNCHECKED_SIZE )
+	{
+		// do not allocate more memory than necessary if file_end_pos is wrong
+		std::streamoff real_size = -1;
+		if( begin != std::streampos( -1 ) )
+		{
+			stream.seekg( 0, std::ios::end );
+			real_size = stream.tellg() - begin;
+			stream.clear();
+			stream.seekg( begin );
+		}
+		expected_size = std::min( expected_size, real_size >= 0 ? real_size : MAX_UNCHECKED_SIZE );
+	}
 	size_t block_size = expected_size > 0 ? static_cast<size_t>( expected_size ) + 1 : 1 << 20;
 	std::string content;
 	while( stream )
@@ -688,7 +753,7 @@ void ReaderSTEP::loadModelFromBuffer( std::string_view content, shared_ptr<Build
 	}
 	targetModel->resetLoadingCancelled();
 	const size_t data_begin = readHeader( content, *targetModel );
-	readData( content.substr( data_begin ), *targetModel );
+	readDataOrClear( content.substr( data_begin ), *targetModel );
 	if( isReadingCanceled( *targetModel ) )
 	{
 		targetModel->clearIfcModel();
@@ -716,11 +781,27 @@ void ReaderSTEP::readHeader( std::istream& in, shared_ptr<BuildingModel>& target
 	std::string header;
 	std::string statement;
 	bool is_complete = false;
-	while( !is_complete && std::getline( in, statement, ';' ) )
+	while( !is_complete )
 	{
+		const std::streampos statement_begin = in.tellg();
+		if( !std::getline( in, statement, ';' ) )
+		{
+			break;
+		}
 		header += statement + ';';
 		convertStringToUpperCase( statement );
-		is_complete = endsWith( removeWhitespaceAtEnd( statement ), "ENDSEC" );
+		const std::string_view text = removeWhitespaceAtEnd( std::string_view( statement ).substr( skipWhitespaceAndComments( statement, 0 ) ) );
+		is_complete = endsWith( text, "ENDSEC" );
+		if( text == "DATA" || startsWith( text, "DATA(" ) || isEntityBegin( text, 0 ) )
+		{
+			// ENDSEC is missing. The data section should not be read here, and this statement belongs to it
+			is_complete = true;
+			if( statement_begin != std::streampos( -1 ) )
+			{
+				in.clear();
+				in.seekg( statement_begin );
+			}
+		}
 	}
 	readHeader( header, *target_model );
 }
@@ -732,7 +813,7 @@ void ReaderSTEP::readData( std::istream& in, std::streampos file_end_pos, shared
 		throw BuildingException( "Model not set.", __FUNC__ );
 	}
 	model->resetLoadingCancelled();
-	readData( readStream( in, file_end_pos ), *model );
+	readDataOrClear( readStream( in, file_end_pos ), *model );
 }
 
 //\brief Returns the position behind the header section
@@ -803,6 +884,20 @@ bool ReaderSTEP::isReadingCanceled( BuildingModel& model )
 	return model.isLoadingCancelled();
 }
 
+//\brief If there is not enough memory, then the model is cleared, because it is not complete. The exception is passed on
+void ReaderSTEP::readDataOrClear( std::string_view data, BuildingModel& model )
+{
+	try
+	{
+		readData( data, model );
+	}
+	catch( const std::bad_alloc& )
+	{
+		model.clearIfcModel();
+		throw;
+	}
+}
+
 void ReaderSTEP::readData( std::string_view data, BuildingModel& model )
 {
 	BuildingModelMapType<int, shared_ptr<BuildingEntity> >& map_entities = model.getMapIfcEntities();
@@ -837,17 +932,17 @@ void ReaderSTEP::readData( std::string_view data, BuildingModel& model )
 		}
 	}
 
-	size_t num_entities = map_entities.size();
-	for( const ReadChunk& chunk : chunks )
+	const bool is_new_model = map_entities.empty();
+	std::vector<std::vector<std::pair<int, shared_ptr<BuildingEntity> > >*> entity_lists;
+	for( ReadChunk& chunk : chunks )
 	{
-		num_entities += chunk.m_entities.size();
+		entity_lists.push_back( &chunk.m_entities );
 	}
-	map_entities.reserve( num_entities );
+	const bool has_duplicates = !model.insertEntityLists( entity_lists );
 	std::set<int> duplicate_ids;
 	for( ReadChunk& chunk : chunks )
 	{
-		model.insertEntities( chunk.m_entities );
-		for( size_t ii = 0; ii < chunk.m_entities.size(); ++ii )
+		for( size_t ii = 0; has_duplicates && ii < chunk.m_entities.size(); ++ii )
 		{
 			if( chunk.m_entities[ii].second )
 			{
@@ -879,7 +974,15 @@ void ReaderSTEP::readData( std::string_view data, BuildingModel& model )
 		return;
 	}
 	replaceStyleAssignments( chunks, map_entities );
-	model.resolveInverseAttributes();
+	if( is_new_model )
+	{
+		// no inverse attributes are set yet, so the lists do not have to be cleared first
+		model.addInverseAttributes();
+	}
+	else
+	{
+		model.resolveInverseAttributes();
+	}
 
 	// Collect all errors in the order of the file
 	StepReadContext context( map_entities );
@@ -905,14 +1008,26 @@ void ReaderSTEP::readData( std::string_view data, BuildingModel& model )
 	{
 		text += error.second + "\n";
 	}
+	if( context.m_num_omitted_errors > 0 )
+	{
+		text += "... and " + std::to_string( context.m_num_omitted_errors ) + " more errors\n";
+	}
 	const auto add_message_with_ids = [&text]( const std::set<int>& ids, const char* message )
 	{
 		if( !ids.empty() )
 		{
+			constexpr size_t MAX_NUM_IDS = 1000;
 			text += "Entity with id # ";
+			size_t num_ids = 0;
 			for( const int id : ids )
 			{
-				text += ( id == *ids.begin() ? "" : ", " ) + std::to_string( id );
+				if( num_ids == MAX_NUM_IDS )
+				{
+					text += " ... and " + std::to_string( ids.size() - MAX_NUM_IDS ) + " more";
+					break;
+				}
+				text += ( num_ids == 0 ? "" : ", " ) + std::to_string( id );
+				++num_ids;
 			}
 			text += message;
 		}

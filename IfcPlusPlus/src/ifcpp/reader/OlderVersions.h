@@ -40,6 +40,7 @@ public:
 
 private:
 	void changeOrder( uint32_t class_id, std::vector<std::string_view>& args );
+	void addBezierKnots( std::vector<std::string_view>& args );
 	void addTypeNames( const char* type_name, std::vector<std::string_view>& args, size_t begin, size_t end );
 
 	std::vector<std::string_view> m_args_in_file;

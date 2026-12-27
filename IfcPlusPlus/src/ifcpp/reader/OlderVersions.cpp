@@ -16,6 +16,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 */
 
 #include <algorithm>
+#include <charconv>
 #include <unordered_map>
 #include <utility>
 
@@ -27,8 +28,9 @@ using namespace IFC4X3;
 
 shared_ptr<BuildingEntity> createReplacedEntity( std::string_view keyword )
 {
-	// Most of these entities have the same attributes as their replacement, for the others see ArgumentConverter. Only attribute DistributionPointFunction of IfcElectricDistributionPoint,
-	// and attributes FillStyleTarget and GlobalOrLocal of IfcAnnotationFillAreaOccurrence are lost
+	// Most of these entities have the same attributes as their replacement, for the others see ArgumentConverter. Only these attributes are lost: DistributionPointFunction of
+	// IfcElectricDistributionPoint, FillStyleTarget and GlobalOrLocal of IfcAnnotationFillAreaOccurrence, TimeForTask of IfcRelAssignsTasks, the measures of the edge features,
+	// and OverridingProperties of IfcRelOverridesProperties, which is reported by the reader
 	static const std::unordered_map<std::string_view, std::string_view> map_replaced_entities = {
 		{ "IFC2DCOMPOSITECURVE", "IFCCOMPOSITECURVE" },
 		{ "IFCANNOTATIONCURVEOCCURRENCE", "IFCSTYLEDITEM" },
@@ -37,9 +39,15 @@ shared_ptr<BuildingEntity> createReplacedEntity( std::string_view keyword )
 		{ "IFCANNOTATIONSYMBOLOCCURRENCE", "IFCSTYLEDITEM" },
 		{ "IFCANNOTATIONTEXTOCCURRENCE", "IFCSTYLEDITEM" },
 		{ "IFCBEAMSTANDARDCASE", "IFCBEAM" },
+		{ "IFCBEZIERCURVE", "IFCBSPLINECURVEWITHKNOTS" },
 		{ "IFCBUILDINGELEMENT", "IFCBUILTELEMENT" },
+		{ "IFCCHAMFEREDGEFEATURE", "IFCVOIDINGFEATURE" },
 		{ "IFCCOLUMNSTANDARDCASE", "IFCCOLUMN" },
+		{ "IFCCONDITION", "IFCGROUP" },
+		{ "IFCCONSTRAINTRELATIONSHIP", "IFCRESOURCECONSTRAINTRELATIONSHIP" },
+		{ "IFCDIMENSIONCURVE", "IFCSTYLEDITEM" },
 		{ "IFCDOORSTANDARDCASE", "IFCDOOR" },
+		{ "IFCELECTRICALCIRCUIT", "IFCSYSTEM" },
 		{ "IFCELECTRICALELEMENT", "IFCBUILDINGELEMENTPROXY" },
 		{ "IFCELECTRICDISTRIBUTIONPOINT", "IFCFLOWCONTROLLER" },
 		{ "IFCELECTRICHEATERTYPE", "IFCSPACEHEATERTYPE" },
@@ -48,8 +56,15 @@ shared_ptr<BuildingEntity> createReplacedEntity( std::string_view keyword )
 		{ "IFCMEMBERSTANDARDCASE", "IFCMEMBER" },
 		{ "IFCOPENINGSTANDARDCASE", "IFCOPENINGELEMENT" },
 		{ "IFCPLATESTANDARDCASE", "IFCPLATE" },
+		{ "IFCPROJECTIONCURVE", "IFCSTYLEDITEM" },
 		{ "IFCPROXY", "IFCBUILDINGELEMENTPROXY" },
+		{ "IFCRATIONALBEZIERCURVE", "IFCRATIONALBSPLINECURVEWITHKNOTS" },
+		{ "IFCRELASSIGNSTASKS", "IFCRELASSIGNSTOCONTROL" },
+		{ "IFCRELASSIGNSTOPROJECTORDER", "IFCRELASSIGNSTOCONTROL" },
 		{ "IFCRELOCCUPIESSPACES", "IFCRELASSIGNSTOACTOR" },
+		{ "IFCRELOVERRIDESPROPERTIES", "IFCRELDEFINESBYPROPERTIES" },
+		{ "IFCRELSCHEDULESCOSTITEMS", "IFCRELASSIGNSTOCONTROL" },
+		{ "IFCROUNDEDEDGEFEATURE", "IFCVOIDINGFEATURE" },
 		{ "IFCSLABELEMENTEDCASE", "IFCSLAB" },
 		{ "IFCSLABSTANDARDCASE", "IFCSLAB" },
 		{ "IFCWALLELEMENTEDCASE", "IFCWALL" },
@@ -77,6 +92,7 @@ static const AttributeOrder* findAttributeOrder( uint32_t class_id, const std::v
 	static const AttributeOrder orders[] = {
 		// IFC2X3
 		{ IFCAPPROVAL, 7, 0, "", { 6, 5, 0, NONE, 2, 3, 4 } },		// ApprovalDateTime was a reference
+		{ IFCAPPROVALRELATIONSHIP, 4, 0, "#", { 3, 2, 1, 0 } },
 		{ IFCASYMMETRICISHAPEPROFILEDEF, 12, 0, "", { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 } },
 		{ IFCBLOBTEXTURE, 6, 0, "", { 0, 1, NONE, 3, NONE, 4, 5 } },
 		{ IFCBUILDINGELEMENTPROXY, 9, 7, ".", { 0, 1, 2, 3, 4, 5, 6, 8 } },		// IfcProxy
@@ -143,6 +159,32 @@ void ArgumentConverter::addTypeNames( const char* type_name, std::vector<std::st
 			args[ii] = m_typed_values[ii];
 		}
 	}
+}
+
+//\brief A bezier curve of IFC2X3 consists of one or more parts with degree + 1 control points. The last point of a part is the first one of the next part
+void ArgumentConverter::addBezierKnots( std::vector<std::string_view>& args )
+{
+	args.insert( args.begin() + 5, 3, "$" );
+	int degree = 0;
+	std::from_chars( args[0].data(), args[0].data() + args[0].size(), degree );
+	const size_t num_points = StepListReader( args[1] ).size();
+	if( degree < 1 || num_points < 2 || ( num_points - 1 ) % degree != 0 )
+	{
+		return;
+	}
+	const size_t num_parts = ( num_points - 1 )/degree;
+	std::string& multiplicities = m_typed_values[5];
+	std::string& knots = m_typed_values[6];
+	multiplicities = "(";
+	knots = "(";
+	for( size_t ii = 0; ii <= num_parts; ++ii )
+	{
+		multiplicities += ( ii > 0 ? "," : "" ) + std::to_string( ii == 0 || ii == num_parts ? degree + 1 : degree );
+		knots += ( ii > 0 ? "," : "" ) + std::to_string( ii ) + ".";
+	}
+	args[5] = multiplicities += ")";
+	args[6] = knots += ")";
+	args[7] = ".PIECEWISE_BEZIER_KNOTS.";
 }
 
 void ArgumentConverter::convert( const BuildingEntity& entity, std::vector<std::string_view>& args )
@@ -212,6 +254,22 @@ void ArgumentConverter::convert( const BuildingEntity& entity, std::vector<std::
 		addTypeNames( "IFCMODULUSOFSUBGRADEREACTIONMEASURE", args, 1, 4 );				// LinearStiffnessByAreaX, Y, Z
 		break;
 
+	case IFCBSPLINECURVEWITHKNOTS:
+	case IFCRATIONALBSPLINECURVEWITHKNOTS:
+		if( args.size() == num_attributes - 3 )
+		{
+			addBezierKnots( args );														// IfcBezierCurve, IfcRationalBezierCurve
+		}
+		break;
+
+	case IFCVOIDINGFEATURE:
+		if( args.size() > num_attributes )
+		{
+			args[8] = args.size() == 11 ? ".CHAMFER." : ".EDGE.";						// IfcChamferEdgeFeature, IfcRoundedEdgeFeature
+		}
+		break;
+
+	case IFCAPPROVALRELATIONSHIP:
 	case IFCBUILDINGELEMENTPROXY:
 	case IFCCONSTRUCTIONMATERIALRESOURCE:
 	case IFCMATERIALPROPERTIES:

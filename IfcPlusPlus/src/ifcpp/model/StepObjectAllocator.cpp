@@ -19,6 +19,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <cstdint>
 #include <cstdlib>
 #include <new>
+#include <vector>
 
 #include "ifcpp/model/StepObjectAllocator.h"
 
@@ -90,6 +91,31 @@ static void removeObjects( MemoryRegion* region, uint32_t num_objects )
 	{
 		releaseRegion( reinterpret_cast<char*>( region ) - OBJECT_ALIGNMENT );
 	}
+}
+
+static MemoryRegion* getRegion( const void* object )
+{
+	const uintptr_t address = reinterpret_cast<uintptr_t>( object );
+	return reinterpret_cast<const BlockHeader*>( address - address % BLOCK_SIZE )->m_region;
+}
+
+//\brief Objects that have been destroyed by the current thread, but are not subtracted from the counter of their region yet. The counter is shared by all threads, so it takes much more time to change it
+struct RemovedObjects
+{
+	MemoryRegion* m_region;
+	uint32_t m_num_objects;
+	bool m_is_active;		// see StepObjectRemovalScope
+};
+static thread_local RemovedObjects removed_objects = {};
+
+static void finishRemovedObjects()
+{
+	if( removed_objects.m_num_objects > 0 )
+	{
+		removeObjects( removed_objects.m_region, removed_objects.m_num_objects );
+	}
+	removed_objects.m_region = nullptr;
+	removed_objects.m_num_objects = 0;
 }
 
 //\brief Region that is used by the current thread to create objects
@@ -176,6 +202,81 @@ void deallocateStepObject( void* memory, size_t num_bytes )
 		::operator delete( memory );
 		return;
 	}
-	const uintptr_t address = reinterpret_cast<uintptr_t>( memory );
-	removeObjects( reinterpret_cast<const BlockHeader*>( address - address % BLOCK_SIZE )->m_region, 1 );
+	MemoryRegion* const region = getRegion( memory );
+	if( !removed_objects.m_is_active )
+	{
+		removeObjects( region, 1 );
+		return;
+	}
+	if( region != removed_objects.m_region )
+	{
+		finishRemovedObjects();
+		removed_objects.m_region = region;
+	}
+	++removed_objects.m_num_objects;
+}
+
+StepObjectRemovalScope::StepObjectRemovalScope()
+{
+	removed_objects.m_is_active = true;
+}
+
+StepObjectRemovalScope::~StepObjectRemovalScope()
+{
+	finishRemovedObjects();
+	removed_objects.m_is_active = false;
+}
+
+struct PendingObject
+{
+	void* m_object;
+	void( *m_destroy )( void* object );
+};
+
+//\brief Destructors that are running in the current thread
+struct NestedDestructors
+{
+	size_t m_num_nested;
+	std::vector<PendingObject>* m_pending;
+};
+static thread_local NestedDestructors nested_destructors = {};
+
+void destroyStepObject( void* object, void( *destroy )( void* object ) )
+{
+	const size_t max_num_nested = 200;
+	NestedDestructors& nested = nested_destructors;
+	if( nested.m_num_nested == 0 )
+	{
+		std::vector<PendingObject> pending;
+		nested.m_pending = &pending;
+		nested.m_num_nested = 1;
+		destroy( object );
+		while( !pending.empty() )
+		{
+			const PendingObject next = pending.back();
+			pending.pop_back();
+			next.m_destroy( next.m_object );
+			removeObjects( getRegion( next.m_object ), 1 );
+		}
+		nested.m_num_nested = 0;
+		return;
+	}
+
+	if( nested.m_num_nested >= max_num_nested )
+	{
+		try
+		{
+			nested.m_pending->push_back( { object, destroy } );
+			// The caller releases the memory of the object, although it is still needed. So it is counted twice, then the region is not released before the object is destroyed
+			getRegion( object )->m_num_objects.fetch_add( 1, std::memory_order_relaxed );
+			return;
+		}
+		catch( const std::bad_alloc& )
+		{
+			// destroy it immediately
+		}
+	}
+	++nested.m_num_nested;
+	destroy( object );
+	--nested.m_num_nested;
 }

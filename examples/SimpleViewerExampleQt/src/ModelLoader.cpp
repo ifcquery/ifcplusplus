@@ -16,15 +16,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 */
 
 #include <algorithm>
-#include <osgUtil/Optimizer>
+#include <QFileInfo>
 
 #include <ifcpp/IFC4X3/EntityFactory.h>
-#include <ifcpp/geometry/ConverterOSG.h>
 #include <ifcpp/geometry/GeometryConverter.h>
 #include <ifcpp/reader/ReaderSTEP.h>
-#include <IfcFeatureElementSubtraction.h>
-#include <IfcProject.h>
-#include <IfcTypeObject.h>
+#include <ifcpp/IFC4X3/Entities.h>
+#include "viewer/SceneBuilder.h"
+#include "viewer/TextGeometry.h"
 #include "ModelLoader.h"
 
 using namespace IFC4X3;
@@ -32,80 +31,113 @@ using namespace IFC4X3;
 namespace
 {
 	using ProductShapes = std::vector<shared_ptr<ProductShapeData> >;
-	using NodeMap = std::unordered_map<std::string, osg::ref_ptr<osg::Switch> >;
 
-	void addChildren( ViewerObject& parent, const ProductShapes& product_shapes, const NodeMap& nodes );
-
-	void setProduct( ViewerObject& object, const ProductShapeData& product_shape, const NodeMap& nodes )
+	//\brief Creates the tree of objects: the project with its spatial structure, and a group for all other objects. All objects get consecutive numbers
+	class ObjectTreeBuilder
 	{
-		object.m_ifc_object = product_shape.m_ifc_object_definition.lock();
-		const auto it_node = nodes.find( product_shape.m_entity_guid );
-		if( it_node != nodes.end() )
+	public:
+		explicit ObjectTreeBuilder( ViewerModel& model ) : m_model( model ) {}
+
+		void createObjects( GeometryConverter& geometry_converter )
 		{
-			object.m_node = it_node->second;
-		}
-		addChildren( object, product_shape.getChildElements(), nodes );
-	}
-
-	bool isOpening( const ProductShapeData& product_shape )
-	{
-		return fastDynamicPointerCast<IfcFeatureElementSubtraction>( product_shape.m_ifc_object_definition.lock() ) != nullptr;
-	}
-
-	void addChildren( ViewerObject& parent, const ProductShapes& product_shapes, const NodeMap& nodes )
-	{
-		// openings are not visible, they are subtracted from the elements
-		ProductShapes children;
-		std::copy_if( product_shapes.begin(), product_shapes.end(), std::back_inserter( children ), []( const shared_ptr<ProductShapeData>& child ) { return !isOpening( *child ); } );
-		parent.m_children = std::vector<ViewerObject>( children.size() );
-		for( size_t ii = 0; ii < children.size(); ++ii )
-		{
-			parent.m_children[ii].m_parent = &parent;
-			setProduct( parent.m_children[ii], *children[ii], nodes );
-		}
-	}
-
-	//\brief Creates the tree of objects: the project with its spatial structure, and a group for all other objects
-	void createObjects( ViewerModel& model, GeometryConverter& geometry_converter, const NodeMap& nodes )
-	{
-		std::vector<std::pair<int, shared_ptr<ProductShapeData> > > objects_without_parent;
-		for( const auto& [guid, product_shape] : geometry_converter.getShapeInputData() )
-		{
-			const shared_ptr<IfcObjectDefinition> object = product_shape->m_ifc_object_definition.lock();
-			if( object && product_shape->m_parent.expired() && !fastDynamicCast<IfcTypeObject>( object.get() ) )
+			std::vector<std::pair<int, shared_ptr<ProductShapeData> > > objects_without_parent;
+			for( const auto& [guid, product_shape] : geometry_converter.getShapeInputData() )
 			{
-				objects_without_parent.push_back( { object->m_tag, product_shape } );
+				const shared_ptr<IfcObjectDefinition> object = product_shape->m_ifc_object_definition.lock();
+				if( object && product_shape->m_parent.expired() && !fastDynamicCast<IfcTypeObject>( object.get() ) )
+				{
+					objects_without_parent.push_back( { object->m_tag, product_shape } );
+				}
+			}
+			std::sort( objects_without_parent.begin(), objects_without_parent.end(), []( const auto& a, const auto& b ) { return a.first < b.first; } );
+
+			ProductShapes projects;
+			ProductShapes other_objects;
+			for( const auto& [tag, product_shape] : objects_without_parent )
+			{
+				const bool is_project = fastDynamicPointerCast<IfcProject>( product_shape->m_ifc_object_definition.lock() ) != nullptr;
+				( is_project ? projects : other_objects ).push_back( product_shape );
+			}
+
+			std::vector<ViewerObject>& root_objects = m_model.m_root.m_children;
+			root_objects = std::vector<ViewerObject>( projects.size() + 1 );
+			for( size_t ii = 0; ii < projects.size(); ++ii )
+			{
+				setProduct( root_objects[ii], m_model.m_root, projects[ii] );
+			}
+			ViewerObject& group = root_objects.back();
+			group.m_parent = &m_model.m_root;
+			group.m_range.m_scene = &m_model.m_scene;
+			group.m_range.m_begin = addNumber( nullptr );
+			addChildren( group, other_objects );
+			group.m_range.m_end = getNextNumber();
+			m_model.m_root.m_range = { &m_model.m_scene, 0, getNextNumber() };
+		}
+
+		//\brief Geometry of the objects, with the number of the object as index
+		const ProductShapes& getProductShapes() const { return m_product_shapes; }
+
+	private:
+		static bool isOpening( const ProductShapeData& product_shape )
+		{
+			return fastDynamicPointerCast<IfcFeatureElementSubtraction>( product_shape.m_ifc_object_definition.lock() ) != nullptr;
+		}
+
+		uint32_t getNextNumber() const { return static_cast<uint32_t>( m_product_shapes.size() ); }
+
+		//\param[in] product_shape Can be null
+		uint32_t addNumber( const shared_ptr<ProductShapeData>& product_shape )
+		{
+			m_product_shapes.push_back( product_shape );
+			return getNextNumber() - 1;
+		}
+
+		void setProduct( ViewerObject& object, ViewerObject& parent, const shared_ptr<ProductShapeData>& product_shape )
+		{
+			object.m_parent = &parent;
+			object.m_ifc_object = product_shape->m_ifc_object_definition.lock();
+			object.m_range.m_scene = &m_model.m_scene;
+			object.m_range.m_begin = addNumber( product_shape );
+			addChildren( object, product_shape->getChildElements() );
+			object.m_range.m_end = getNextNumber();
+		}
+
+		void addChildren( ViewerObject& parent, const ProductShapes& product_shapes )
+		{
+			// openings are not visible, they are subtracted from the elements
+			const auto num_openings = std::count_if( product_shapes.begin(), product_shapes.end(), []( const shared_ptr<ProductShapeData>& child ) { return isOpening( *child ); } );
+			parent.m_children = std::vector<ViewerObject>( product_shapes.size() - num_openings );
+			size_t num_children = 0;
+			for( const shared_ptr<ProductShapeData>& product_shape : product_shapes )
+			{
+				if( isOpening( *product_shape ) )
+				{
+					addOpening( product_shape );
+				}
+				else
+				{
+					setProduct( parent.m_children[num_children++], parent, product_shape );
+				}
 			}
 		}
-		std::sort( objects_without_parent.begin(), objects_without_parent.end(), []( const auto& a, const auto& b ) { return a.first < b.first; } );
 
-		ProductShapes projects;
-		ProductShapes other_objects;
-		for( const auto& [tag, product_shape] : objects_without_parent )
+		//\brief Openings and their parts have numbers, but they are not in the tree
+		void addOpening( const shared_ptr<ProductShapeData>& product_shape )
 		{
-			const bool is_project = fastDynamicPointerCast<IfcProject>( product_shape->m_ifc_object_definition.lock() ) != nullptr;
-			( is_project ? projects : other_objects ).push_back( product_shape );
+			addNumber( product_shape );
+			for( const shared_ptr<ProductShapeData>& child : product_shape->getChildElements() )
+			{
+				addOpening( child );
+			}
 		}
 
-		std::vector<ViewerObject>& root_objects = model.m_root.m_children;
-		root_objects = std::vector<ViewerObject>( projects.size() + 1 );
-		for( size_t ii = 0; ii < projects.size(); ++ii )
-		{
-			root_objects[ii].m_parent = &model.m_root;
-			setProduct( root_objects[ii], *projects[ii], nodes );
-		}
-		ViewerObject& group = root_objects.back();
-		group.m_parent = &model.m_root;
-		addChildren( group, other_objects, nodes );
-		if( model.m_node->getNumChildren() > projects.size() )
-		{
-			group.m_node = model.m_node->getChild( model.m_node->getNumChildren() - 1 )->asSwitch();	// see ConverterOSG::convertToOSG
-		}
-	}
+		ViewerModel&	m_model;
+		ProductShapes	m_product_shapes;
+	};
 }
 
-ModelLoader::ModelLoader( const QString& path, const GeometrySettings& settings, std::unique_ptr<ViewerModel> previous_model, QObject* parent )
-	: QThread( parent ), m_path( path ), m_settings( std::make_shared<GeometrySettings>( settings ) ), m_model( std::move( previous_model ) )
+ModelLoader::ModelLoader( const QString& path, const GeometrySettings& settings, std::vector<std::unique_ptr<ViewerModel> > previous_models, QObject* parent )
+	: QThread( parent ), m_path( path ), m_settings( std::make_shared<GeometrySettings>( settings ) ), m_previous_models( std::move( previous_models ) )
 {
 }
 
@@ -117,7 +149,7 @@ ModelLoader::~ModelLoader()
 
 void ModelLoader::run()
 {
-	m_model.reset();		// the previous model
+	m_previous_models.clear();
 	try
 	{
 		m_model = loadModel();
@@ -132,6 +164,7 @@ std::unique_ptr<ViewerModel> ModelLoader::loadModel()
 {
 	std::unique_ptr<ViewerModel> model = std::make_unique<ViewerModel>();
 	model->m_ifc_model = std::make_shared<BuildingModel>();
+	model->m_file_name = QFileInfo( m_path ).fileName().toStdString();
 
 	ReaderSTEP reader;
 	setCallbacks( reader );
@@ -150,17 +183,13 @@ std::unique_ptr<ViewerModel> ModelLoader::loadModel()
 		return nullptr;
 	}
 
-	ConverterOSG converter_osg( m_settings );
-	setCallbacks( converter_osg );
-	model->m_node = new osg::Switch();
-	converter_osg.convertToOSG( geometry_converter.getShapeInputData(), model->m_node );
-	if( isCanceled() )
-	{
-		return nullptr;
-	}
-	osgUtil::Optimizer().optimize( model->m_node );
-	createObjects( *model, geometry_converter, converter_osg.getMapEntityGUIDToSwitch() );
-	if( isCanceled() )
+	ObjectTreeBuilder tree_builder( *model );
+	tree_builder.createObjects( geometry_converter );
+	SceneBuilder scene_builder;
+	setCallbacks( scene_builder );
+	scene_builder.setTextFunction( createTextTriangles );
+	scene_builder.setRepresentationConverter( geometry_converter.getRepresentationConverter() );
+	if( !scene_builder.createScene( tree_builder.getProductShapes(), model->m_scene ) || isCanceled() )
 	{
 		return nullptr;
 	}

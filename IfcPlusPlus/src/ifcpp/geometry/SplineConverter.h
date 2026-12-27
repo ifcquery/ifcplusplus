@@ -38,7 +38,10 @@ public:
 
 	//\brief Adds the points of the curve. There is at least one point for each knot, and more points if the curve is bent, with the same angles as in a circle
 	//\param begin, end: if they are given, only the part between these two points on the curve is added
-	void convertBSplineCurve( const IFC4X3::IfcBSplineCurve& bspline_curve, std::vector<vec3>& points, const vec3* begin = nullptr, const vec3* end = nullptr ) const;
+	//\param begin_parameter, end_parameter: same as begin and end, as values between the first and the last knot. They are only used if there is no point
+	//\return false if the parameters are not valid, so that the complete curve is added
+	bool convertBSplineCurve( const IFC4X3::IfcBSplineCurve& bspline_curve, std::vector<vec3>& points, const vec3* begin = nullptr, const vec3* end = nullptr,
+		const double* begin_parameter = nullptr, const double* end_parameter = nullptr ) const;
 
 	//\brief Returns a list that contains each knot as often as its multiplicity
 	//\param max_num_knots: number of knots that are necessary for the control points. With more knots, the spline is not valid, and the result is cut off

@@ -21,6 +21,9 @@
     <ClCompile Include="src\cmd\CmdRemoveSelectedObjects.cpp">
       <Filter>cmd</Filter>
     </ClCompile>
+    <ClCompile Include="src\gui\DropOverlay.cpp">
+      <Filter>gui</Filter>
+    </ClCompile>
     <ClCompile Include="src\gui\EntityAttributeWidget.cpp">
       <Filter>gui</Filter>
     </ClCompile>
@@ -36,7 +39,31 @@
     <ClCompile Include="src\gui\SettingsWidget.cpp">
       <Filter>gui</Filter>
     </ClCompile>
+    <ClCompile Include="src\gui\LogWidget.cpp">
+      <Filter>gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\gui\ViewerOverlay.cpp">
+      <Filter>gui</Filter>
+    </ClCompile>
     <ClCompile Include="src\viewer\IntersectionHandler.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\MarkerBuilder.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\NavigationCube.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\PolygonFill.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\Renderer.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\SceneBuilder.cpp">
+      <Filter>viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\viewer\TextGeometry.cpp">
       <Filter>viewer</Filter>
     </ClCompile>
     <ClCompile Include="src\viewer\Orbit3DManipulator.cpp">
@@ -56,6 +83,9 @@
     <ClInclude Include="src\cmd\CmdRemoveSelectedObjects.h">
       <Filter>cmd</Filter>
     </ClInclude>
+    <ClInclude Include="src\gui\DropOverlay.h">
+      <Filter>gui</Filter>
+    </ClInclude>
     <QtMoc Include="src\gui\EntityAttributeWidget.h">
       <Filter>gui</Filter>
     </QtMoc>
@@ -71,7 +101,34 @@
     <QtMoc Include="src\gui\SettingsWidget.h">
       <Filter>gui</Filter>
     </QtMoc>
+    <QtMoc Include="src\gui\LogWidget.h">
+      <Filter>gui</Filter>
+    </QtMoc>
+    <QtMoc Include="src\gui\ViewerOverlay.h">
+      <Filter>gui</Filter>
+    </QtMoc>
     <ClInclude Include="src\viewer\IntersectionHandler.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\MarkerBuilder.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\NavigationCube.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\PolygonFill.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\Renderer.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\SceneBuilder.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\SceneData.h">
+      <Filter>viewer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\viewer\TextGeometry.h">
       <Filter>viewer</Filter>
     </ClInclude>
     <ClInclude Include="src\viewer\Orbit3DManipulator.h">

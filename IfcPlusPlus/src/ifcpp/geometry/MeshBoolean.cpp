@@ -31,8 +31,18 @@ namespace
 	// simplification of the result: other parts of the first mesh can be between the original and the moved plane. They become thin parts of the result, which are removed then
 	const double FLUSH_FACE_OFFSET = 1.5;
 
-	// tolerance for the simplification of the result, in multiples of the tolerance. Faces in the same plane can have a distance up to the tolerance
+	// A_MINUS_B: faces of the second mesh are also moved if they are inside of the first mesh and closer to its surface than this distance [m]. Otherwise a very thin layer would be left in front of an
+	// opening, because of coordinates with a low precision. The distance is limited by the average thickness of the first mesh
+	const double MAX_LAYER_THICKNESS = 5.0e-5;
+	const double MAX_RELATIVE_LAYER_THICKNESS = 0.01;
+
+	// Points where moved faces meet other faces at a small angle can move by a multiple of the distance of the faces
+	const double MAX_POINT_MOVEMENT = 10.0;
+
 	const double RESULT_TOLERANCE = 2.0;
+
+	// An edge of B is only extended to the surface of A if the distance is bigger than this multiple of the tolerance. Otherwise points that are exactly in the surface would be moved by rounding errors
+	const double MIN_EXTENSION = 0.1;
 
 	// cosine of the biggest angle between faces that are treated as faces in the same plane
 	const double COS_MAX_ANGLE_FLUSH = 0.999;
@@ -190,6 +200,7 @@ namespace
 		template<bool POINTS_OF_A>
 		void computeInclusion(const std::vector<Intersection>& intersections, std::vector<int>& inclusion) const;
 		void moveFlushFaces();
+		double computeMaxLayerThickness() const;
 		void alignMovements(std::vector<FaceMovement>& movements) const;
 		void movePoints(const std::vector<FaceMovement>& movements);
 		void assemble(PolygonMesh& result) const;
@@ -201,6 +212,8 @@ namespace
 		const bool m_isClosedA;
 		std::vector<vec3> m_pointsB;		// points of B, with moved faces
 		std::vector<double> m_offsetsB;		// distance by which faces of B are moved along their normal vector. Empty if there are none
+		double m_maxPointMovement = 0;		// maximum distance by which points of B are moved
+		bool m_hasLayers = false;			// true if faces of B are moved because of a thin layer of A in front of them
 		std::vector<AxisAlignedBox> m_faceBoxesA;
 		std::vector<AxisAlignedBox> m_faceBoxesB;
 		std::vector<Intersection> m_intersectionsA;	// edges of A with faces of B
@@ -436,14 +449,17 @@ namespace
 		intersection.point = pointOnEdge(originalStart, originalEnd, intersection.position);
 		if (m_offsetsB.size() > 0)
 		{
-			// The position was computed with moved faces. Use the intersection of the original edge with the original plane, if it is close to that position
+			// The position was computed with moved faces. Use the intersection of the original edge with the original plane, if it is close to that position. If a layer is removed, an edge of B ends in front of the
+			// surface of A, then it has to be extended. An edge of A is not extended, the result would be bigger than A
 			const double originalHeightStart = dot(face.normal, originalStart - face.center);
 			const double originalHeightEnd = dot(face.normal, originalEnd - face.center);
 			if (originalHeightStart != originalHeightEnd)
 			{
-				const vec3 point = pointOnEdge(originalStart, originalEnd, limit(originalHeightStart / (originalHeightStart - originalHeightEnd), 0.0, 1.0));
-				const double maxDistance = 10.0 * FLUSH_FACE_OFFSET * m_tolerance;
-				if ((point - intersection.point).length2() < maxDistance * maxDistance)
+				const double originalPosition = originalHeightStart / (originalHeightStart - originalHeightEnd);
+				const double limitedPosition = limit(originalPosition, 0.0, 1.0);
+				const bool isExtended = !EDGE_OF_A && m_hasLayers && std::abs(originalPosition - limitedPosition) * (originalEnd - originalStart).length() > MIN_EXTENSION * m_tolerance;
+				const vec3 point = pointOnEdge(originalStart, originalEnd, isExtended ? originalPosition : limitedPosition);
+				if ((point - intersection.point).length2() < m_maxPointMovement * m_maxPointMovement)
 				{
 					intersection.point = point;
 				}
@@ -635,10 +651,14 @@ namespace
 	/// INTERSECTION, faces in opposite direction: to the inside, otherwise the result is a thin layer between A and B.
 	void BooleanKernel::moveFlushFaces()
 	{
+		const bool isDifference = m_operation == MeshBoolean::Operation::A_MINUS_B;
+		const double minDistance = RESULT_TOLERANCE * m_tolerance;
+		const double maxLayerThickness = isDifference ? std::max(MAX_LAYER_THICKNESS, minDistance) : 0.0;
+		const double maxDistance = std::max(minDistance, maxLayerThickness);
 		std::vector<AxisAlignedBox> boxesB = m_faceBoxesB;
 		for (AxisAlignedBox& box : boxesB)
 		{
-			box.addMargin(RESULT_TOLERANCE * m_tolerance);
+			box.addMargin(maxDistance);
 		}
 		const AxisAlignedBox boxB = computeBox(boxesB);
 		const bool useTree = boxesB.size() >= MIN_FACES_FOR_TREE;
@@ -648,21 +668,29 @@ namespace
 			tree.build(boxesB);
 		}
 
-		const double maxDistance = RESULT_TOLERANCE * m_tolerance;
-		const auto computeDistance = [maxDistance](const PolygonMesh& mesh, const Face& face, const Face& plane)
+		// Range of the distances of a face to a plane, positive on the side of the normal vector
+		struct Range
 		{
-			double distance = 0;
-			for (int ii = face.firstEdge; ii < face.firstEdge + face.numEdges && distance <= maxDistance; ++ii)
+			double min = 0;
+			double max = 0;
+			double getDistance() const { return std::max(-min, max); }
+		};
+		const auto computeRange = [maxDistance](const PolygonMesh& mesh, const Face& face, const Face& plane)
+		{
+			Range range;
+			for (int ii = face.firstEdge; ii < face.firstEdge + face.numEdges && range.getDistance() <= maxDistance; ++ii)
 			{
-				distance = std::max(distance, std::abs(dot(plane.normal, mesh.m_points[mesh.m_edges[ii].start] - plane.center)));
+				const double distance = dot(plane.normal, mesh.m_points[mesh.m_edges[ii].start] - plane.center);
+				range.min = std::min(range.min, distance);
+				range.max = std::max(range.max, distance);
 			}
-			return distance;
+			return range;
 		};
 
 		// Faces are moved if the distance is lower than the tolerance. The moved face can then intersect other faces of A with a slightly higher distance, so the direction has to be right for them, too
-		const bool isDifference = m_operation == MeshBoolean::Operation::A_MINUS_B;
 		std::vector<char> isFlush(m_b.m_faces.size(), 0);
 		std::vector<char> isRequired(m_b.m_faces.size(), 0);
+		std::vector<double> layerThickness;		// for each face of B: thickness of the layer of A in front of it. Empty if there are no layers
 		for (size_t ii = 0; ii < m_faceBoxesA.size(); ++ii)
 		{
 			const AxisAlignedBox& box = m_faceBoxesA[ii];
@@ -681,15 +709,31 @@ namespace
 					return;
 				}
 				const bool isImportantDirection = isDifference == (cosAngle > 0);
-				if (isFlush[indexB] && (isRequired[indexB] || !isImportantDirection))
+				const bool canBeLayer = isDifference && isImportantDirection;
+				if (isFlush[indexB] && (isRequired[indexB] || !isImportantDirection) && !canBeLayer)
 				{
 					return;
 				}
-				const double distance = std::min(computeDistance(m_b, faceB, faceA), computeDistance(m_a, faceA, faceB));
-				if (distance <= maxDistance)
+				Range range = computeRange(m_b, faceB, faceA);
+				const Range rangeA = computeRange(m_a, faceA, faceB);
+				if (rangeA.getDistance() < range.getDistance())
+				{
+					range.min = -rangeA.max;	// position of B relative to A, only used if the normal vectors have the same direction
+					range.max = -rangeA.min;
+				}
+				const double distance = range.getDistance();
+				if (distance <= minDistance)
 				{
 					isFlush[indexB] |= distance <= m_tolerance ? 1 : 0;
 					isRequired[indexB] |= isImportantDirection ? 1 : 0;
+				}
+				if (canBeLayer && distance <= maxLayerThickness && range.min < -m_tolerance)
+				{
+					if (layerThickness.empty())
+					{
+						layerThickness.resize(m_b.m_faces.size(), 0.0);
+					}
+					layerThickness[indexB] = std::max(layerThickness[indexB], -range.min);
 				}
 			};
 			if (useTree)
@@ -706,7 +750,7 @@ namespace
 		const double offset = FLUSH_FACE_OFFSET * m_tolerance;
 		const double requiredOffset = m_operation == MeshBoolean::Operation::INTERSECTION ? -offset : offset;
 		const double optionalOffset = isDifference ? -offset : requiredOffset;	// B doesn't intersect A if it is moved to the inside
-		bool anyMoved = false;
+		double maxOffset = 0;
 		std::vector<FaceMovement> movements(m_b.m_faces.size());
 		for (size_t ii = 0; ii < movements.size(); ++ii)
 		{
@@ -714,11 +758,28 @@ namespace
 			{
 				movements[ii].offset = isRequired[ii] ? requiredOffset : optionalOffset;
 				movements[ii].weight = isRequired[ii] ? WEIGHT_REQUIRED : WEIGHT_OPTIONAL;
-				anyMoved = true;
+				maxOffset = std::max(maxOffset, offset);
 			}
 		}
-		if (anyMoved)
+		if (layerThickness.size() > 0)
 		{
+			const double maxThickness = computeMaxLayerThickness();
+			for (size_t ii = 0; ii < movements.size(); ++ii)
+			{
+				// If B touches A from the outside, there is no opening, and the layer is the complete thickness of A
+				const bool isTouching = isFlush[ii] && !isRequired[ii];
+				if (layerThickness[ii] > 0 && layerThickness[ii] <= maxThickness && !isTouching)
+				{
+					movements[ii].offset = layerThickness[ii] + (FLUSH_FACE_OFFSET - 1.0) * m_tolerance;
+					movements[ii].weight = WEIGHT_REQUIRED;
+					maxOffset = std::max(maxOffset, movements[ii].offset);
+					m_hasLayers = true;
+				}
+			}
+		}
+		if (maxOffset > 0)
+		{
+			m_maxPointMovement = MAX_POINT_MOVEMENT * maxOffset;
 			alignMovements(movements);
 			movePoints(movements);
 			m_offsetsB.resize(movements.size());
@@ -732,6 +793,23 @@ namespace
 				m_faceBoxesB[edge.face].extend(m_pointsB[edge.start]);
 			}
 		}
+	}
+
+	/// \brief computeMaxLayerThickness: layers of A up to this thickness are removed in front of an opening
+	double BooleanKernel::computeMaxLayerThickness() const
+	{
+		double area = 0;
+		for (const Face& face : m_a.m_faces)
+		{
+			vec3 areaVector = carve::geom::VECTOR(0, 0, 0);
+			for (int ii = face.firstEdge; ii < face.firstEdge + face.numEdges; ++ii)
+			{
+				areaVector += cross(m_a.m_points[m_a.m_edges[ii].start] - face.center, m_a.m_points[m_a.m_edges[ii].end] - face.center);
+			}
+			area += 0.5 * areaVector.length();
+		}
+		const double averageThickness = m_isClosedA && area > 0 ? 2.0 * std::abs(m_a.computeVolume()) / area : 0.0;
+		return std::min(MAX_LAYER_THICKNESS, MAX_RELATIVE_LAYER_THICKNESS * averageThickness);
 	}
 
 	/// \brief alignMovements: if faces of B in the same plane have a common point, they need to be moved to the same side, otherwise they would not be plane any more. Required movements have priority.
@@ -810,7 +888,7 @@ namespace
 		{
 			if (isMoved[ii])
 			{
-				m_pointsB[ii] += pointMovements[ii].compute(10.0 * FLUSH_FACE_OFFSET * m_tolerance);
+				m_pointsB[ii] += pointMovements[ii].compute(m_maxPointMovement);
 			}
 		}
 	}
@@ -1010,6 +1088,13 @@ namespace
 			addPieces(newEdges, begin, end, faceA, m_isClosedA ? numFacesA + faceB : -1);
 		}
 	}
+}
+
+double MeshBoolean::getMinDistanceOfParts(Operation operation, double tolerance)
+{
+	// both parts can be moved
+	const double maxLayerThickness = operation == Operation::A_MINUS_B ? std::max(MAX_LAYER_THICKNESS, tolerance) : tolerance;
+	return 2.0 * MAX_POINT_MOVEMENT * (maxLayerThickness + (FLUSH_FACE_OFFSET - 1.0) * tolerance);
 }
 
 void MeshBoolean::compute(const PolygonMesh& a, const PolygonMesh& b, Operation operation, double tolerance, PolygonMesh& result)

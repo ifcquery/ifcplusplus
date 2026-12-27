@@ -27,13 +27,14 @@ class IFCQUERY_EXPORT MeshRepair
 {
 public:
 	/// Creates a mesh set. If it has open edges, points along these edges are merged if they are close to each other, edges are divided at points of adjacent faces, and the orientation of the faces
-	/// is made consistent. Small holes are closed with new faces. The result is still open if bigger parts of the surface are missing, otherwise the normal vectors point to the outside.
+	/// is made consistent. Small holes are closed with new faces, separately for each part of the surface that is not connected with the others. The result is still open if bigger parts of the surface
+	/// are missing. The normal vectors of its closed meshes point to the outside, or to the inside of a void.
 	static shared_ptr<carve::mesh::MeshSet<3> > createClosedMeshSet(const carve::input::PolyhedronData& polyhedron, double eps);
 
-	/// Creates a copy of a mesh set with open meshes, and repairs them in the same way. The closed meshes stay the same
+	/// Creates a copy of a mesh set with open meshes, and repairs them in the same way. The closed meshes are only inverted if their normal vectors point to the wrong side
 	static shared_ptr<carve::mesh::MeshSet<3> > createClosedMeshSet(const carve::mesh::MeshSet<3>& meshset, double eps);
 
-	/// Inverts closed meshes if their normal vectors point to the inside. The boundary of a void inside of another mesh is not changed.
+	/// Inverts closed meshes if their normal vectors point to the inside. The boundary of a void inside of another mesh is not changed. Open meshes are ignored.
 	/// If the orientation isn't known, each mesh inside of another one is the boundary of a void.
 	static void orientClosedMeshes(carve::mesh::MeshSet<3>& meshset, bool isOrientationKnown = true);
 

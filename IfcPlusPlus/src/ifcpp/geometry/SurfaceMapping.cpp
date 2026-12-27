@@ -738,23 +738,22 @@ namespace
 		std::vector<vec3> m_samplePoints;
 		double m_size = 0;
 	};
+}
 
-	bool isValid(const SurfaceMapping::SplineSurface& spline)
+bool SurfaceMapping::SplineSurface::isValid() const
+{
+	for (int axis = 0; axis < 2; ++axis)
 	{
-		for (int axis = 0; axis < 2; ++axis)
+		const int degree = degrees[axis];
+		const std::vector<double>& axisKnots = knots[axis];
+		if (degree < 1 || degree > MAX_SPLINE_DEGREE || numPoints[axis] <= degree || axisKnots.size() != static_cast<size_t>(numPoints[axis]) + degree + 1
+			|| !std::is_sorted(axisKnots.begin(), axisKnots.end()) || !(axisKnots[degree] < axisKnots[numPoints[axis]]))
 		{
-			const int degree = spline.degrees[axis];
-			const int numPoints = spline.numPoints[axis];
-			const std::vector<double>& knots = spline.knots[axis];
-			if (degree < 1 || degree > MAX_SPLINE_DEGREE || numPoints <= degree || knots.size() != static_cast<size_t>(numPoints) + degree + 1
-				|| !std::is_sorted(knots.begin(), knots.end()) || !(knots[degree] < knots[numPoints]))
-			{
-				return false;
-			}
+			return false;
 		}
-		const size_t numPoints = static_cast<size_t>(spline.numPoints[0]) * spline.numPoints[1];
-		return spline.points.size() == numPoints && (spline.weights.empty() || (spline.weights.size() == numPoints && *std::min_element(spline.weights.begin(), spline.weights.end()) > 0));
 	}
+	const size_t totalNumPoints = static_cast<size_t>(numPoints[0]) * numPoints[1];
+	return points.size() == totalNumPoints && (weights.empty() || (weights.size() == totalNumPoints && *std::min_element(weights.begin(), weights.end()) > 0));
 }
 
 double SurfaceMapping::Direction::getAngle(double parameter) const
@@ -822,12 +821,12 @@ std::unique_ptr<SurfaceMapping> SurfaceMapping::createExtrusion(const vec3& dire
 	return surface->getDirection(0).getTotalAngle() > MIN_ANGLE ? std::move(surface) : nullptr;
 }
 
-std::unique_ptr<SurfaceMapping> SurfaceMapping::createSpline(const SplineSurface& spline)
+std::unique_ptr<SurfaceMapping> SurfaceMapping::createSpline(const SplineSurface& spline, bool isCurvedOnly)
 {
-	if (!isValid(spline))
+	if (!spline.isValid())
 	{
 		return nullptr;
 	}
 	std::unique_ptr<CurvedSplineSurface> surface = std::make_unique<CurvedSplineSurface>(spline);
-	return surface->isValid() && surface->getDirection(0).getTotalAngle() > MIN_ANGLE ? std::move(surface) : nullptr;
+	return surface->isValid() && (!isCurvedOnly || surface->getDirection(0).getTotalAngle() > MIN_ANGLE) ? std::move(surface) : nullptr;
 }

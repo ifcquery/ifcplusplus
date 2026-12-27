@@ -19,46 +19,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <cmath>
 #include <mutex>
 #include <ifcpp/IFC4X3/EntityFactory.h>
-#include <ifcpp/IFC4X3/include/IfcColourRgb.h>
-#include <ifcpp/IFC4X3/include/IfcColourRgbList.h>
-#include <ifcpp/IFC4X3/include/IfcComplexProperty.h>
-#include <ifcpp/IFC4X3/include/IfcCurveStyle.h>
-#include <ifcpp/IFC4X3/include/IfcDraughtingPreDefinedColour.h>
-#include <ifcpp/IFC4X3/include/IfcElement.h>
-#include <ifcpp/IFC4X3/include/IfcFillAreaStyle.h>
-#include <ifcpp/IFC4X3/include/IfcFillAreaStyleHatching.h>
-#include <ifcpp/IFC4X3/include/IfcIdentifier.h>
-#include <ifcpp/IFC4X3/include/IfcIndexedColourMap.h>
-#include <ifcpp/IFC4X3/include/IfcInteger.h>
-#include <ifcpp/IFC4X3/include/IfcLabel.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialConstituentSet.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialConstituent.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialDefinitionRepresentation.h>
-#include <ifcpp/IFC4X3/include/IfcMaterial.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialLayer.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialLayerSet.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialLayerSetUsage.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialList.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialProfile.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialProfileSet.h>
-#include <ifcpp/IFC4X3/include/IfcMaterialProfileSetUsage.h>
-#include <ifcpp/IFC4X3/include/IfcNormalisedRatioMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcPropertySet.h>
-#include <ifcpp/IFC4X3/include/IfcPropertySetDefinitionSet.h>
-#include <ifcpp/IFC4X3/include/IfcPropertySingleValue.h>
-#include <ifcpp/IFC4X3/include/IfcRelAssociatesMaterial.h>
-#include <ifcpp/IFC4X3/include/IfcRelDefinesByProperties.h>
-#include <ifcpp/IFC4X3/include/IfcRelDefinesByType.h>
-#include <ifcpp/IFC4X3/include/IfcRepresentation.h>
-#include <ifcpp/IFC4X3/include/IfcSpecularExponent.h>
-#include <ifcpp/IFC4X3/include/IfcSpecularRoughness.h>
-#include <ifcpp/IFC4X3/include/IfcStyledItem.h>
-#include <ifcpp/IFC4X3/include/IfcSurfaceStyle.h>
-#include <ifcpp/IFC4X3/include/IfcSurfaceStyleRendering.h>
-#include <ifcpp/IFC4X3/include/IfcTessellatedFaceSet.h>
-#include <ifcpp/IFC4X3/include/IfcTextStyle.h>
-#include <ifcpp/IFC4X3/include/IfcTextStyleForDefinedFont.h>
-#include <ifcpp/IFC4X3/include/IfcTypeObject.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 #include <ifcpp/reader/ReaderUtil.h>
 #include "GeometryInputData.h"
@@ -309,6 +270,11 @@ namespace
 		}
 	}
 
+	bool isTransparent(const std::vector<shared_ptr<StyleData> >& styles)
+	{
+		return std::any_of(styles.begin(), styles.end(), [](const shared_ptr<StyleData>& style) { return style->m_transparency > 0.01; });
+	}
+
 	/// Returns false if the map has several colours or if it is not valid
 	bool getSingleColour(const IfcIndexedColourMap& colourMap, vec4& colour)
 	{
@@ -453,20 +419,46 @@ void StylesConverter::convertIfcMaterial(const IfcMaterial& material, std::vecto
 
 bool StylesConverter::convertAssociatedMaterials(const IfcObjectDefinition& object, std::vector<shared_ptr<StyleData> >& styles)
 {
-	std::vector<const IfcMaterial*> materials;
+	bool hasMaterials = false;
 	for (const weak_ptr<IfcRelAssociates>& associationWeak : object.m_HasAssociations_inverse)
 	{
 		const shared_ptr<IfcRelAssociates> association = associationWeak.lock();
-		if (const IfcRelAssociatesMaterial* materialAssociation = fastDynamicCast<IfcRelAssociatesMaterial>(association.get()))
+		const IfcRelAssociatesMaterial* materialAssociation = fastDynamicCast<IfcRelAssociatesMaterial>(association.get());
+		if (!materialAssociation)
 		{
-			collectMaterials(materialAssociation->m_RelatingMaterial.get(), materials);
+			continue;
+		}
+		const IfcMaterialSelect* select = materialAssociation->m_RelatingMaterial.get();
+		std::vector<const IfcMaterial*> materials;
+		collectMaterials(select, materials);
+		hasMaterials |= !materials.empty();
+
+		// The complete element is drawn with the last style. Transparent layers (for example an air gap or a membrane) come first, so that they don't make a wall transparent
+		const bool isLayered = materials.size() > 1 && (fastDynamicCast<const IfcMaterialLayerSetUsage>(select) || fastDynamicCast<const IfcMaterialLayerSet>(select));
+		const size_t begin = styles.size();
+		size_t numTransparent = begin;
+		for (const IfcMaterial* material : materials)
+		{
+			std::vector<shared_ptr<StyleData> > materialStyles;
+			convertIfcMaterial(*material, materialStyles);
+			if (isLayered && isTransparent(materialStyles))
+			{
+				styles.insert(styles.begin() + numTransparent, materialStyles.begin(), materialStyles.end());
+				numTransparent += materialStyles.size();
+			}
+			else
+			{
+				styles.insert(styles.end(), materialStyles.begin(), materialStyles.end());
+			}
+		}
+		if (numTransparent > begin && styles.size() > numTransparent)
+		{
+			// addStyle ignores a style that is already in the list, so keep only the last one. Otherwise a wall with tiles on both sides would get the colour of an inner layer
+			const shared_ptr<StyleData> lastStyle = styles.back();
+			styles.erase(std::remove(styles.begin() + numTransparent, styles.end() - 1, lastStyle), styles.end() - 1);
 		}
 	}
-	for (const IfcMaterial* material : materials)
-	{
-		convertIfcMaterial(*material, styles);
-	}
-	return !materials.empty();
+	return hasMaterials;
 }
 
 void StylesConverter::convertElementStyle(const shared_ptr<IfcElement>& element, std::vector<shared_ptr<StyleData> >& styles)

@@ -19,6 +19,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <vector>
 #include <QUndoCommand>
+#include "viewer/SceneData.h"
 
 class IfcPlusPlusSystem;
 struct ViewerObject;
@@ -35,4 +36,5 @@ public:
 private:
 	IfcPlusPlusSystem*			m_system;
 	std::vector<ViewerObject*>	m_objects;
+	std::vector<ObjectRange>	m_hidden_children;		// child objects of m_objects that have been removed before
 };

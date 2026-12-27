@@ -22,7 +22,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <ifcpp/model/BasicTypes.h>
 #include <ifcpp/model/GlobalDefines.h>
 #include <ifcpp/model/StatusCallback.h>
-#include <ifcpp/IFC4X3/include/IfcBooleanOperand.h>
+#include <ifcpp/IFC4X3/Entities.h>
 #include "GeometryInputData.h"
 #include "IncludeCarveHeaders.h"
 #include "MeshBoolean.h"
@@ -74,6 +74,9 @@ public:
 	/// \param other_operand: operand from which the half space is subtracted. If it is null, the result has the size HALF_SPACE_BOX_SIZE
 	void convertIfcHalfSpaceSolid(const shared_ptr<IFC4X3::IfcHalfSpaceSolid>& half_space_solid, shared_ptr<ItemShapeData>& item_data, const shared_ptr<ItemShapeData>& other_operand);
 
+	/// Number of points for the circles of an IfcSweptDiskSolid
+	static int getNumVerticesOfDisk(const GeometrySettings& settings, double radius);
+
 private:
 	using ProfileParts = std::vector<std::vector<std::vector<vec2> > >;		// parts of a profile with their boundaries, see ProfileConverter
 
@@ -92,7 +95,7 @@ private:
 	void addOperandStyles(const shared_ptr<IFC4X3::IfcBooleanOperand>& operand, ItemShapeData& item_data);
 	void computeBoolean(ItemShapeData& firstOperand, const ItemShapeData& secondOperand, MeshBoolean::Operation operation, const GeomProcessingParams& params);
 	bool getReferenceDirection(const shared_ptr<IFC4X3::IfcSurface>& referenceSurface, vec3& direction) const;
-	std::vector<double> getDirectrixDistances(const IFC4X3::IfcDirectrixCurveSweptAreaSolid& solid, const AlignmentCurve& curve) const;
+	std::vector<double> getDirectrixDistances(const IFC4X3::IfcDirectrixCurveSweptAreaSolid& solid, const AlignmentCurve& curve, const GeomProcessingParams& params);
 	std::vector<vec3> getDirectrixPoints(const IFC4X3::IfcDirectrixCurveSweptAreaSolid& solid, const GeomProcessingParams& params);
 	std::vector<vec3> getDirectrixPoints(const shared_ptr<IFC4X3::IfcCurve>& directrix, const IFC4X3::IfcParameterValue* startParam, const IFC4X3::IfcParameterValue* endParam, const GeomProcessingParams& params);
 

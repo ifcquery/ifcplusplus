@@ -1,0 +1,53 @@
+ISO-10303-21;
+HEADER;
+/* Missing values, sizes of lists, and values that are not allowed */
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('attributes.ifc','2026-12-27T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IFC4X3_ADD2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0000000000000000000001',$,'Test',$,$,$,$,(#2),#6);
+#2=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#3,$);
+#3=IFCAXIS2PLACEMENT3D(#4,$,$);
+#4=IFCCARTESIANPOINT((0.,0.,0.));
+#5=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#6=IFCUNITASSIGNMENT((#5));
+#10=IFCMATERIAL($,$,$); /* Name */
+#11=IFCAPPLICATION(#12,'1',$,'App'); /* ApplicationFullName */
+#12=IFCORGANIZATION($,'Organization',$,$,$);
+#13=IFCPOLYLINE((#4)); /* Points */
+#14=IFCPOLYLINE(()); /* Points */
+#15=IFCPOLYLOOP((#4,#16,#17,#4)); /* Polygon */
+#16=IFCCARTESIANPOINT((1.,0.,0.));
+#17=IFCCARTESIANPOINT((0.,1.,0.));
+#18=IFCVECTOR(#999,1.); /* Orientation */
+#19=IFCVECTOR(#4,1.); /* Orientation */
+#20=IFCCIRCLEPROFILEDEF(.AREA.,$,$,-1.); /* Radius */
+#21=IFCCIRCLEPROFILEDEF(.AREA.,$,$,0.); /* Radius */
+#22=IFCMATERIALLAYER(#23,-0.1,$,$,$,$,$); /* LayerThickness */
+#23=IFCMATERIAL('Steel',$,$);
+#24=IFCMATERIALLAYERSET((#22),$,$);
+#25=IFCMATERIALLAYER(#23,0.,$,$,$,$,$); /* ToMaterialLayerSet */
+#26=IFCCOLOURRGB($,0.5,1.5,0.5); /* Green */
+#27=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(1.,0.,0.),(0.,1.,0.)),$);
+#28=IFCTRIANGULATEDFACESET(#27,$,.F.,((1,2,0)),$); /* CoordIndex */
+#29=IFCTRIANGULATEDFACESET(#27,$,.F.,((1,2)),$); /* CoordIndex */
+#30=IFCTRIANGULATEDFACESET(#27,$,.F.,((1,2,3)),$);
+#31=IFCINDEXEDPOLYCURVE(#27,(IFCLINEINDEX((1)),IFCARCINDEX((1,2))),$); /* Segments */
+#32=IFCSITE('0000000000000000000032',$,$,$,$,$,$,$,$,(47,61,0),(-8,30,0),$,$,$); /* RefLatitude RefLongitude */
+#33=IFCRELAGGREGATES('0000000000000000000033',$,$,$,#1,(#32));
+#34=IFCORGANIZATION($,'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',$,$,$); /* Name */
+#35=IFCORGANIZATION($,'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',$,$,$);
+#36=IFCTEXTLITERALWITHEXTENT('Text',#3,.LEFT.,#37,'left'); /* BoxAlignment */
+#37=IFCPLANAREXTENT(1.,1.);
+#38=IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#2,0.,.MODEL_VIEW.,$); /* TargetScale */
+#39=IFCRECURRENCEPATTERN(.WEEKLY.,(0),(8),(13),$,$,$,$); /* DayComponent WeekdayComponent MonthComponent */
+#40=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',4,$,#3,$); /* CoordinateSpaceDimension */
+#41=IFCINDEXEDPOLYGONALFACE((1,2)); /* CoordIndex ToFaceSet */
+#42=IFCINDEXEDPOLYGONALFACE((1,2,3)); /* ToFaceSet */
+#43=IFCPROPERTYSINGLEVALUE('A',$,IFCPOSITIVELENGTHMEASURE(-2.),$); /* NominalValue */
+#44=IFCPROPERTYSINGLEVALUE('A',$,IFCPHMEASURE(15.),$); /* NominalValue */
+#45=IFCPROPERTYSINGLEVALUE('A',$,$,$);
+#46=IFCDIRECTION((1.)); /* DirectionRatios */
+ENDSEC;
+END-ISO-10303-21;

@@ -124,12 +124,13 @@ void writeEnum( StepStream& stream, const std::string_view* enum_names, size_t n
 
 void writeReference( StepStream& stream, const BuildingEntity* entity, char undefined_arg )
 {
-	if( entity )
+	if( entity && entity->m_tag >= 0 && ( !stream.m_map_entities || stream.m_map_entities->count( entity->m_tag ) > 0 ) )
 	{
 		stream << '#' << entity->m_tag;
 	}
 	else
 	{
+		stream.m_num_invalid_references += entity ? 1 : 0;
 		stream << undefined_arg;
 	}
 }

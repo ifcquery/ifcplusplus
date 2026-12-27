@@ -17,252 +17,175 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <algorithm>
 #include <cmath>
-#include <osg/Geometry>
-#include <osg/Hint>
-#include <osg/Light>
-#include <osg/LightModel>
-#include <osg/LightSource>
-#include <osg/LineStipple>
-#include <osg/LineWidth>
-#include <osg/Material>
-#include <osg/NodeVisitor>
-#include <osg/Point>
-#include <ifcpp/geometry/SceneGraphUtils.h>
+#include "ViewerModel.h"
+#include "MarkerBuilder.h"
 #include "ViewController.h"
+
+using carve::geom::VECTOR;
 
 namespace
 {
-	constexpr GLenum SUN_LIGHT_MODE = GL_LIGHT6;
+	// numbers of the objects in the scene of the markers
+	enum Marker : uint32_t { MARKER_AXES, MARKER_ARROWS, MARKER_ROTATE_CENTER, MARKER_SNAP_POINT, NUM_MARKERS };
 
-	osg::ref_ptr<osg::Material> createMaterial( const osg::Vec4f& ambient, const osg::Vec4f& diffuse, const osg::Vec4f& specular )
-	{
-		osg::ref_ptr<osg::Material> material = new osg::Material();
-		material->setAmbient( osg::Material::FRONT_AND_BACK, ambient );
-		material->setDiffuse( osg::Material::FRONT_AND_BACK, diffuse );
-		material->setSpecular( osg::Material::FRONT_AND_BACK, specular );
-		material->setShininess( osg::Material::FRONT_AND_BACK, 35.f );
-		return material;
-	}
+	constexpr double AXIS_LENGTH = 500.0;
 
-	osg::ref_ptr<osg::LightSource> createSunLight()
+	void createMarkers( SceneData& scene )
 	{
-		osg::ref_ptr<osg::Light> light = new osg::Light( SUN_LIGHT_MODE - GL_LIGHT0 );
-		light->setPosition( osg::Vec4f( 0.3f, -0.5f, 0.8f, 0.f ) );		// direction to the light, the last value 0 means that it is infinitely far away
-		light->setAmbient( osg::Vec4f( 0.f, 0.f, 0.f, 1.f ) );
-		light->setDiffuse( osg::Vec4f( 0.5f, 0.53f, 0.57f, 1.f ) );
-		light->setSpecular( osg::Vec4f( 0.5f, 0.53f, 0.57f, 1.f ) );
-		osg::ref_ptr<osg::LightSource> light_source = new osg::LightSource();
-		light_source->setLight( light );
-		return light_source;
-	}
+		MarkerBuilder builder( scene, NUM_MARKERS );
 
-	osg::ref_ptr<osg::Geometry> createUnlitGeometry( const osg::ref_ptr<osg::Vec3Array>& vertices, GLenum mode, const osg::Vec4f& color )
-	{
-		osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array( osg::Array::BIND_OVERALL );
-		colors->push_back( color );
-		osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry();
-		geometry->setVertexArray( vertices );
-		geometry->setColorArray( colors );
-		geometry->addPrimitiveSet( new osg::DrawArrays( mode, 0, static_cast<GLsizei>( vertices->size() ) ) );
-		geometry->getOrCreateStateSet()->setMode( GL_LIGHTING, osg::StateAttribute::OFF );
-		return geometry;
-	}
-
-	//\brief Circle with a dotted vertical line
-	osg::ref_ptr<osg::MatrixTransform> createRotateCenter()
-	{
-		const osg::Vec4f color( 249.f/255.f, 129.f/255.f, 12.f/255.f, 1.f );
-		osg::ref_ptr<osg::Vec3Array> circle = new osg::Vec3Array();
-		for( int ii = 0; ii < 40; ++ii )
+		// lines from the origin along the axes, with the colors red, green and blue. The lines along the negative axes are dashed
+		const MarkerBuilder::Color axis_colors[3] = { { 1.f, 0.f, 0.f, 0.5f }, { 0.f, 0.8f, 0.f, 0.5f }, { 0.f, 0.f, 1.f, 0.5f } };
+		for( int axis = 0; axis < 3; ++axis )
 		{
-			const double angle = osg::PI*ii/20.0;
-			circle->push_back( osg::Vec3d( 0.2*std::cos( angle ), 0.2*std::sin( angle ), 0.0 ) );
+			vec3 end;
+			end.v[axis] = AXIS_LENGTH;
+			builder.setColor( MARKER_AXES, axis_colors[axis] );
+			builder.addLine( vec3(), end, false );
+			builder.addLine( vec3(), -end, true );
 		}
-		osg::ref_ptr<osg::Geometry> circle_geometry = createUnlitGeometry( circle, GL_LINE_LOOP, color );
-		circle_geometry->getOrCreateStateSet()->setAttributeAndModes( new osg::LineWidth( 4.f ), osg::StateAttribute::ON );
 
-		osg::ref_ptr<osg::Vec3Array> axis = new osg::Vec3Array();
-		axis->push_back( osg::Vec3f( 0.f, 0.f, -1.f ) );
-		axis->push_back( osg::Vec3f( 0.f, 0.f, 1.f ) );
-		osg::ref_ptr<osg::Geometry> axis_geometry = createUnlitGeometry( axis, GL_LINES, color );
-		axis_geometry->getOrCreateStateSet()->setAttributeAndModes( new osg::LineStipple( 4, 0xAAAA ), osg::StateAttribute::ON );
-
-		osg::ref_ptr<osg::MatrixTransform> transform = new osg::MatrixTransform();
-		transform->addChild( circle_geometry );
-		transform->addChild( axis_geometry );
-		return transform;
-	}
-
-	osg::ref_ptr<osg::MatrixTransform> createSnapPoint()
-	{
-		osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array( 1 );
-		osg::ref_ptr<osg::Geometry> point = createUnlitGeometry( vertices, GL_POINTS, osg::Vec4f( 0.99f, 0.75f, 0.1f, 1.f ) );
-		point->setCullingActive( false );		// a single point has no size, otherwise it would never be drawn
-		point->getOrCreateStateSet()->setAttributeAndModes( new osg::Point( 8.f ), osg::StateAttribute::ON );
-		point->getOrCreateStateSet()->setMode( GL_DEPTH_TEST, osg::StateAttribute::OFF );
-		point->getOrCreateStateSet()->setRenderBinDetails( 20, "RenderBin" );	// after all surfaces
-		osg::ref_ptr<osg::MatrixTransform> transform = new osg::MatrixTransform();
-		transform->addChild( point );
-		return transform;
-	}
-
-	//\brief Switches the lines of all objects, see ConverterOSG
-	class CurveVisitor : public osg::NodeVisitor
-	{
-	public:
-		explicit CurveVisitor( bool show ) : osg::NodeVisitor( osg::NodeVisitor::TRAVERSE_ALL_CHILDREN ), m_show( show ) {}
-
-		void apply( osg::Switch& node ) override
+		// arrows with the length 1 in the directions of the axes. The number of cones is 1 for the x axis, 2 for y and 3 for z
+		const MarkerBuilder::Color arrow_colors[3] = { { 0.7f, 0.f, 0.f, 1.f }, { 0.f, 0.7f, 0.f, 1.f }, { 0.f, 0.f, 0.8f, 1.f } };
+		constexpr double CONE_RADIUS = 0.06;
+		constexpr double CONE_HEIGHT = 0.2;
+		for( int axis = 0; axis < 3; ++axis )
 		{
-			if( node.getName() == "CurveRepresentation" )
+			MarkerBuilder::Color specular = { 0.4f, 0.4f, 0.4f, 1.f };
+			( axis == 0 ? specular.m_red : axis == 1 ? specular.m_green : specular.m_blue ) = 1.f;
+			builder.setMaterial( MARKER_ARROWS, arrow_colors[axis], specular, 30.f );
+			builder.addCylinder( axis, 0.0, 0.2*CONE_RADIUS, 1.0, 0.2*CONE_RADIUS );
+			for( int cone = 0; cone <= axis; ++cone )
 			{
-				m_show ? node.setAllChildrenOn() : node.setAllChildrenOff();
-			}
-			else
-			{
-				traverse( node );
+				builder.addCylinder( axis, 1.0 + ( cone - 0.5 )*CONE_HEIGHT, CONE_RADIUS, 1.0 + ( cone + 0.5 )*CONE_HEIGHT, 0.0 );
 			}
 		}
 
-	private:
-		const bool m_show;
-	};
+		// circle with a dashed vertical line
+		builder.setColor( MARKER_ROTATE_CENTER, { 249.f/255.f, 129.f/255.f, 12.f/255.f, 1.f } );
+		builder.addRing( 0.2, 0.01 );
+		builder.addLine( VECTOR( 0, 0, -1 ), VECTOR( 0, 0, 1 ), true );
+
+		builder.setColor( MARKER_SNAP_POINT, { 0.99f, 0.75f, 0.1f, 1.f }, -8.f );
+		builder.addPoint();
+
+		scene.setObjectState( MARKER_ROTATE_CENTER, NUM_MARKERS, OBJECT_HIDDEN, true );
+	}
 }
 
 ViewController::ViewController()
-	: m_root_node( new osg::Group() ), m_model_node( new osg::Group() ), m_coordinate_axes( new osg::Group() ), m_stateset_selected( new osg::StateSet() ),
-	m_rotate_center( createRotateCenter() ), m_snap_point( createSnapPoint() )
 {
-	// material for surfaces without own style
-	const osg::Vec4f color( 0.518f, 0.521f, 0.481f, 1.f );
-	m_model_node->getOrCreateStateSet()->setAttribute( createMaterial( color, color, color ) );
-
-	osg::ref_ptr<osg::Material> material_selected = createMaterial( osg::Vec4f( 0.2f, 0.2f, 0.2f, 1.f ), osg::Vec4f( 0.98f, 0.98f, 0.22f, 1.f ), osg::Vec4f( 0.3f, 0.35f, 0.3f, 1.f ) );
-	material_selected->setAlpha( osg::Material::FRONT_AND_BACK, 0.8f );
-	m_stateset_selected->setAttribute( material_selected, osg::StateAttribute::ON | osg::StateAttribute::OVERRIDE );
-
-	osg::ref_ptr<osg::LightModel> light_model = new osg::LightModel();
-	light_model->setTwoSided( true );
-	light_model->setAmbientIntensity( color );
-	osg::StateSet* stateset = m_root_node->getOrCreateStateSet();
-	stateset->setAttribute( light_model );
-	stateset->setAttributeAndModes( new osg::Hint( GL_LINE_SMOOTH_HINT, GL_NICEST ) );
-	stateset->setMode( GL_BLEND, osg::StateAttribute::ON );
-	updateCulling();
-
-	m_root_node->addChild( m_model_node );
-	m_coordinate_axes->addChild( SceneGraphUtils::createCoordinateAxes( 500 ) );
-	m_coordinate_axes->addChild( SceneGraphUtils::createCoordinateAxesArrows() );
-	m_root_node->addChild( m_coordinate_axes );
-	m_root_node->addChild( createSunLight() );
-	m_root_node->addChild( m_rotate_center );
-	m_root_node->addChild( m_snap_point );
-	setSunLightOn( false );
-	hideRotateCenter();
-	hideSnapPoint();
+	createMarkers( m_markers );
 }
 
 ViewController::~ViewController() = default;
 
-void ViewController::setModelNode( osg::Node* node )
+void ViewController::addModelScene( const SceneData* scene )
 {
-	SceneGraphUtils::clearAllChildNodes( m_model_node );
+	m_model_scenes.push_back( scene );
+	updateAxes();
+}
+
+void ViewController::removeModelScenes()
+{
+	m_model_scenes.clear();
 	hideRotateCenter();
 	hideSnapPoint();
-	if( node )
-	{
-		m_model_node->addChild( node );
-		setShowCurveRepresentation( m_show_curves );
-	}
+	updateAxes();
+}
 
-	// If the model is far away from the origin, the axes are hidden. Otherwise the visible range of distances is so big that the parts of the model close to the camera are cut off
-	const osg::BoundingSphere& bound = m_model_node->getBound();
-	const bool show_axes = !bound.valid() || bound.center().length() < std::max( 1000.0, 2.0*bound.radius() );
-	m_coordinate_axes->setNodeMask( show_axes ? ~0u : 0 );
+void ViewController::updateAxes()
+{
+	// If the models are far away from the origin, the axes are hidden. Otherwise the visible range of distances is so big that the parts of the models close to the camera are cut off
+	AxisAlignedBox box;
+	for( const SceneData* scene : m_model_scenes )
+	{
+		box.extend( scene->getBox() );
+	}
+	const vec3 center = box.isEmpty() ? vec3() : VECTOR( 0.5*( box.min[0] + box.max[0] ), 0.5*( box.min[1] + box.max[1] ), 0.5*( box.min[2] + box.max[2] ) );
+	const bool show_axes = box.isEmpty() || center.length() < std::max( 1000.0, box.diagonal() );
+	m_markers.setObjectState( MARKER_AXES, MARKER_ARROWS + 1, OBJECT_HIDDEN, !show_axes );
 	emit signalSceneChanged();
 }
 
 void ViewController::setCullFrontFaces( bool cull )
 {
-	m_cull_front_faces = cull;
-	updateCulling();
+	m_settings.m_cull_front_faces = cull;
+	emit signalSceneChanged();
 }
 
 void ViewController::setCullBackFaces( bool cull )
 {
-	m_cull_back_faces = cull;
-	updateCulling();
-}
-
-void ViewController::updateCulling()
-{
-	SceneGraphUtils::cullFrontBack( m_cull_front_faces, m_cull_back_faces, m_root_node->getOrCreateStateSet() );
+	m_settings.m_cull_back_faces = cull;
 	emit signalSceneChanged();
 }
 
 void ViewController::setSunLightOn( bool light_on )
 {
-	m_sun_light_on = light_on;
-	m_root_node->getOrCreateStateSet()->setMode( SUN_LIGHT_MODE, light_on ? osg::StateAttribute::ON : osg::StateAttribute::OFF );
+	m_settings.m_sun_light_on = light_on;
 	emit signalSceneChanged();
 }
 
 void ViewController::setShowCurveRepresentation( bool show )
 {
-	m_show_curves = show;
-	CurveVisitor visitor( show );
-	m_model_node->accept( visitor );
+	m_settings.m_show_lines = show;
 	emit signalSceneChanged();
 }
 
-void ViewController::setHighlighted( osg::Node* node, bool highlighted )
+void ViewController::setHighlighted( const ViewerObject* object, bool highlighted )
 {
-	if( node )
+	if( object && object->m_range.m_scene )
 	{
-		node->setStateSet( highlighted ? m_stateset_selected.get() : nullptr );		// the nodes of IFC objects don't have an own state set
+		object->m_range.m_scene->setObjectState( object->m_range.m_begin, object->m_range.m_end, OBJECT_SELECTED, highlighted );
 		emit signalSceneChanged();
 	}
 }
 
-void ViewController::setVisible( osg::Switch* node, bool visible )
+void ViewController::setVisible( const ViewerObject* object, bool visible )
 {
-	if( node )
+	if( object && object->m_range.m_scene )
 	{
-		visible ? node->setAllChildrenOn() : node->setAllChildrenOff();
+		object->m_range.m_scene->setObjectState( object->m_range.m_begin, object->m_range.m_end, OBJECT_HIDDEN, !visible );
 		emit signalSceneChanged();
 	}
 }
 
-bool ViewController::isVisible( const osg::Switch* node )
+bool ViewController::isVisible( const ViewerObject* object )
 {
-	return node && node->getNumChildren() > 0 && node->getValue( 0 );
+	const ObjectRange& range = object ? object->m_range : ObjectRange();
+	return range.m_scene && range.m_begin < range.m_end && !( range.m_scene->getObjectState( range.m_begin ) & OBJECT_HIDDEN );
 }
 
-void ViewController::showRotateCenter( const osg::Vec3d& point, double size )
+void ViewController::setMarker( uint32_t marker, bool visible, const vec3& position, double scale )
 {
-	m_rotate_center->setMatrix( osg::Matrixd::scale( size, size, size )*osg::Matrixd::translate( point ) );
-	m_rotate_center->setNodeMask( ~0u );
+	SceneCell& cell = m_markers.m_cells[marker];
+	const bool is_visible = !( m_markers.getObjectState( marker ) & OBJECT_HIDDEN );
+	if( is_visible == visible && ( !visible || ( cell.m_origin == position && cell.m_scale == scale ) ) )
+	{
+		return;		// the picture is not changed
+	}
+	cell.m_origin = position;
+	cell.m_scale = scale;
+	m_markers.setObjectState( marker, marker + 1, OBJECT_HIDDEN, !visible );
 	emit signalSceneChanged();
+}
+
+void ViewController::showRotateCenter( const vec3& point, double size )
+{
+	setMarker( MARKER_ROTATE_CENTER, true, point, size );
 }
 
 void ViewController::hideRotateCenter()
 {
-	m_rotate_center->setNodeMask( 0 );
-	emit signalSceneChanged();
+	setMarker( MARKER_ROTATE_CENTER, false, vec3(), 1.0 );
 }
 
-void ViewController::showSnapPoint( const osg::Vec3d& point )
+void ViewController::showSnapPoint( const vec3& point )
 {
-	m_snap_point->setMatrix( osg::Matrixd::translate( point ) );
-	m_snap_point->setNodeMask( ~0u );
-	emit signalSceneChanged();
+	setMarker( MARKER_SNAP_POINT, true, point, 1.0 );
 }
 
 void ViewController::hideSnapPoint()
 {
-	if( m_snap_point->getNodeMask() != 0 )
-	{
-		m_snap_point->setNodeMask( 0 );
-		emit signalSceneChanged();
-	}
+	setMarker( MARKER_SNAP_POINT, false, vec3(), 1.0 );
 }

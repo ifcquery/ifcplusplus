@@ -28,6 +28,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "ParallelLoop.h"
 
 /*\class IdMap
   \brief Map with integer ids as keys, for example for the entities of a model. It has the same usage as std::unordered_map<int, T>.
@@ -145,9 +146,13 @@ public:
 	const T& at( int id ) const { return element( checkPosition( findPosition( id ) ) )->second; }
 
 	//\brief Adds an element if there is no element with the same id. Otherwise, the second value of the result is false
-	std::pair<iterator, bool> emplace( int id, T value )
+	std::pair<iterator, bool> emplace( int id, T value ) { return tryEmplace( id, value ); }
+
+	//\brief Same as emplace, but value is only moved if there is no element with the same id
+	std::pair<iterator, bool> tryEmplace( int id, T& value )
 	{
-		uint32_t position = findPosition( id );
+		const size_t slot = findSlot( id );
+		uint32_t position = slot < m_index.size() ? m_index[slot] : EMPTY;
 		if( position != EMPTY )
 		{
 			return std::make_pair( iterator( this, position ), false );
@@ -170,7 +175,7 @@ public:
 		}
 		new( address( position ) ) value_type( id, std::move( value ) );
 		++m_blocks[position/BLOCK_SIZE]->m_num_elements;
-		addToIndex( id, position );
+		addToIndex( slot, position );
 		return std::make_pair( iterator( this, position ), true );
 	}
 
@@ -226,6 +231,74 @@ public:
 		m_num_expected = 0;
 	}
 
+	/*\brief Moves the elements of all lists into the map, in several threads. This is only possible if the map is empty, if the ids are in ascending order, and without large gaps between them.
+	  Most files are like this. Otherwise, the map does not change, and the result is false. */
+	bool insertAscending( const std::vector<std::vector<std::pair<int, T> >*>& lists )
+	{
+		size_t num_elements = 0;
+		int64_t previous_id = -1;		// last id of the previous lists
+		std::vector<size_t> first_positions;
+		first_positions.reserve( lists.size() );
+		for( const std::vector<std::pair<int, T> >* list : lists )
+		{
+			first_positions.push_back( num_elements );
+			if( list->empty() )
+			{
+				continue;
+			}
+			if( list->front().first <= previous_id )
+			{
+				return false;
+			}
+			previous_id = list->back().first;
+			num_elements += list->size();
+		}
+		const size_t num_ids = static_cast<size_t>( previous_id + 1 );
+		if( m_num_positions > 0 || num_elements == 0 || needsHashTable( num_ids, num_elements ) )
+		{
+			return false;
+		}
+
+		std::atomic<bool> is_ascending( true );
+		parallelFor( lists.size(), 8, [&]( size_t ii )
+			{
+				const auto isDescending = []( const std::pair<int, T>& a, const std::pair<int, T>& b ) { return a.first >= b.first; };
+				if( std::adjacent_find( lists[ii]->begin(), lists[ii]->end(), isDescending ) != lists[ii]->end() )
+				{
+					is_ascending = false;
+				}
+			} );
+		if( !is_ascending )
+		{
+			return false;
+		}
+
+		// all memory is allocated before the map changes
+		std::vector<uint32_t> index( num_ids + num_ids/2, EMPTY );
+		std::vector<std::unique_ptr<Block> > blocks( ( num_elements + BLOCK_SIZE - 1 )/BLOCK_SIZE );
+		for( size_t block = 0; block < blocks.size(); ++block )
+		{
+			blocks[block].reset( new Block );
+			blocks[block]->m_num_elements = ( std::min )( num_elements - block*BLOCK_SIZE, BLOCK_SIZE );
+		}
+		m_index.swap( index );
+		m_blocks.swap( blocks );
+		m_is_hash_table = false;
+		m_num_used_slots = num_elements;
+		parallelFor( lists.size(), 1, [&]( size_t ii )
+			{
+				size_t position = first_positions[ii];
+				for( std::pair<int, T>& it : *lists[ii] )
+				{
+					new( address( position ) ) value_type( it.first, std::move( it.second ) );
+					m_index[it.first] = static_cast<uint32_t>( position );
+					++position;
+				}
+			} );
+		m_num_positions = num_elements;
+		return true;
+	}
+
 	//\brief Avoids that the index is rebuilt several times when num_elements elements are inserted
 	void reserve( size_t num_elements )
 	{
@@ -271,6 +344,8 @@ private:
 	// ------------------------------------ index: position of the element for each id ------------------------------------
 	// If there are no large gaps between the ids, the index is an array with one slot for each id. Otherwise, it is a hash table.
 
+	static bool needsHashTable( size_t num_ids, size_t num_elements ) { return num_ids > 8*num_elements + 8192; }
+
 	size_t hashSlot( int id ) const
 	{
 		const uint32_t hash = static_cast<uint32_t>( id )*2654435769u;
@@ -298,9 +373,9 @@ private:
 		return slot < m_index.size() ? m_index[slot] : EMPTY;
 	}
 
-	void addToIndex( int id, uint32_t position )
+	//\param[in] slot Result of findSlot for the id of the new element
+	void addToIndex( size_t slot, uint32_t position )
 	{
-		const size_t slot = findSlot( id );
 		const bool is_full = m_is_hash_table && 2*m_num_used_slots >= m_index.size();
 		if( slot == m_index.size() || is_full )
 		{
@@ -323,9 +398,9 @@ private:
 
 		const size_t num_elements = size() > m_num_expected ? size() : m_num_expected;
 		const size_t num_ids = static_cast<size_t>( max_id ) + 1;
-		m_is_hash_table = min_id < 0 || num_ids > 8*num_elements + 8192;
+		const bool is_hash_table = min_id < 0 || needsHashTable( num_ids, num_elements );
 		size_t num_slots = num_ids + num_ids/2;
-		if( m_is_hash_table )
+		if( is_hash_table )
 		{
 			num_slots = 16;
 			while( num_slots < 3*num_elements ) { num_slots *= 2; }
@@ -335,7 +410,11 @@ private:
 			num_slots = num_elements;
 		}
 
+		// if there is not enough memory, the index stays empty, and it is built again when the next element is inserted
+		m_index = std::vector<uint32_t>();
+		m_is_hash_table = false;
 		m_index.assign( num_slots, EMPTY );
+		m_is_hash_table = is_hash_table;
 		m_num_used_slots = size();
 		for( size_t position = 0; position < m_num_positions; ++position )
 		{

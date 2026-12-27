@@ -20,6 +20,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <functional>
 #include <vector>
 #include <ifcpp/model/BasicTypes.h>
+#include <ifcpp/model/BuildingException.h>
 #include <ifcpp/model/GlobalDefines.h>
 #include "GeometrySettings.h"
 #include "IncludeCarveHeaders.h"
@@ -28,10 +29,45 @@ namespace GeomUtils
 {
 	enum PointPosition { INSIDE, OUTSIDE, ON_EDGE };
 
+	/// \brief ConversionCounter: counts all conversions between the begin and the end of the outermost one. If an entity uses another one twice, and this one a third one twice, and so on, a small file can
+	/// have a huge number of conversions, although no entity contains itself. In this case a BuildingException is thrown
+	class ConversionCounter
+	{
+	public:
+		struct State
+		{
+			int depth = 0;
+			size_t count = 0;
+		};
+
+		/// \param state: a thread_local variable
+		ConversionCounter(State& state, size_t maxCount, const char* message) : m_state(state)
+		{
+			if (state.depth == 0)
+			{
+				state.count = 0;
+			}
+			if (++state.count > maxCount)
+			{
+				throw BuildingException(message, __FUNC__);
+			}
+			++state.depth;
+		}
+		~ConversionCounter() { --m_state.depth; }
+		ConversionCounter(const ConversionCounter&) = delete;
+		ConversionCounter& operator=(const ConversionCounter&) = delete;
+
+	private:
+		State& m_state;
+	};
+
 	/// Area of a polygon, positive if it is counter clockwise
 	IFCQUERY_EXPORT double signedArea(const std::vector<vec2>& polygon);
 
 	IFCQUERY_EXPORT PointPosition getPointPosition(const vec2& point, const std::vector<vec2>& polygon, double eps);
+
+	/// Checks if a polygon is inside of another one. If both are the same, the result is true. If they cross each other, the position of most points counts
+	IFCQUERY_EXPORT bool isPolygonInside(const std::vector<vec2>& polygon, const std::vector<vec2>& outerPolygon, double eps);
 
 	/// Points of damaged files can be so far away that distances and areas can't be computed. Also true if a coordinate is not a number
 	IFCQUERY_EXPORT bool isOutOfRange(const vec3& point);

@@ -19,6 +19,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include "ifcpp/model/BuildingObject.h"
 #include "ifcpp/model/InverseAttributes.h"
 #include "ifcpp/writer/StepStream.h"
+#include "ifcpp/writer/WriterUtil.h"
 
 void BuildingObject::getStepParameter( std::stringstream& stream, bool is_select_type, size_t precision ) const
 {
@@ -43,7 +44,7 @@ void BuildingEntity::getStepLine( std::stringstream& stream, size_t precision ) 
 
 void BuildingEntity::writeStepParameter( StepStream& stream, bool /*is_select_type*/, size_t /*precision*/ ) const
 {
-	stream << '#' << m_tag;
+	writeReference( stream, this );
 }
 
 void BuildingEntity::setInverseCounterparts( const shared_ptr<BuildingEntity>& ptr_self )

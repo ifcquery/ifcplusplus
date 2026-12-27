@@ -46,17 +46,30 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="src\ifcpp\IFC4X3\Entities.cpp">
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
     <ClCompile Include="src\ifcpp\IFC4X3\EntityFactory.cpp">
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\IFC4X3\SchemaRules.cpp">
       <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <ClCompile Include="src\ifcpp\IFC4X3\TypeFactory.cpp">
       <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
+    <ClCompile Include="src\ifcpp\IFC4X3\Types.cpp">
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\authoring\Author.cpp" />
+    <ClCompile Include="src\ifcpp\authoring\Geometry.cpp" />
+    <ClCompile Include="src\ifcpp\authoring\Sections.cpp" />
     <ClCompile Include="src\ifcpp\model\AttributeObject.cpp" />
     <ClCompile Include="src\ifcpp\model\BuildingGuid.cpp" />
     <ClCompile Include="src\ifcpp\model\BuildingModel.cpp" />
     <ClCompile Include="src\ifcpp\model\BuildingObject.cpp" />
     <ClCompile Include="src\ifcpp\model\ParallelLoop.cpp" />
+    <ClCompile Include="src\ifcpp\model\SchemaCheck.cpp" />
     <ClCompile Include="src\ifcpp\model\StepObjectAllocator.cpp" />
     <ClCompile Include="src\ifcpp\model\UnitConverter.cpp" />
     <ClCompile Include="src\ifcpp\reader\MappedFile.cpp" />
@@ -68,6 +81,7 @@
     <ClCompile Include="src\ifcpp\geometry\AlignmentCurve.cpp" />
     <ClCompile Include="src\ifcpp\geometry\BoxTree.cpp" />
     <ClCompile Include="src\ifcpp\geometry\CSG_Adapter.cpp" />
+    <ClCompile Include="src\ifcpp\geometry\ClashCheck.cpp" />
     <ClCompile Include="src\ifcpp\geometry\CurveConverter.cpp" />
     <ClCompile Include="src\ifcpp\geometry\FaceBuilder.cpp" />
     <ClCompile Include="src\ifcpp\geometry\FaceConverter.cpp" />
@@ -102,12 +116,16 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\ifcpp\IFC4X3\Entities.h" />
     <ClInclude Include="src\ifcpp\IFC4X3\EntityFactory.h" />
+    <ClInclude Include="src\ifcpp\IFC4X3\SchemaRules.h" />
     <ClInclude Include="src\ifcpp\IFC4X3\TypeFactory.h" />
+    <ClInclude Include="src\ifcpp\IFC4X3\Types.h" />
     <ClInclude Include="src\ifcpp\geometry\AlignmentCurve.h" />
     <ClInclude Include="src\ifcpp\geometry\BoxTree.h" />
     <ClInclude Include="src\ifcpp\geometry\ConverterOSG.h" />
     <ClInclude Include="src\ifcpp\geometry\CSG_Adapter.h" />
+    <ClInclude Include="src\ifcpp\geometry\ClashCheck.h" />
     <ClInclude Include="src\ifcpp\geometry\CurveConverter.h" />
     <ClInclude Include="src\ifcpp\geometry\FaceBuilder.h" />
     <ClInclude Include="src\ifcpp\geometry\FaceConverter.h" />
@@ -141,6 +159,10 @@
     <ClInclude Include="src\ifcpp\model\AttributeObject.h" />
     <ClInclude Include="src\ifcpp\model\BasicTypes.h" />
     <ClInclude Include="src\ifcpp\model\BuildingException.h" />
+    <ClInclude Include="src\ifcpp\authoring\Author.h" />
+    <ClInclude Include="src\ifcpp\authoring\Geometry.h" />
+    <ClInclude Include="src\ifcpp\authoring\Kinds.def" />
+    <ClInclude Include="src\ifcpp\authoring\Sections.h" />
     <ClInclude Include="src\ifcpp\model\BuildingGuid.h" />
     <ClInclude Include="src\ifcpp\model\BuildingModel.h" />
     <ClInclude Include="src\ifcpp\model\BuildingObject.h" />
@@ -149,6 +171,8 @@
     <ClInclude Include="src\ifcpp\model\InverseAttributes.h" />
     <ClInclude Include="src\ifcpp\model\List2D.h" />
     <ClInclude Include="src\ifcpp\model\ParallelLoop.h" />
+    <ClInclude Include="src\ifcpp\model\AttributeChecker.h" />
+    <ClInclude Include="src\ifcpp\model\SchemaCheck.h" />
     <ClInclude Include="src\ifcpp\model\ParallelProgress.h" />
     <ClInclude Include="src\ifcpp\model\StatusCallback.h" />
     <ClInclude Include="src\ifcpp\model\StepObjectAllocator.h" />

@@ -38,6 +38,9 @@ public:
 		A_MINUS_B	// not DIFFERENCE, that is a macro in windows.h
 	};
 
+	/// Separate parts of the second operand need to have at least this distance to each other, because their faces can be moved if they are in the same plane as faces of the first operand
+	static double getMinDistanceOfParts(Operation operation, double tolerance);
+
 	/// \param a: first operand. It can be open if the operation is A_MINUS_B or INTERSECTION, then only its faces are cut, without adding faces of b
 	/// \param b: second operand, needs to be closed, without parts that overlap each other
 	/// \param tolerance: edges shorter than this length can be removed, faces closer than this distance are in the same plane

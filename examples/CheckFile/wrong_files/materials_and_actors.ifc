@@ -1,0 +1,38 @@
+ISO-10303-21;
+HEADER;
+/* Materials, persons, addresses, references and coordinate systems */
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('materials_and_actors.ifc','2026-12-27T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IFC4X3_ADD2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0000000000000000000001',$,'Test',$,$,$,$,(#2),#6);
+#2=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#3,$);
+#3=IFCAXIS2PLACEMENT3D(#4,$,$);
+#4=IFCCARTESIANPOINT((0.,0.,0.));
+#5=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#6=IFCUNITASSIGNMENT((#5));
+#10=IFCMATERIAL('Steel',$,$);
+#11=IFCMATERIALLAYER(#10,0.1,$,$,$,$,101); /* NormalizedPriority */
+#12=IFCMATERIALLAYERSET((#11),$,$);
+#13=IFCCIRCLEPROFILEDEF(.AREA.,$,$,0.1);
+#14=IFCMATERIALPROFILE($,$,#10,#13,-1,$); /* NormalizedPriority */
+#15=IFCMATERIALPROFILESET($,$,(#14),$);
+#16=IFCPERSON($,$,$,$,$,$,$,$); /* IdentifiablePerson */
+#17=IFCORGANIZATION($,'Organization',$,$,$);
+#18=IFCPERSONANDORGANIZATION(#16,#17,$);
+#19=IFCAPPLICATION(#17,'1','Application','App');
+#20=IFCOWNERHISTORY(#18,#19,$,.MODIFIED.,$,$,$,1); /* CorrectChangeAction */
+#21=IFCOWNERHISTORY(#18,#19,$,.NOCHANGE.,$,$,$,1);
+#22=IFCDOCUMENTREFERENCE($,$,$,$,$); /* WR1 */
+#30=IFCDOCUMENTREFERENCE('drawing.pdf',$,$,$,$); /* WR1 */
+#31=IFCDOCUMENTREFERENCE('drawing.pdf',$,'Drawing',$,$);
+#23=IFCPOSTALADDRESS($,$,$,$,$,$,$,$,$,$); /* WR1 */
+#24=IFCTELECOMADDRESS($,$,$,$,$,$,$,$,$); /* MinimumDataProvided */
+#25=IFCPOSTALADDRESS($,$,$,$,$,$,'Town',$,$,$);
+#26=IFCPROJECTEDCRS($,$,$,$,$,$,#27); /* NameOrWKT MapUnitIsLength */
+#27=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);
+#28=IFCMAPCONVERSION(#2,#29,0.,0.,0.,$,$,$); /* TargetCRSOnlyProjected */
+#29=IFCGEOGRAPHICCRS('EPSG:4258',$,$,$,$,$);
+ENDSEC;
+END-ISO-10303-21;

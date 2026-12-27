@@ -1,0 +1,28 @@
+ISO-10303-21;
+HEADER;
+/* GlobalIds that are not valid or not unique, and errors of the project */
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('project_and_guid.ifc','2026-12-27T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IFC4X3_ADD2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0000000000000000000001',$,'Test',$,$,$,$,(#2,#10),#6); /* CorrectContext */
+#2=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#3,$);
+#3=IFCAXIS2PLACEMENT3D(#4,$,$);
+#4=IFCCARTESIANPOINT((0.,0.,0.));
+#5=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#6=IFCUNITASSIGNMENT((#5));
+#7=IFCBUILDING('0000000000000000000007',$,'Building',$,$,$,$,$,$,$,$,$);
+#8=IFCRELAGGREGATES('0000000000000000000008',$,$,$,#1,(#7));
+#10=IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#2,$,.MODEL_VIEW.,$);
+#11=IFCPROJECT('0000000000000000000011',$,$,$,$,$,$,$,$); /* HasName NoDecomposition IfcSingleProjectInstance */
+#12=IFCRELAGGREGATES('0000000000000000000012',$,$,$,#7,(#11));
+#13=IFCGROUP($,$,$,$,$); /* GlobalId */
+#14=IFCGROUP('00000000000000000014',$,$,$,$); /* GlobalId */
+#15=IFCGROUP('0000000000000000000-15',$,$,$,$); /* GlobalId */
+#16=IFCGROUP('4000000000000000000016',$,$,$,$); /* GlobalId */
+#17=IFCGROUP('3$_ABCDEFabcdef0000017',$,$,$,$);
+#18=IFCGROUP('3$_ABCDEFabcdef0000017',$,$,$,$); /* GlobalId */
+#19=IFCGROUP('3$_abcdefABCDEF0000017',$,$,$,$);
+ENDSEC;
+END-ISO-10303-21;

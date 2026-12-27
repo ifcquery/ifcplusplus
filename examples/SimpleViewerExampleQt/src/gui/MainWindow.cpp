@@ -15,24 +15,31 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 
+#include <algorithm>
 #include <QAction>
 #include <QBoxLayout>
+#include <QDragEnterEvent>
 #include <QFile>
+#include <QFileInfo>
+#include <QMimeData>
 #include <QLabel>
-#include <QProgressBar>
-#include <QPushButton>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 #include "IfcPlusPlusSystem.h"
 #include "cmd/CmdRemoveSelectedObjects.h"
 #include "viewer/ViewerWidget.h"
+#include "DropOverlay.h"
 #include "EntityAttributeWidget.h"
 #include "IfcTreeWidget.h"
+#include "LogWidget.h"
 #include "MainWindow.h"
 #include "OpenFileWidget.h"
 #include "SettingsWidget.h"
+#include "ViewerOverlay.h"
 
 MainWindow::MainWindow( IfcPlusPlusSystem* system, QWidget* parent )
 	: QMainWindow( parent ), m_system( system ), m_settings( QSettings::UserScope, "IfcPlusPlus" )
@@ -48,6 +55,8 @@ MainWindow::MainWindow( IfcPlusPlusSystem* system, QWidget* parent )
 	m_viewer_widget = new ViewerWidget( m_system );
 	m_settings_widget = new SettingsWidget( m_system );
 	m_open_file_widget = new OpenFileWidget( m_system );
+	m_log = new LogWidget();
+	connect( m_open_file_widget, &OpenFileWidget::signalMessage, m_log, &LogWidget::addMessage );
 	createViewerOverlays();
 
 	QSplitter* main_splitter = new QSplitter( Qt::Horizontal );
@@ -59,6 +68,7 @@ MainWindow::MainWindow( IfcPlusPlusSystem* system, QWidget* parent )
 	setCentralWidget( main_splitter );
 	createStatusBar();
 	createActions();
+	setAcceptDrops( true );
 	connect( m_open_file_widget, &OpenFileWidget::signalFileLoaded, this, &MainWindow::slotFileLoaded );
 
 	if( !restoreGeometry( m_settings.value( "MainWindowGeometry" ).toByteArray() ) )
@@ -74,7 +84,7 @@ QWidget* MainWindow::createSideWidgets()
 {
 	IfcTreeWidget* tree_widget = new IfcTreeWidget( m_system );
 	EntityAttributeWidget* attribute_widget = new EntityAttributeWidget( m_system );
-	connect( tree_widget, &IfcTreeWidget::signalZoomToObject, this, [this]( const ViewerObject* object ) { m_viewer_widget->zoomToNode( object->m_node ); } );
+	connect( tree_widget, &IfcTreeWidget::signalZoomToObject, this, [this]( const ViewerObject* object ) { m_viewer_widget->zoomToObject( object ); } );
 	connect( attribute_widget, &EntityAttributeWidget::signalValueChanged, tree_widget->viewport(), qOverload<>( &QWidget::update ) );
 
 	QSplitter* splitter = new QSplitter( Qt::Vertical );
@@ -87,18 +97,24 @@ QWidget* MainWindow::createSideWidgets()
 //\brief Widgets on top of the 3D view
 void MainWindow::createViewerOverlays()
 {
-	m_label_about = new QLabel( "SimpleViewerExample based on IFC++, OpenSceneGraph (OSG) and Qt.<br>"
+	m_label_about = new QLabel( "SimpleViewerExample based on IFC++ and Qt.<br>"
 		"Source code is available on <a href=\"https://www.github.com/ifcquery/ifcplusplus\">https://www.github.com/ifcquery/ifcplusplus</a><br>"
 		"For customized features like import, export to other file formats, please refer to <a href=\"https://www.ifcquery.com\">www.ifcquery.com</a><br>"
-		"IFC++ can also be used in server applications without dependencies like Qt and OSG" );
+		"IFC++ can also be used in server applications without dependencies like Qt" );
 	m_label_about->setTextFormat( Qt::RichText );
 	m_label_about->setTextInteractionFlags( Qt::TextBrowserInteraction );
 	m_label_about->setOpenExternalLinks( true );
 
-	QToolButton* button_zoom = createToolButton( "ZoomToBounds", ":img/bounds32.png", "Zoom to boundings (Home)" );
-	QToolButton* button_settings = createToolButton( "SettingsButton", ":img/settings32.png", "Settings" );
-	QToolButton* button_about = createToolButton( "buttonAbout", ":img/IfcPlusPlus.png", "About" );
+	// like in Tectonica: a column of buttons below the navigation cube, which is in the upper left corner
+	m_button_open_file = createToolButton( style()->standardIcon( QStyle::SP_DialogOpenButton ), "Open files" );
+	m_button_open_file->setCheckable( true );
+	QToolButton* button_zoom = createToolButton( QIcon( ":img/bounds32.png" ), "Zoom to boundings (Home)" );
+	QToolButton* button_area = createToolButton( QIcon( ":img/areaSelection.png" ), "Select all objects in a rectangle" );
+	button_area->setCheckable( true );
+	QToolButton* button_settings = createToolButton( QIcon( ":img/settings32.png" ), "Settings" );
+	QToolButton* button_about = createToolButton( QIcon( ":img/IfcPlusPlus.png" ), "About" );
 	connect( button_zoom, &QToolButton::clicked, m_viewer_widget, &ViewerWidget::zoomToModel );
+	connect( button_area, &QToolButton::toggled, m_viewer_widget, &ViewerWidget::setAreaSelection );
 	connect( button_settings, &QToolButton::clicked, this, [this]()
 	{
 		m_label_about->hide();
@@ -110,19 +126,14 @@ void MainWindow::createViewerOverlays()
 		m_label_about->setVisible( !m_label_about->isVisible() );
 	} );
 
-	m_button_toggle_open_file = new QPushButton();
-	m_button_toggle_open_file->setFixedWidth( 30 );
-	m_button_toggle_open_file->setMinimumHeight( 80 );
-	m_button_toggle_open_file->setSizePolicy( QSizePolicy::Fixed, QSizePolicy::Expanding );
-	connect( m_button_toggle_open_file, &QPushButton::clicked, this, [this]() { setOpenFileWidgetVisible( m_open_file_widget->isHidden() ); } );
-	m_open_file_widget->setFixedHeight( 120 );
-
+	// the buttons are at the border of the 3D view. The column is a bit wider than the cube, so that the panels beside it do not cover the cube
 	QVBoxLayout* button_layout = new QVBoxLayout();
-	button_layout->setContentsMargins( 3, 6, 13, 0 );
-	button_layout->setSpacing( 10 );
-	button_layout->addWidget( button_zoom );
-	button_layout->addWidget( button_settings );
-	button_layout->addWidget( button_about );
+	button_layout->setContentsMargins( 4, NavigationCube::SIZE + 10, NavigationCube::SIZE - 20, 0 );
+	button_layout->setSpacing( 6 );
+	for( QToolButton* button : { m_button_open_file, button_zoom, button_area, button_settings, button_about } )
+	{
+		button_layout->addWidget( button );
+	}
 	button_layout->addStretch( 1 );
 
 	QVBoxLayout* panel_layout = new QVBoxLayout();
@@ -135,33 +146,62 @@ void MainWindow::createViewerOverlays()
 	top_layout->addLayout( button_layout );
 	top_layout->addLayout( panel_layout, 1 );
 
-	QHBoxLayout* bottom_layout = new QHBoxLayout();
-	bottom_layout->setSpacing( 0 );
-	bottom_layout->addWidget( m_button_toggle_open_file );
-	bottom_layout->addWidget( m_open_file_widget, 1 );
-	bottom_layout->addStretch( 0 );
-
 	QVBoxLayout* viewer_layout = new QVBoxLayout( m_viewer_widget );
 	viewer_layout->setContentsMargins( 0, 0, 0, 0 );
 	viewer_layout->addLayout( top_layout, 1 );
-	viewer_layout->addLayout( bottom_layout );
 
-	for( QWidget* widget : { static_cast<QWidget*>( m_settings_widget ), static_cast<QWidget*>( m_label_about ), static_cast<QWidget*>( m_open_file_widget ) } )
+	for( QWidget* widget : { static_cast<QWidget*>( m_settings_widget ), static_cast<QWidget*>( m_label_about ) } )
 	{
 		widget->setAttribute( Qt::WA_NoMousePropagation );		// otherwise the 3D view would get the mouse clicks, too
 	}
 	m_settings_widget->hide();
 	m_label_about->hide();
-	setOpenFileWidgetVisible( true );
+
+	// panels like in Tectonica: loading files in the lower third, and the log at the bottom
+	ViewerOverlay* load_overlay = new ViewerOverlay( m_open_file_widget, m_viewer_widget, []( const QSize& viewer_size, const QSize& size_hint )
+	{
+		const int width = std::min( 560, viewer_size.width()*85/100 );
+		const int height = std::min( size_hint.height(), viewer_size.height() );
+		return QRect( ( viewer_size.width() - width )/2, std::clamp( viewer_size.height()*2/3 - height/2, 0, std::max( 0, viewer_size.height() - height ) ), width, height );
+	} );
+	connect( m_button_open_file, &QToolButton::toggled, load_overlay, &ViewerOverlay::setOpen );
+	const auto log_area = []( const QSize& viewer_size )
+	{
+		const int margin = 12;
+		const int height = std::max( 0, std::min( std::max( 140, viewer_size.height()*35/100 ), viewer_size.height() - 2*margin ) );
+		return QRect( margin, viewer_size.height() - height - margin, std::max( 0, viewer_size.width() - 2*margin ), height );
+	};
+	ViewerOverlay* log_overlay = new ViewerOverlay( m_log, m_viewer_widget, [log_area]( const QSize& viewer_size, const QSize& ) { return log_area( viewer_size ); } );
+	connect( m_log->getButton(), &QToolButton::toggled, log_overlay, &ViewerOverlay::setOpen );
+
+	// while files are loaded: at the bottom, above the log if it is open. It replaces the panel for loading files
+	ViewerOverlay* progress_overlay = new ViewerOverlay( m_open_file_widget->getProgressWidget(), m_viewer_widget, [log_overlay, log_area]( const QSize& viewer_size, const QSize& size_hint )
+	{
+		const int width = std::min( 480, viewer_size.width()*85/100 );
+		const int height = std::min( size_hint.height(), viewer_size.height() );
+		const int bottom = log_overlay->isOpen() ? log_area( viewer_size ).top() - 8 : viewer_size.height() - 12;
+		return QRect( ( viewer_size.width() - width )/2, std::max( 0, bottom - height ), width, height );
+	} );
+	connect( m_open_file_widget, &OpenFileWidget::signalLoading, progress_overlay, &ViewerOverlay::setOpen );
+	connect( m_log->getButton(), &QToolButton::toggled, progress_overlay, [progress_overlay]() { progress_overlay->setOpen( progress_overlay->isOpen() ); } );		// places it again
+	connect( m_open_file_widget, &OpenFileWidget::signalLoading, this, [this]( bool is_loading )
+	{
+		if( is_loading )
+		{
+			m_button_open_file->setChecked( false );
+		}
+	} );
+	m_button_open_file->setChecked( true );
+	m_drop_overlay = new DropOverlay( m_viewer_widget );
 }
 
-QToolButton* MainWindow::createToolButton( const QString& object_name, const QString& icon_path, const QString& status_tip )
+QToolButton* MainWindow::createToolButton( const QIcon& icon, const QString& status_tip )
 {
 	QToolButton* button = new QToolButton();
-	button->setObjectName( object_name );		// see styles.css
-	button->setIcon( QIcon( icon_path ) );
+	button->setObjectName( "ViewerButton" );		// see styles.css
+	button->setIcon( icon );
 	button->setIconSize( QSize( 24, 24 ) );
-	button->setFixedSize( 24, 24 );
+	button->setFixedSize( 32, 32 );
 	button->setStatusTip( status_tip );
 	button->setToolTip( status_tip );
 	return button;
@@ -193,29 +233,71 @@ void MainWindow::createStatusBar()
 		label_coordinates->setText( QString::number( x, 'f', 4 ) + ", " + QString::number( y, 'f', 4 ) + ", " + QString::number( z, 'f', 4 ) );
 	} );
 
-	QProgressBar* progress_bar = new QProgressBar();
-	progress_bar->setRange( 0, 1000 );
-	connect( m_open_file_widget, &OpenFileWidget::signalProgressValue, progress_bar, [progress_bar]( double progress ) { progress_bar->setValue( qRound( 1000*progress ) ); } );
-
 	statusBar()->setStyleSheet( "QStatusBar{ background-color: #83a7b7; }" );
-	statusBar()->addWidget( label_coordinates, 0 );
-	statusBar()->addWidget( progress_bar, 1 );
-	statusBar()->addWidget( new QLabel( " " ), 1 );
+	statusBar()->addWidget( m_log->getButton() );
+	statusBar()->addWidget( label_coordinates, 1 );
 }
 
-void MainWindow::setOpenFileWidgetVisible( bool visible )
+void MainWindow::slotFileLoaded( bool is_appended )
 {
-	m_open_file_widget->setVisible( visible );
-	m_button_toggle_open_file->setText( visible ? "<<" : ">>" );
-}
-
-void MainWindow::slotFileLoaded()
-{
-	m_viewer_widget->zoomToModel();
-	if( m_settings_widget->isAutoHideFileWidget() )
+	if( !is_appended )
 	{
-		setOpenFileWidgetVisible( false );
+		m_viewer_widget->zoomToModel();
 	}
+}
+
+QStringList MainWindow::getDroppedFiles( const QMimeData* mime_data ) const
+{
+	QStringList paths;
+	for( const QUrl& url : mime_data->urls() )
+	{
+		const QString suffix = QFileInfo( url.toLocalFile() ).suffix().toLower();
+		if( url.isLocalFile() && ( suffix == "ifc" || suffix == "ifczip" ) )
+		{
+			paths.append( url.toLocalFile() );
+		}
+	}
+	return paths;
+}
+
+void MainWindow::dragEnterEvent( QDragEnterEvent* event )
+{
+	if( m_open_file_widget->isLoading() || getDroppedFiles( event->mimeData() ).isEmpty() )
+	{
+		return;
+	}
+	event->acceptProposedAction();
+	m_drop_overlay->showAreas( !m_system->getModels().empty() );
+}
+
+//\brief Files can only be dropped into the 3D view, where the areas for replacing and adding are visible
+void MainWindow::dragMoveEvent( QDragMoveEvent* event )
+{
+	const QPoint position = m_drop_overlay->mapFrom( this, event->position().toPoint() );
+	m_drop_overlay->setPosition( position );
+	if( m_drop_overlay->rect().contains( position ) )
+	{
+		event->acceptProposedAction();
+	}
+	else
+	{
+		event->ignore();
+	}
+}
+
+void MainWindow::dragLeaveEvent( QDragLeaveEvent* event )
+{
+	m_drop_overlay->hide();
+	QMainWindow::dragLeaveEvent( event );
+}
+
+void MainWindow::dropEvent( QDropEvent* event )
+{
+	m_drop_overlay->hide();
+	const QStringList paths = getDroppedFiles( event->mimeData() );
+	const bool append = m_drop_overlay->isAppendPosition( m_drop_overlay->mapFrom( this, event->position().toPoint() ) );
+	event->acceptProposedAction();
+	QTimer::singleShot( 0, this, [this, paths, append]() { m_open_file_widget->loadIfcFiles( paths, append ); } );		// the other program does not wait until the files are loaded
 }
 
 void MainWindow::closeEvent( QCloseEvent* event )

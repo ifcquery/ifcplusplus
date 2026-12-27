@@ -20,35 +20,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <ifcpp/model/BuildingException.h>
 #include <ifcpp/model/BuildingObject.h>
-#include <ifcpp/IFC4X3/include/IfcArbitraryClosedProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcArbitraryOpenProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcAxis1Placement.h>
-#include <ifcpp/IFC4X3/include/IfcAxis2Placement3D.h>
-#include <ifcpp/IFC4X3/include/IfcBoolean.h>
-#include <ifcpp/IFC4X3/include/IfcBoundaryCurve.h>
-#include <ifcpp/IFC4X3/include/IfcBoundedCurve.h>
-#include <ifcpp/IFC4X3/include/IfcBSplineSurfaceWithKnots.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPoint.h>
-#include <ifcpp/IFC4X3/include/IfcCurve.h>
-#include <ifcpp/IFC4X3/include/IfcCurveBoundedPlane.h>
-#include <ifcpp/IFC4X3/include/IfcCurveBoundedSurface.h>
-#include <ifcpp/IFC4X3/include/IfcCylindricalSurface.h>
-#include <ifcpp/IFC4X3/include/IfcDirection.h>
-#include <ifcpp/IFC4X3/include/IfcFace.h>
-#include <ifcpp/IFC4X3/include/IfcFaceBound.h>
-#include <ifcpp/IFC4X3/include/IfcFaceSurface.h>
-#include <ifcpp/IFC4X3/include/IfcInteger.h>
-#include <ifcpp/IFC4X3/include/IfcLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcLoop.h>
-#include <ifcpp/IFC4X3/include/IfcParameterValue.h>
-#include <ifcpp/IFC4X3/include/IfcPlane.h>
-#include <ifcpp/IFC4X3/include/IfcPositiveLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcRationalBSplineSurfaceWithKnots.h>
-#include <ifcpp/IFC4X3/include/IfcRectangularTrimmedSurface.h>
-#include <ifcpp/IFC4X3/include/IfcSphericalSurface.h>
-#include <ifcpp/IFC4X3/include/IfcSurfaceOfLinearExtrusion.h>
-#include <ifcpp/IFC4X3/include/IfcSurfaceOfRevolution.h>
-#include <ifcpp/IFC4X3/include/IfcToroidalSurface.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 #include "FaceBuilder.h"
 #include "FaceConverter.h"
@@ -63,6 +35,7 @@ using namespace IFC4X3;
 namespace
 {
 	constexpr int NUM_PROFILE_VERTICES_PER_CIRCLE = 128;	// for the profiles of curved surfaces
+	constexpr double MIN_CURVE_ANGLE = 1e-3;				// a border with a lower angle is a straight line
 
 	void addClosedPolyline(const std::vector<vec3>& points, shared_ptr<ItemShapeData>& item_data)
 	{
@@ -107,6 +80,82 @@ namespace
 			maxDistance = std::max(maxDistance, (surface.getPoint(parameters) - point).length());
 		}
 		return maxDistance;
+	}
+
+	/// Positions of the points on the border of a surface, with the resolution of the surface. All corners of a polyline are included
+	std::vector<double> getBorderPositions(const SurfaceMapping::Direction& direction)
+	{
+		const double begin = direction.parameters.front();
+		const double end = direction.parameters.back();
+		const double angle = direction.getTotalAngle();
+		const int numIntervals = angle > MIN_CURVE_ANGLE ? std::max(static_cast<int>(std::ceil(angle / direction.maxAngle - 0.01)), direction.minNumIntervals) : 1;
+		std::vector<double> candidates;
+		for (int ii = 1; ii < numIntervals; ++ii)
+		{
+			candidates.push_back(direction.getParameter(direction.angles.front() + angle * ii / numIntervals));
+		}
+		for (size_t ii = 1; ii < direction.parameters.size(); ++ii)
+		{
+			if (direction.parameters[ii] == direction.parameters[ii - 1])
+			{
+				candidates.push_back(direction.parameters[ii]);
+			}
+		}
+		std::sort(candidates.begin(), candidates.end());
+
+		const double minDistance = 1e-4 * (end - begin);
+		std::vector<double> positions(1, begin);
+		for (const double position : candidates)
+		{
+			if (position - positions.back() > minDistance && end - position > minDistance)
+			{
+				positions.push_back(position);
+			}
+		}
+		positions.push_back(end);
+		return positions;
+	}
+
+	/// The border of a surface as loops, counter clockwise if they are seen from the side of the surface normal. A surface that is closed in one direction has one loop at each end that is not a pole
+	std::vector<std::vector<vec3> > getBorderLoops(const SurfaceMapping& surface)
+	{
+		const std::vector<double> positions[2] = { getBorderPositions(surface.getDirection(0)), getBorderPositions(surface.getDirection(1)) };
+		std::vector<std::vector<vec3> > loops;
+		std::vector<vec3> loop;
+		for (int side = 0; side < 4; ++side)
+		{
+			// lower side, right side, upper side, left side
+			const int axis = side % 2;
+			const std::vector<double>& line = positions[axis];
+			vec2 parameters;
+			parameters[1 - axis] = side == 0 || side == 3 ? positions[1 - axis].front() : positions[1 - axis].back();
+			if (surface.getDirection(1 - axis).period > 0)
+			{
+				continue;	// both sides are connected
+			}
+			for (size_t ii = 0; ii + 1 < line.size(); ++ii)
+			{
+				parameters[axis] = side < 2 ? line[ii] : line[line.size() - 1 - ii];
+				loop.push_back(surface.getPoint(parameters));
+			}
+			if (surface.getDirection(axis).period > 0)
+			{
+				loops.push_back(loop);
+				loop.clear();
+			}
+		}
+		if (!loop.empty())
+		{
+			loops.push_back(loop);
+		}
+		if (surface.isMirrored())
+		{
+			for (std::vector<vec3>& borderLoop : loops)
+			{
+				std::reverse(borderLoop.begin(), borderLoop.end());
+			}
+		}
+		return loops;
 	}
 }
 
@@ -164,8 +213,53 @@ void FaceConverter::convertIfcSurface(const shared_ptr<IfcSurface>& surface, sha
 		convertSweptSurface(dynamic_pointer_cast<IfcSweptSurface>(surface), item_data);
 		break;
 	default:
-		messageCallback("Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, surface.get());
+		if (!convertUnboundedSurface(surface, item_data))
+		{
+			messageCallback("Unhandled IFC Representation", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, surface.get());
+		}
 	}
+}
+
+/// \brief convertUnboundedSurface: converts a complete ball, torus or B-spline surface. Returns false if the surface is not supported or not valid
+bool FaceConverter::convertUnboundedSurface(const shared_ptr<IfcSurface>& surface, shared_ptr<ItemShapeData>& item_data)
+{
+	std::unique_ptr<SurfaceMapping> mapping;
+	if (const IfcBSplineSurface* spline = fastDynamicCast<IfcBSplineSurface>(surface.get()))
+	{
+		// it can be plane too
+		bool isNotUsable = false;
+		mapping = createSplineMapping(*spline, false, isNotUsable);
+		if (mapping)
+		{
+			mapping->setResolution(*m_geom_settings);
+		}
+	}
+	else
+	{
+		mapping = createSurfaceMapping(surface, {});
+	}
+	if (!mapping)
+	{
+		return false;
+	}
+
+	const GeomProcessingParams params(m_geom_settings, surface.get(), this);
+	PolyInputCache3D mesh(params.epsMergePoints);
+	FaceBuilder faceBuilder(mesh);
+	if (!faceBuilder.createCompleteFace(*mapping))
+	{
+		// the surface has a border
+		for (const std::vector<vec3>& loop : getBorderLoops(*mapping))
+		{
+			faceBuilder.addLoop(loop);
+		}
+		if (!faceBuilder.createFace(false, mapping.get()))
+		{
+			return false;
+		}
+	}
+	item_data->addOpenPolyhedron(mesh.m_poly_data, params);
+	return true;
 }
 
 /// \brief addUnlimitedSurface: a plane is represented by a big rectangle, a cylinder by a circle
@@ -285,7 +379,7 @@ void FaceConverter::convertRectangularTrimmedSurface(IfcRectangularTrimmedSurfac
 		{
 			openingAngle += 2.0 * M_PI;
 		}
-		const int numSegments = std::max(m_geom_settings->getMinNumVerticesPerArc(), static_cast<int>(m_geom_settings->getNumVerticesPerCircleWithRadius(radius) * openingAngle / (2.0 * M_PI)));
+		const int numSegments = m_curve_converter->getNumArcPoints(radius, openingAngle) - 1;	// the same as for a curve, so that the points of adjacent edges are equal
 		for (const vec3& point : getArcPoints(radius, startAngle, openingAngle / numSegments, numSegments + 1, carve::math::Matrix()))
 		{
 			line.push_back(carve::geom::VECTOR(point.x, point.y));
@@ -359,7 +453,7 @@ void FaceConverter::getAxis(const IfcSurfaceOfRevolution& surface, vec3& locatio
 	}
 }
 
-std::unique_ptr<SurfaceMapping> FaceConverter::createSurfaceMapping(const shared_ptr<IfcSurface>& surface, const std::vector<vec3>& boundary)
+std::unique_ptr<SurfaceMapping> FaceConverter::createSurfaceMapping(const shared_ptr<IfcSurface>& surface, const std::vector<vec3>& boundary, bool* isNotUsable)
 {
 	if (!surface || surface->classID() == IFCPLANE)
 	{
@@ -368,6 +462,7 @@ std::unique_ptr<SurfaceMapping> FaceConverter::createSurfaceMapping(const shared
 	const double lengthFactor = m_unit_converter->getLengthInMeterFactor();
 	const auto getLength = [lengthFactor](const shared_ptr<IfcPositiveLengthMeasure>& length) { return length ? length->m_value * lengthFactor : 0.0; };
 	std::unique_ptr<SurfaceMapping> mapping;
+	bool isInvalid = false;
 	if (const IfcElementarySurface* elementarySurface = fastDynamicCast<IfcElementarySurface>(surface.get()))
 	{
 		// the profile is in the xz plane
@@ -405,24 +500,44 @@ std::unique_ptr<SurfaceMapping> FaceConverter::createSurfaceMapping(const shared
 		}
 		const vec3 location = position * carve::geom::VECTOR(0, 0, 0);
 		mapping = SurfaceMapping::createRevolution(location, position * carve::geom::VECTOR(0, 0, 1) - location, profile);
+		isInvalid = !mapping;
 	}
 	else if (const IfcSweptSurface* sweptSurface = fastDynamicCast<IfcSweptSurface>(surface.get()))
 	{
-		mapping = createSweptSurfaceMapping(*sweptSurface, boundary);
+		mapping = createSweptSurfaceMapping(*sweptSurface, boundary, isInvalid);
 	}
 	else if (const IfcBSplineSurface* spline = fastDynamicCast<IfcBSplineSurface>(surface.get()))
 	{
-		mapping = createSplineMapping(*spline);
+		mapping = createSplineMapping(*spline, true, isInvalid);
+	}
+	else if (const IfcRectangularTrimmedSurface* trimmedSurface = fastDynamicCast<IfcRectangularTrimmedSurface>(surface.get()))
+	{
+		// the boundary is inside of the limits, so they are not relevant
+		const RecursionGuard recursionGuard("Surface contains itself");
+		return createSurfaceMapping(trimmedSurface->m_BasisSurface, boundary, isNotUsable);
+	}
+	else if (const IfcCurveBoundedSurface* boundedSurface = fastDynamicCast<IfcCurveBoundedSurface>(surface.get()))
+	{
+		const RecursionGuard recursionGuard("Surface contains itself");
+		return createSurfaceMapping(boundedSurface->m_BasisSurface, boundary, isNotUsable);
+	}
+	else
+	{
+		isInvalid = surface->classID() != IFCCURVEBOUNDEDPLANE;
 	}
 
 	if (mapping)
 	{
 		mapping->setResolution(*m_geom_settings);
 	}
+	if (isInvalid && isNotUsable)
+	{
+		*isNotUsable = true;
+	}
 	return mapping;
 }
 
-std::unique_ptr<SurfaceMapping> FaceConverter::createSweptSurfaceMapping(const IfcSweptSurface& surface, const std::vector<vec3>& boundary)
+std::unique_ptr<SurfaceMapping> FaceConverter::createSweptSurfaceMapping(const IfcSweptSurface& surface, const std::vector<vec3>& boundary, bool& isNotUsable)
 {
 	// The curve should be in the xy plane, but Revit writes curves with three coordinates
 	std::vector<vec3> profile;
@@ -441,6 +556,7 @@ std::unique_ptr<SurfaceMapping> FaceConverter::createSweptSurfaceMapping(const I
 		ProfileConverter(m_surface_curve_converter).convertIfcProfileDef(surface.m_SweptCurve, parts);
 		if (parts.size() != 1 || parts[0].size() != 1)
 		{
+			isNotUsable = true;
 			return nullptr;
 		}
 		for (const vec2& point : parts[0][0])
@@ -477,6 +593,8 @@ std::unique_ptr<SurfaceMapping> FaceConverter::createSweptSurfaceMapping(const I
 	};
 	const carve::math::Matrix position = getPosition(surface.m_Position);
 	std::unique_ptr<SurfaceMapping> mapping = createMapping(position);
+	// an extruded line is a valid surface, but it is not curved
+	isNotUsable = !mapping && (profile.size() < 2 || surface.classID() != IFCSURFACEOFLINEAREXTRUSION);
 	if (mapping && profile.front().length2() > 0 && (profile.front() - carve::geom::VECTOR(position._41, position._42, position._43)).length() < 1e-9)
 	{
 		// The profile curves of ruled faces from Revit are not relative to the position, it only contains the first point of the curve
@@ -489,8 +607,9 @@ std::unique_ptr<SurfaceMapping> FaceConverter::createSweptSurfaceMapping(const I
 	return mapping;
 }
 
-std::unique_ptr<SurfaceMapping> FaceConverter::createSplineMapping(const IfcBSplineSurface& surface) const
+std::unique_ptr<SurfaceMapping> FaceConverter::createSplineMapping(const IfcBSplineSurface& surface, bool isCurvedOnly, bool& isNotUsable) const
 {
+	isNotUsable = true;
 	SurfaceMapping::SplineSurface spline;
 	if (!surface.m_UDegree || !surface.m_VDegree)
 	{
@@ -499,6 +618,11 @@ std::unique_ptr<SurfaceMapping> FaceConverter::createSplineMapping(const IfcBSpl
 	spline.degrees[0] = surface.m_UDegree->m_value;
 	spline.degrees[1] = surface.m_VDegree->m_value;
 	m_curve_converter->getPointConverter()->convertIfcCartesianPointVector2D(surface.m_ControlPointsList, spline.points);
+	const auto isDegreeValid = [&spline](int degree) { return degree > 0 && static_cast<size_t>(degree) < spline.points.size(); };
+	if (!isDegreeValid(spline.degrees[0]) || !isDegreeValid(spline.degrees[1]))
+	{
+		return nullptr;		// getKnots would create a huge number of knots
+	}
 	if (const IfcBSplineSurfaceWithKnots* surfaceWithKnots = fastDynamicCast<const IfcBSplineSurfaceWithKnots>(&surface))
 	{
 		spline.knots[0] = SplineConverter::getKnots(surfaceWithKnots->m_UKnots, surfaceWithKnots->m_UMultiplicities, spline.points.size() + spline.degrees[0] + 1);
@@ -516,14 +640,16 @@ std::unique_ptr<SurfaceMapping> FaceConverter::createSplineMapping(const IfcBSpl
 			spline.weights.insert(spline.weights.end(), weights.begin(), weights.end());
 		}
 	}
-	return SurfaceMapping::createSpline(spline);
+	isNotUsable = !spline.isValid();
+	return SurfaceMapping::createSpline(spline, isCurvedOnly);
 }
 
 /// \brief convertIfcFace: adds a face to the mesh. Returns false if it has no valid boundary
-bool FaceConverter::convertIfcFace(const IfcFace& face, FaceBuilder& faceBuilder)
+/// \param loop: temporary data. The memory is used again for the next face
+/// \param isSurfaceNotUsable: set to true if the surface of the face is not supported or not valid
+bool FaceConverter::convertIfcFace(const IfcFace& face, FaceBuilder& faceBuilder, std::vector<vec3>& loop, bool& isSurfaceNotUsable)
 {
 	const IfcFaceSurface* faceSurface = fastDynamicCast<const IfcFaceSurface>(&face);
-	std::vector<vec3> loop;
 	std::vector<vec3> surfacePoints;
 	bool isComplete = faceSurface && !face.m_Bounds.empty();
 	for (const shared_ptr<IfcFaceBound>& bound : face.m_Bounds)
@@ -546,17 +672,17 @@ bool FaceConverter::convertIfcFace(const IfcFace& face, FaceBuilder& faceBuilder
 	}
 	if (!faceSurface)
 	{
-		return faceBuilder.createFace();
+		return faceBuilder.createFace(false, nullptr, true, true);
 	}
 
-	const std::unique_ptr<SurfaceMapping> surface = createSurfaceMapping(faceSurface->m_FaceSurface, surfacePoints);
+	const std::unique_ptr<SurfaceMapping> surface = createSurfaceMapping(faceSurface->m_FaceSurface, surfacePoints, &isSurfaceNotUsable);
 	const bool isSameSense = !faceSurface->m_SameSense || faceSurface->m_SameSense->m_value;
 	if (isComplete && surface)
 	{
 		// a single point is the boundary of a complete ball or torus
 		return faceBuilder.createCompleteFace(*surface, isSameSense);
 	}
-	return faceBuilder.createFace(false, surface.get(), isSameSense);
+	return faceBuilder.createFace(false, surface.get(), isSameSense, true);
 }
 
 void FaceConverter::convertIfcFaceList(const std::vector<shared_ptr<IfcFace> >& vec_faces, shared_ptr<ItemShapeData> item_data, ShellType st)
@@ -565,6 +691,8 @@ void FaceConverter::convertIfcFaceList(const std::vector<shared_ptr<IfcFace> >& 
 	PolyInputCache3D mesh(params.epsMergePoints);
 	FaceBuilder faceBuilder(mesh);
 	BuildingEntity* approximatedFace = nullptr;
+	BuildingEntity* faceWithoutSurface = nullptr;
+	std::vector<vec3> loop;
 	for (const shared_ptr<IfcFace>& face : vec_faces)
 	{
 		if (!face)
@@ -574,13 +702,18 @@ void FaceConverter::convertIfcFaceList(const std::vector<shared_ptr<IfcFace> >& 
 		params.ifc_entity = face.get();
 		try
 		{
-			if (!convertIfcFace(*face, faceBuilder))
+			bool isSurfaceNotUsable = false;
+			if (!convertIfcFace(*face, faceBuilder, loop, isSurfaceNotUsable))
 			{
 				messageCallback("Face has no valid boundary", StatusCallback::MESSAGE_TYPE_MINOR_WARNING, __FUNC__, params.ifc_entity);
 			}
 			else if (!faceBuilder.isOnSurface() && !approximatedFace)
 			{
 				approximatedFace = face.get();
+			}
+			if (isSurfaceNotUsable && !faceWithoutSurface)
+			{
+				faceWithoutSurface = face.get();
 			}
 		}
 		catch (const std::exception& e)
@@ -593,6 +726,10 @@ void FaceConverter::convertIfcFaceList(const std::vector<shared_ptr<IfcFace> >& 
 	if (approximatedFace)
 	{
 		messageCallback("The boundary of at least one face is not on its surface. It is approximated by triangles between the points of the boundary", StatusCallback::MESSAGE_TYPE_MINOR_WARNING, __FUNC__, approximatedFace);
+	}
+	if (faceWithoutSurface)
+	{
+		messageCallback("The surface of at least one face is not supported or not valid. It is approximated by triangles between the points of the boundary", StatusCallback::MESSAGE_TYPE_MINOR_WARNING, __FUNC__, faceWithoutSurface);
 	}
 
 	switch (st)

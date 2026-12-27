@@ -37,6 +37,11 @@ static std::string getHeader( BuildingModel& model )
 	{
 		header.replace( schema_begin, schema_end - schema_begin, "FILE_SCHEMA(('" + model.getFileSchemaName() + "'))" );
 	}
+	else
+	{
+		// a file without schema can not be read by most programs
+		header.insert( std::min( header.rfind( "ENDSEC" ), header.size() ), "FILE_SCHEMA(('" + model.getFileSchemaName() + "'));\n" );
+	}
 	return header;
 }
 
@@ -70,18 +75,51 @@ void WriterSTEP::writeModelToStream( std::ostream& stream, shared_ptr<BuildingMo
 	}
 
 	// Convert the entities to text in parallel. Only a limited number of chunks is converted at the same time, so that it is not necessary to keep the complete text in memory
+	// While the chunks are converted, another thread writes the previous chunks into the stream
 	const size_t num_entities_per_chunk = 500;
 	const size_t num_chunks = 256;
 	std::vector<StepStream> chunks( std::min( num_chunks, entities.size()/num_entities_per_chunk + 1 ) );
-	ParallelProgress progress( *this, "parse", 0.1, 0.9, entities.size() );
-	for( size_t entities_begin = 0; entities_begin < entities.size(); entities_begin += chunks.size()*num_entities_per_chunk )
+	std::vector<StepStream> previous_chunks( chunks.size() );
+	if( model->hasRemovedEntities() )
 	{
-		parallelFor( chunks.size(), 1, [&]( size_t chunk_index )
+		for( size_t ii = 0; ii < chunks.size(); ++ii )
+		{
+			chunks[ii].m_map_entities = &model->getMapIfcEntities();
+			previous_chunks[ii].m_map_entities = &model->getMapIfcEntities();
+		}
+	}
+	const auto writePreviousChunks = [&]()
+		{
+			const size_t max_unused_memory = 4*1024*1024;
+			for( StepStream& chunk : previous_chunks )
 			{
-				const size_t begin = std::min( entities_begin + chunk_index*num_entities_per_chunk, entities.size() );
-				const size_t end = std::min( begin + num_entities_per_chunk, entities.size() );
-				StepStream& chunk = chunks[chunk_index];
+				stream.write( chunk.m_buffer.data(), chunk.m_buffer.size() );
 				chunk.m_buffer.clear();
+				if( chunk.m_buffer.capacity() > max_unused_memory )
+				{
+					chunk.m_buffer = std::string();
+				}
+			}
+		};
+
+	ParallelProgress progress( *this, "parse", 0.1, 0.9, entities.size() );
+	for( size_t entities_begin = 0; entities_begin < entities.size() && stream; entities_begin += chunks.size()*num_entities_per_chunk )
+	{
+		if( isCanceled() )
+		{
+			canceledCallback();
+			return;
+		}
+		parallelFor( chunks.size() + 1, 1, [&]( size_t item )
+			{
+				if( item == 0 )
+				{
+					writePreviousChunks();
+					return;
+				}
+				const size_t begin = std::min( entities_begin + ( item - 1 )*num_entities_per_chunk, entities.size() );
+				const size_t end = std::min( begin + num_entities_per_chunk, entities.size() );
+				StepStream& chunk = chunks[item - 1];
 				for( size_t ii = begin; ii < end; ++ii )
 				{
 					entities[ii].second->writeStepLine( chunk, m_writeNumberPrecision );
@@ -89,14 +127,22 @@ void WriterSTEP::writeModelToStream( std::ostream& stream, shared_ptr<BuildingMo
 				}
 				progress.add( end - begin );
 			} );
+		chunks.swap( previous_chunks );
+	}
+	writePreviousChunks();
 
-		for( const StepStream& chunk : chunks )
-		{
-			stream.write( chunk.m_buffer.data(), chunk.m_buffer.size() );
-		}
+	size_t num_invalid_references = 0;
+	for( size_t ii = 0; ii < chunks.size(); ++ii )
+	{
+		num_invalid_references += chunks[ii].m_num_invalid_references + previous_chunks[ii].m_num_invalid_references;
+	}
+	if( num_invalid_references > 0 )
+	{
+		messageCallback( std::to_string( num_invalid_references ) + " references to entities that are not in the model have been written as $", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__ );
 	}
 
 	stream << "ENDSEC;\n" << "END-ISO-10303-21;\n";
+	stream.flush();		// otherwise, an error could occur later when the stream is closed, for example if the disk is full
 	if( !stream )
 	{
 		messageCallback( "Could not write the complete model", StatusCallback::MESSAGE_TYPE_ERROR, __FUNC__ );

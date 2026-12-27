@@ -109,21 +109,24 @@ namespace
 		box.extend(other.pos + other.extent);
 	}
 
-	void computeItemBox(const ItemShapeData& item, AxisAlignedBox& box, std::unordered_set<ItemShapeData*>& setVisited)
+	/// \param parentTransform: can be null
+	void computeItemBox(const ItemShapeData& item, const carve::math::Matrix* parentTransform, AxisAlignedBox& box, std::unordered_set<ItemShapeData*>& setVisited)
 	{
+		carve::math::Matrix combined;
+		const carve::math::Matrix* transform = item.m_transform ? item.m_transform.get() : parentTransform;
+		if (item.m_transform && parentTransform)
+		{
+			combined = *parentTransform * *item.m_transform;
+			transform = &combined;
+		}
+		const auto extend = [&box, transform](const vec3& point) { box.extend(transform ? *transform * point : point); };
 		for (const shared_ptr<carve::input::VertexData>& vertexData : item.m_vertex_points)
 		{
-			for (const vec3& point : vertexData->points)
-			{
-				box.extend(point);
-			}
+			std::for_each(vertexData->points.begin(), vertexData->points.end(), extend);
 		}
 		for (const shared_ptr<carve::input::PolylineSetData>& polyline : item.m_polylines)
 		{
-			for (const vec3& point : polyline->points)
-			{
-				box.extend(point);
-			}
+			std::for_each(polyline->points.begin(), polyline->points.end(), extend);
 		}
 		for (const std::vector<shared_ptr<MeshSet3> >* meshsets : { &item.m_meshsets_open, &item.m_meshsets })
 		{
@@ -131,20 +134,30 @@ namespace
 			{
 				if (meshset && meshset->meshes.size() > 0)
 				{
-					extendBox(box, meshset->getAABB());
+					if (transform)
+					{
+						for (const carve::mesh::Vertex<3>& vertex : meshset->vertex_storage)
+						{
+							extend(vertex.v);
+						}
+					}
+					else
+					{
+						extendBox(box, meshset->getAABB());
+					}
 				}
 			}
 		}
 		for (const shared_ptr<TextItemData>& text : item.m_text_literals)
 		{
 			const carve::math::Matrix& mat = text->m_text_position;
-			box.extend(carve::geom::VECTOR(mat._41, mat._42, mat._43));
+			extend(carve::geom::VECTOR(mat._41, mat._42, mat._43));
 		}
 		for (const shared_ptr<ItemShapeData>& child : item.m_child_items)
 		{
 			if (setVisited.insert(child.get()).second)
 			{
-				computeItemBox(*child, box, setVisited);
+				computeItemBox(*child, transform, box, setVisited);
 			}
 		}
 	}
@@ -274,6 +287,11 @@ void ItemShapeData::applyTransformToItem(const carve::math::Matrix& mat, double 
 	{
 		return;
 	}
+	if (m_transform)
+	{
+		m_transform = std::make_shared<const carve::math::Matrix>(mat * *m_transform);
+		return;
+	}
 
 	for (shared_ptr<carve::input::VertexData>& vertexData : m_vertex_points)
 	{
@@ -321,8 +339,22 @@ void ItemShapeData::applyTransformToItem(const carve::math::Matrix& mat, double 
 	}
 }
 
+void ItemShapeData::bakeTransform(double eps)
+{
+	for (const shared_ptr<ItemShapeData>& child : m_child_items)
+	{
+		child->bakeTransform(eps);
+	}
+	if (const shared_ptr<const carve::math::Matrix> transform = std::move(m_transform))
+	{
+		m_transform.reset();
+		applyTransformToItem(*transform, eps, true);
+	}
+}
+
 void ItemShapeData::clearItemMeshGeometry()
 {
+	m_transform.reset();
 	m_meshsets.clear();
 	m_meshsets_open.clear();
 	m_text_literals.clear();
@@ -346,6 +378,7 @@ void ItemShapeData::releaseIfcObjects()
 
 void ItemShapeData::getAllMeshPoints(std::vector<vec3>& points) const
 {
+	const size_t firstPoint = points.size();
 	for (const shared_ptr<carve::input::VertexData>& vertexData : m_vertex_points)
 	{
 		points.insert(points.end(), vertexData->points.begin(), vertexData->points.end());
@@ -371,6 +404,10 @@ void ItemShapeData::getAllMeshPoints(std::vector<vec3>& points) const
 	{
 		child->getAllMeshPoints(points);
 	}
+	if (m_transform)
+	{
+		std::transform(points.begin() + firstPoint, points.end(), points.begin() + firstPoint, [this](const vec3& point) { return *m_transform * point; });
+	}
 }
 
 /// \brief computeItemBoundingBox: enlarges the box, so that the item and its child items are inside
@@ -381,7 +418,7 @@ void ItemShapeData::computeItemBoundingBox(carve::geom::aabb<3>& bbox, std::unor
 	{
 		extendBox(box, bbox);
 	}
-	computeItemBox(*this, box, setVisited);
+	computeItemBox(*this, nullptr, box, setVisited);
 	if (!box.isEmpty())
 	{
 		const vec3 min = carve::geom::VECTOR(box.min[0], box.min[1], box.min[2]);

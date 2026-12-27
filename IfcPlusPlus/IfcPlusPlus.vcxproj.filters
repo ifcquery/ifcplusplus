@@ -1,6 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="authoring">
+      <UniqueIdentifier>{3b0c7a52-5a0e-5c0f-9a3d-6f2f1b7f0a41}</UniqueIdentifier>
+    </Filter>
     <Filter Include="external">
       <UniqueIdentifier>{494013b7-f7f0-5045-95a6-baef9e2a611c}</UniqueIdentifier>
     </Filter>
@@ -30,14 +33,32 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\ifcpp\IFC4X3\Entities.cpp">
+      <Filter>IFC4X3</Filter>
+    </ClCompile>
     <ClCompile Include="src\ifcpp\IFC4X3\EntityFactory.cpp">
+      <Filter>IFC4X3</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\IFC4X3\SchemaRules.cpp">
       <Filter>IFC4X3</Filter>
     </ClCompile>
     <ClCompile Include="src\ifcpp\IFC4X3\TypeFactory.cpp">
       <Filter>IFC4X3</Filter>
     </ClCompile>
+    <ClCompile Include="src\ifcpp\IFC4X3\Types.cpp">
+      <Filter>IFC4X3</Filter>
+    </ClCompile>
     <ClCompile Include="src\ifcpp\model\AttributeObject.cpp">
       <Filter>model</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\authoring\Author.cpp">
+      <Filter>authoring</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\authoring\Geometry.cpp">
+      <Filter>authoring</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\authoring\Sections.cpp">
+      <Filter>authoring</Filter>
     </ClCompile>
     <ClCompile Include="src\ifcpp\model\BuildingGuid.cpp">
       <Filter>model</Filter>
@@ -49,6 +70,9 @@
       <Filter>model</Filter>
     </ClCompile>
     <ClCompile Include="src\ifcpp\model\ParallelLoop.cpp">
+      <Filter>model</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\model\SchemaCheck.cpp">
       <Filter>model</Filter>
     </ClCompile>
     <ClCompile Include="src\ifcpp\model\StepObjectAllocator.cpp">
@@ -82,6 +106,9 @@
       <Filter>geometry</Filter>
     </ClCompile>
     <ClCompile Include="src\ifcpp\geometry\CSG_Adapter.cpp">
+      <Filter>geometry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ifcpp\geometry\ClashCheck.cpp">
       <Filter>geometry</Filter>
     </ClCompile>
     <ClCompile Include="src\ifcpp\geometry\CurveConverter.cpp">
@@ -170,10 +197,19 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\ifcpp\IFC4X3\Entities.h">
+      <Filter>IFC4X3</Filter>
+    </ClInclude>
     <ClInclude Include="src\ifcpp\IFC4X3\EntityFactory.h">
       <Filter>IFC4X3</Filter>
     </ClInclude>
+    <ClInclude Include="src\ifcpp\IFC4X3\SchemaRules.h">
+      <Filter>IFC4X3</Filter>
+    </ClInclude>
     <ClInclude Include="src\ifcpp\IFC4X3\TypeFactory.h">
+      <Filter>IFC4X3</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\IFC4X3\Types.h">
       <Filter>IFC4X3</Filter>
     </ClInclude>
     <ClInclude Include="src\ifcpp\geometry\AlignmentCurve.h">
@@ -186,6 +222,9 @@
       <Filter>geometry</Filter>
     </ClInclude>
     <ClInclude Include="src\ifcpp\geometry\CSG_Adapter.h">
+      <Filter>geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\geometry\ClashCheck.h">
       <Filter>geometry</Filter>
     </ClInclude>
     <ClInclude Include="src\ifcpp\geometry\CurveConverter.h">
@@ -287,6 +326,18 @@
     <ClInclude Include="src\ifcpp\model\BuildingException.h">
       <Filter>model</Filter>
     </ClInclude>
+    <ClInclude Include="src\ifcpp\authoring\Author.h">
+      <Filter>authoring</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\authoring\Geometry.h">
+      <Filter>authoring</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\authoring\Kinds.def">
+      <Filter>authoring</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\authoring\Sections.h">
+      <Filter>authoring</Filter>
+    </ClInclude>
     <ClInclude Include="src\ifcpp\model\BuildingGuid.h">
       <Filter>model</Filter>
     </ClInclude>
@@ -309,6 +360,12 @@
       <Filter>model</Filter>
     </ClInclude>
     <ClInclude Include="src\ifcpp\model\ParallelLoop.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\AttributeChecker.h">
+      <Filter>model</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ifcpp\model\SchemaCheck.h">
       <Filter>model</Filter>
     </ClInclude>
     <ClInclude Include="src\ifcpp\model\ParallelProgress.h">

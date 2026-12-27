@@ -44,7 +44,8 @@ public:
 	/// separate parts of a plane face. The orientation of the outer boundary defines the normal vector. Returns false if the face has no valid loop.
 	/// \param surface: surface of the face if it is curved. Without it, or if the loops don't fit to the surface, a curved face is approximated by triangles between the points of the boundary
 	/// \param isSameSense: false if the loops are defined in relation to the opposite direction of the surface normal
-	bool createFace(bool isReversed = false, const SurfaceMapping* surface = nullptr, bool isSameSense = true);
+	/// \param isRounded: true if the coordinates can be rounded. Then a face that is nearly plane can have separate parts too. Otherwise, all loops of a face that is not plane belong together
+	bool createFace(bool isReversed = false, const SurfaceMapping* surface = nullptr, bool isSameSense = true, bool isRounded = false);
 
 	/// Adds a complete surface without a boundary, for example a ball. Returns false if the surface has a border
 	bool createCompleteFace(const SurfaceMapping& surface, bool isSameSense = true);

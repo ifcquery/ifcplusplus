@@ -54,5 +54,6 @@ public:
 private:
 	size_t readHeader( std::string_view content, BuildingModel& model );
 	void readData( std::string_view data, BuildingModel& model );
+	void readDataOrClear( std::string_view data, BuildingModel& model );
 	bool isReadingCanceled( BuildingModel& model );
 };

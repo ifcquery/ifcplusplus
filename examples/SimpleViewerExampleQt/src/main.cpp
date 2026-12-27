@@ -42,7 +42,7 @@ public:
 	}
 };
 
-//\brief The path of an IFC file can be given as argument
+//\brief The paths of IFC files can be given as arguments
 int main( int argc, char* argv[] )
 {
 	IfcPlusPlusApplication app( argc, argv );
@@ -57,7 +57,7 @@ int main( int argc, char* argv[] )
 	const QStringList arguments = QCoreApplication::arguments();
 	if( arguments.size() > 1 )
 	{
-		window.getOpenFileWidget()->loadIfcFile( arguments[1] );
+		window.getOpenFileWidget()->loadIfcFiles( arguments.mid( 1 ), false );
 	}
 	return app.exec();
 }

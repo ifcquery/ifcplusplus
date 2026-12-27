@@ -54,7 +54,7 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <WarningLevel>Level4</WarningLevel>
-      <AdditionalIncludeDirectories>src;$(OSG_DIR)\include;$(OSG_DIR)\build\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <TreatAngleIncludeAsExternal>true</TreatAngleIncludeAsExternal>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
       <DebugInformationFormat Condition="'$(Configuration)'!='Release'">ProgramDatabase</DebugInformationFormat>
@@ -64,9 +64,6 @@
       <SubSystem Condition="'$(Configuration)'=='Release'">Windows</SubSystem>
       <SubSystem Condition="'$(Configuration)'!='Release'">Console</SubSystem>
       <GenerateDebugInformation Condition="'$(Configuration)'=='Release'">false</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(OSG_DIR)\lib;$(OSG_DIR)\build\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies Condition="'$(Configuration)'=='Debug'">osgd.lib;osgDBd.lib;osgGAd.lib;osgTextd.lib;osgUtild.lib;osgViewerd.lib;OpenThreadsd.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalDependencies Condition="'$(Configuration)'!='Debug'">osg.lib;osgDB.lib;osgGA.lib;osgText.lib;osgUtil.lib;osgViewer.lib;OpenThreads.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -74,13 +71,22 @@
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\ModelLoader.cpp" />
     <ClCompile Include="src\cmd\CmdRemoveSelectedObjects.cpp" />
+    <ClCompile Include="src\gui\DropOverlay.cpp" />
     <ClCompile Include="src\gui\EntityAttributeWidget.cpp" />
     <ClCompile Include="src\gui\IfcTreeWidget.cpp" />
+    <ClCompile Include="src\gui\LogWidget.cpp" />
     <ClCompile Include="src\gui\MainWindow.cpp" />
     <ClCompile Include="src\gui\OpenFileWidget.cpp" />
     <ClCompile Include="src\gui\SettingsWidget.cpp" />
+    <ClCompile Include="src\gui\ViewerOverlay.cpp" />
     <ClCompile Include="src\viewer\IntersectionHandler.cpp" />
+    <ClCompile Include="src\viewer\MarkerBuilder.cpp" />
+    <ClCompile Include="src\viewer\NavigationCube.cpp" />
     <ClCompile Include="src\viewer\Orbit3DManipulator.cpp" />
+    <ClCompile Include="src\viewer\PolygonFill.cpp" />
+    <ClCompile Include="src\viewer\Renderer.cpp" />
+    <ClCompile Include="src\viewer\SceneBuilder.cpp" />
+    <ClCompile Include="src\viewer\TextGeometry.cpp" />
     <ClCompile Include="src\viewer\ViewController.cpp" />
     <ClCompile Include="src\viewer\ViewerWidget.cpp" />
   </ItemGroup>
@@ -89,13 +95,23 @@
     <QtMoc Include="src\ModelLoader.h" />
     <ClInclude Include="src\ViewerModel.h" />
     <ClInclude Include="src\cmd\CmdRemoveSelectedObjects.h" />
+    <ClInclude Include="src\gui\DropOverlay.h" />
     <QtMoc Include="src\gui\EntityAttributeWidget.h" />
     <QtMoc Include="src\gui\IfcTreeWidget.h" />
+    <QtMoc Include="src\gui\LogWidget.h" />
     <QtMoc Include="src\gui\MainWindow.h" />
     <QtMoc Include="src\gui\OpenFileWidget.h" />
     <QtMoc Include="src\gui\SettingsWidget.h" />
+    <QtMoc Include="src\gui\ViewerOverlay.h" />
     <ClInclude Include="src\viewer\IntersectionHandler.h" />
+    <ClInclude Include="src\viewer\MarkerBuilder.h" />
+    <ClInclude Include="src\viewer\NavigationCube.h" />
     <ClInclude Include="src\viewer\Orbit3DManipulator.h" />
+    <ClInclude Include="src\viewer\PolygonFill.h" />
+    <ClInclude Include="src\viewer\Renderer.h" />
+    <ClInclude Include="src\viewer\SceneBuilder.h" />
+    <ClInclude Include="src\viewer\SceneData.h" />
+    <ClInclude Include="src\viewer\TextGeometry.h" />
     <QtMoc Include="src\viewer\ViewController.h" />
     <QtMoc Include="src\viewer\ViewerWidget.h" />
   </ItemGroup>

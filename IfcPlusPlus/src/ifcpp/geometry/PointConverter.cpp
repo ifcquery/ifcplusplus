@@ -16,10 +16,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 */
 
 #include <cmath>
-#include <ifcpp/IFC4X3/include/IfcCartesianPoint.h>
-#include <ifcpp/IFC4X3/include/IfcDirection.h>
-#include <ifcpp/IFC4X3/include/IfcVertex.h>
-#include <ifcpp/IFC4X3/include/IfcVertexPoint.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 #include "PointConverter.h"
 

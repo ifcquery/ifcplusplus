@@ -17,39 +17,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <algorithm>
 #include <cmath>
-#include <ifcpp/IFC4X3/include/IfcArcIndex.h>
-#include <ifcpp/IFC4X3/include/IfcBoolean.h>
-#include <ifcpp/IFC4X3/include/IfcBSplineCurve.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPoint.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPointList2D.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPointList3D.h>
-#include <ifcpp/IFC4X3/include/IfcCircle.h>
-#include <ifcpp/IFC4X3/include/IfcCompositeCurve.h>
-#include <ifcpp/IFC4X3/include/IfcCompositeCurveSegment.h>
-#include <ifcpp/IFC4X3/include/IfcDirection.h>
-#include <ifcpp/IFC4X3/include/IfcEdgeCurve.h>
-#include <ifcpp/IFC4X3/include/IfcEdgeLoop.h>
-#include <ifcpp/IFC4X3/include/IfcEllipse.h>
-#include <ifcpp/IFC4X3/include/IfcIndexedPolyCurve.h>
-#include <ifcpp/IFC4X3/include/IfcLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcLine.h>
-#include <ifcpp/IFC4X3/include/IfcLineIndex.h>
-#include <ifcpp/IFC4X3/include/IfcOffsetCurve2D.h>
-#include <ifcpp/IFC4X3/include/IfcOffsetCurve3D.h>
-#include <ifcpp/IFC4X3/include/IfcOffsetCurveByDistances.h>
-#include <ifcpp/IFC4X3/include/IfcOrientedEdge.h>
-#include <ifcpp/IFC4X3/include/IfcParameterValue.h>
-#include <ifcpp/IFC4X3/include/IfcPointByDistanceExpression.h>
-#include <ifcpp/IFC4X3/include/IfcPolyline.h>
-#include <ifcpp/IFC4X3/include/IfcPolyLoop.h>
-#include <ifcpp/IFC4X3/include/IfcPositiveLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcSubedge.h>
-#include <ifcpp/IFC4X3/include/IfcSurfaceCurve.h>
-#include <ifcpp/IFC4X3/include/IfcTrimmedCurve.h>
-#include <ifcpp/IFC4X3/include/IfcTrimmingPreference.h>
-#include <ifcpp/IFC4X3/include/IfcVector.h>
-#include <ifcpp/IFC4X3/include/IfcVertex.h>
-#include <ifcpp/IFC4X3/include/IfcVertexLoop.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 #include <ifcpp/model/BuildingException.h>
 #include <ifcpp/model/UnitConverter.h>
@@ -71,6 +39,10 @@ namespace
 	constexpr double TWO_PI = 2.0 * M_PI;
 	constexpr double MAX_CONNECTION_DISTANCE = 1e-6;	// in meter. Two points at the connection of segments with a lower distance are equal
 	constexpr double ANGLE_TOLERANCE = 1e-6;
+	constexpr double METER_PER_FOOT = 0.3048;
+	constexpr double MIN_GAP_OF_WRONG_UNIT = 1e-3;		// [m]
+	constexpr size_t MAX_NESTED_CURVES = 1000000;
+	thread_local GeomUtils::ConversionCounter::State s_curveCounter;
 
 	/// Circle or ellipse
 	struct Conic
@@ -279,6 +251,18 @@ namespace
 		return points2D;
 	}
 
+	/// Largest distance between the end of a segment and the begin of the next one, in a closed curve
+	double getMaxGap(const std::vector<CurveSegment>& segments)
+	{
+		double maxGap = 0;
+		for (size_t ii = 0; ii < segments.size(); ++ii)
+		{
+			const CurveSegment& next = segments[ii + 1 < segments.size() ? ii + 1 : 0];
+			maxGap = std::max(maxGap, (next.m_points.front() - segments[ii].m_points.back()).length());
+		}
+		return maxGap;
+	}
+
 	/// Arcs with the same center and the same angle get the same number of points, for example both sides of a curved wall. Otherwise the lines are not parallel, and the thickness varies
 	/// \param otherSegments: other boundary of the profile, or the same curve
 	void equalizeConcentricArcs(const std::vector<CurveSegment>& otherSegments, std::vector<CurveSegment>& segments)
@@ -396,6 +380,56 @@ std::vector<vec2> CurveConverter::getCurvePoints2D(const shared_ptr<IfcCurve>& c
 	return joinPoints2D(segments);
 }
 
+std::vector<vec2> CurveConverter::getHalfSpaceBoundary2D(const shared_ptr<IfcCurve>& curve, bool& isCorrected)
+{
+	std::vector<CurveSegment> segments;
+	addCurve(curve, nullptr, true, segments);
+	isCorrected = false;
+	const auto isArc = [](const CurveSegment& segment) { return segment.m_type == CurveSegment::CURVE_TYPE_ARC && segment.arcOrCircleRadius > 0; };
+	if (std::any_of(segments.begin(), segments.end(), isArc) && getMaxGap(segments) > MIN_GAP_OF_WRONG_UNIT)
+	{
+		const double scale = m_point_converter->getUnitConverter()->getLengthInMeterFactor() / METER_PER_FOOT;
+		std::vector<CurveSegment> correctedSegments = segments;
+		for (CurveSegment& segment : correctedSegments)
+		{
+			// an arc is only moved, because its radius is right
+			const vec3 offset = segment.arcOrCircleCenter * (scale - 1.0);
+			for (vec3& point : segment.m_points)
+			{
+				point = isArc(segment) ? point + offset : point * scale;
+			}
+		}
+		if (getMaxGap(correctedSegments) < MAX_CONNECTION_DISTANCE)
+		{
+			segments.clear();
+			for (CurveSegment& segment : correctedSegments)
+			{
+				// The boundary often follows a curved wall, but its arc is divided into several parts. As one arc, it gets the same points as the wall. Otherwise thin parts of the wall would remain
+				if (!segments.empty() && isArc(segment) && isArc(segments.back()) && segment.arcOpeningAngle * segments.back().arcOpeningAngle > 0 && std::abs(segment.arcOrCircleRadius - segments.back().arcOrCircleRadius) < MAX_CONNECTION_DISTANCE
+					&& isConnected(segment.arcOrCircleCenter * scale, segments.back().arcOrCircleCenter * scale) && std::abs(segment.arcOpeningAngle + segments.back().arcOpeningAngle) < TWO_PI)
+				{
+					CurveSegment& arc = segments.back();
+					const vec3 center = arc.arcOrCircleCenter * scale;
+					const vec3 axisX = (arc.m_points.front() - center).normalized();
+					const Conic circle{ center, axisX, cross(arc.arcOrCircleAxis, axisX), arc.arcOrCircleRadius, arc.arcOrCircleRadius };
+					arc.arcOpeningAngle += segment.arcOpeningAngle;
+					const int numPoints = getNumArcPoints(arc.arcOrCircleRadius, arc.arcOpeningAngle);
+					arc.m_points.resize(1);
+					for (int ii = 1; ii + 1 < numPoints; ++ii)
+					{
+						arc.m_points.push_back(circle.getPoint(arc.arcOpeningAngle * ii / (numPoints - 1)));
+					}
+					arc.m_points.push_back(segment.m_points.back());
+					continue;
+				}
+				segments.push_back(std::move(segment));
+			}
+			isCorrected = true;
+		}
+	}
+	return joinPoints2D(segments);
+}
+
 std::vector<std::vector<vec2> > CurveConverter::getBoundaries2D(const shared_ptr<IfcCurve>& outerCurve, const std::vector<shared_ptr<IfcCurve> >& innerCurves)
 {
 	std::vector<CurveSegment> outerSegments;
@@ -420,6 +454,7 @@ void CurveConverter::addCurve(const shared_ptr<IfcCurve>& curve, const Trim* tri
 		return;
 	}
 	const RecursionGuard recursionGuard("Curve contains itself");
+	const GeomUtils::ConversionCounter conversionCounter(s_curveCounter, MAX_NESTED_CURVES, "Curve has too many nested segments");
 	if (const IfcTrimmedCurve* trimmedCurve = fastDynamicCast<IfcTrimmedCurve>(curve.get()))
 	{
 		// If the trimmed curve is trimmed again, only the outer trimming is used
@@ -495,7 +530,7 @@ void CurveConverter::addCurve(const shared_ptr<IfcCurve>& curve, const Trim* tri
 
 	if (trim && !newSegments.empty())
 	{
-		if (trim->m_begin.m_isPoint && trim->m_end.m_isPoint)
+		if (trim->m_begin.m_hasPoint && trim->m_end.m_hasPoint)
 		{
 			const std::vector<vec3> points = joinPoints(newSegments);
 			if (points.size() > 1)
@@ -659,20 +694,21 @@ void CurveConverter::addConic(const IfcConic& ifcConic, const Trim* trim, bool s
 
 void CurveConverter::addBSplineCurve(IfcBSplineCurve& curve, const Trim* trim, bool sense, std::vector<CurveSegment>& segments)
 {
-	const vec3* begin = nullptr;
-	const vec3* end = nullptr;
-	if (trim && trim->m_begin.m_isPoint && trim->m_end.m_isPoint)
-	{
-		begin = sense ? &trim->m_begin.m_point : &trim->m_end.m_point;
-		end = sense ? &trim->m_end.m_point : &trim->m_begin.m_point;
-	}
-	else if (trim)
-	{
-		messageCallback("Trimming with parameters is not supported for this curve, the complete curve is used", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, &curve);
-	}
-
 	CurveSegment segment(CurveSegment::CURVE_TYPE_NURBS);
-	m_spline_converter->convertBSplineCurve(curve, segment.m_points, begin, end);
+	if (trim)
+	{
+		// The points have priority, also if the file prefers the parameters: they don't depend on the parametrization, which some applications change
+		const TrimPosition& begin = sense ? trim->m_begin : trim->m_end;
+		const TrimPosition& end = sense ? trim->m_end : trim->m_begin;
+		if (!m_spline_converter->convertBSplineCurve(curve, segment.m_points, begin.m_hasPoint ? &begin.m_point : nullptr, end.m_hasPoint ? &end.m_point : nullptr, &begin.m_parameter, &end.m_parameter))
+		{
+			messageCallback("The parameters of the trimmed curve are not valid, the complete curve is used", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, &curve);
+		}
+	}
+	else
+	{
+		m_spline_converter->convertBSplineCurve(curve, segment.m_points);
+	}
 	if (segment.m_points.empty())
 	{
 		return;
@@ -914,6 +950,7 @@ bool CurveConverter::getTrim(const IfcTrimmedCurve& curve, Trim& trim) const
 			{
 				position.m_parameter = parameter->m_value;
 			}
+			position.m_hasPoint |= isPoint;
 			if ((parameter || isPoint) && (!hasPosition || isPoint == isPointPreferred))
 			{
 				position.m_isPoint = isPoint;
@@ -950,6 +987,8 @@ void CurveConverter::convertIfcEdge(const shared_ptr<IfcEdge>& edge, std::vector
 	Trim vertices;
 	vertices.m_begin.m_isPoint = PointConverter::convertIfcVertex(edge->m_EdgeStart, vertices.m_begin.m_point, lengthFactor);
 	vertices.m_end.m_isPoint = PointConverter::convertIfcVertex(edge->m_EdgeEnd, vertices.m_end.m_point, lengthFactor);
+	vertices.m_begin.m_hasPoint = vertices.m_begin.m_isPoint;
+	vertices.m_end.m_hasPoint = vertices.m_end.m_isPoint;
 	const bool hasVertices = vertices.m_begin.m_isPoint && vertices.m_end.m_isPoint;
 
 	const IfcSubedge* subedge = fastDynamicCast<IfcSubedge>(edge.get());

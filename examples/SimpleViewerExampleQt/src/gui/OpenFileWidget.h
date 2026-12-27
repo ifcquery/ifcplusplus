@@ -17,7 +17,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
-#include <functional>
 #include <QElapsedTimer>
 #include <QSettings>
 #include <QStringList>
@@ -27,37 +26,45 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 class IfcPlusPlusSystem;
 class ModelLoader;
 class QComboBox;
-class QPlainTextEdit;
+class QLabel;
+class QProgressBar;
 class QPushButton;
-class QSplitter;
 
-//\brief Class OpenFileWidget: selects and loads IFC files, and shows the messages
+//\brief Class OpenFileWidget: selects and loads IFC files, also from the list of recent files. It is shown over the 3D view
 class OpenFileWidget : public QWidget
 {
 	Q_OBJECT
 
 public:
 	explicit OpenFileWidget( IfcPlusPlusSystem* system, QWidget* parent = nullptr );
-	~OpenFileWidget() override;
 
-	//\brief Starts to load a file. If there is no error, signalFileLoaded is emitted at the end
-	void loadIfcFile( const QString& path );
+	/*\brief Starts to load the files, one after the other. Does nothing if other files are being loaded at the moment
+	  \param[in] append If false, the current models are removed first
+	*/
+	void loadIfcFiles( const QStringList& paths, bool append );
+	bool isLoading() const { return m_loader != nullptr; }
 
-	//\brief This function is called before the current model is replaced by another one. Nothing is loaded if it returns false
-	void setCheckBeforeLoading( const std::function<bool()>& check ) { m_check_before_loading = check; }
+	//\brief The name of the file that is loaded, its progress, and a button to cancel. It is shown over the 3D view, see signalLoading
+	QWidget* getProgressWidget() { return m_progress_widget; }
 
 signals:
-	void signalProgressValue( double progress );		// 0...1
-	void signalFileLoaded();
+	//\brief true when the first of the files starts to load, false when the last one is finished
+	void signalLoading( bool is_loading );
 
-protected:
-	void paintEvent( QPaintEvent* event ) override;
+	void signalProgressValue( double progress );		// 0...1
+
+	//\param[in] is_appended There were other models before the files have been loaded
+	void signalFileLoaded( bool is_appended );
+
+	//\brief Messages of loading, for the log
+	void signalMessage( StatusCallback::MessageType type, const QString& text );
 
 private:
 	void slotChooseFile();
-	void slotLoadButtonClicked();
 	void slotLoadingFinished();
-	void showMessage( StatusCallback::MessageType type, const QString& text );
+	void loadRecentFile( bool append );
+	void loadNextFile();
+	void updateButtons();
 	void setRecentFiles( const QStringList& files );
 
 	IfcPlusPlusSystem*	m_system;
@@ -66,9 +73,19 @@ private:
 	QComboBox*			m_combo_recent_files;
 	QPushButton*		m_button_choose_file;
 	QPushButton*		m_button_load;
-	QPlainTextEdit*		m_text_messages;
-	QSplitter*			m_splitter;
+	QPushButton*		m_button_append;
+	QPushButton*		m_button_cancel;
+	QWidget*			m_progress_widget;
+	QLabel*				m_label_progress;
+	QProgressBar*		m_progress_bar;
+
 	ModelLoader*		m_loader = nullptr;		// null if no file is loaded at the moment
-	QElapsedTimer		m_loading_time;
-	std::function<bool()>	m_check_before_loading;
+	QElapsedTimer		m_loading_time;			// of the current file
+	QElapsedTimer		m_total_time;			// of all files of loadIfcFiles
+	QStringList			m_waiting_files;		// are loaded after the current file
+	int					m_num_files = 0;		// of loadIfcFiles
+	bool				m_is_appending = false;	// the files are added to the models that were loaded before
+	int					m_num_loaded = 0;
+	int					m_num_failed = 0;
+	int					m_num_canceled = 0;
 };

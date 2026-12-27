@@ -56,9 +56,21 @@ public:
 	  If there is already an entity with the same tag, the new one is not inserted, and remains in the list. */
 	void insertEntities(std::vector<std::pair<int, shared_ptr<BuildingEntity> > >& entities);
 
-	/*! \brief Method removeEntity. Removes the entity from the model, and from the attributes of other entities, if these attributes have a corresponding inverse attribute. */
+	/*! \brief Method insertEntityLists. Same as insertEntities for each list, one after the other. If the model is empty, and the tags are in ascending order, it is done in several threads.
+	  \return false if some entities were not inserted, because there is already an entity with the same tag. They remain in the lists */
+	bool insertEntityLists(const std::vector<std::vector<std::pair<int, shared_ptr<BuildingEntity> > >*>& lists);
+
+	/*! \brief Method removeEntity. Removes the entity from the model, and from the attributes of other entities, if these attributes have a corresponding inverse attribute.
+	  Other attributes, for example IfcRoot.OwnerHistory or IfcPolyline.Points, still refer to the entity, so the caller has to change them. WriterSTEP writes $ for such references, and sends an error message. */
 	void removeEntity(shared_ptr<BuildingEntity> e);
 	void removeEntity(int tag);
+
+	/*! \brief Method removeEntities. Same as removeEntity for each entity, but much faster if there are many. The inverse attributes of the remaining entities are set again,
+	  so removeEntity is faster for a few entities of a large model. */
+	void removeEntities(const std::vector<shared_ptr<BuildingEntity> >& entities);
+
+	/*! \brief Method hasRemovedEntities. True if removeEntity or removeEntities has been called, so that attributes can refer to entities that are not in the model any more */
+	bool hasRemovedEntities() const { return m_has_removed_entities; }
 
 	/*! \brief Method removeUnreferencedEntities. Removes entities that are not used by any other entity. Entities that have a meaning without being referenced, for example products, relationships or styled items, are not removed.
 	  The inverse attributes of the remaining entities are set again. */
@@ -91,7 +103,11 @@ public:
 	const std::string& getFileDescription() { return m_IFC_FILE_DESCRIPTION; }
 	const std::string& getFileName() { return m_IFC_FILE_NAME; }
 
+	/*! \brief Method setFileHeader. Sets the header section that is written into STEP files, see also initFileHeader. */
 	void setFileHeader(const std::string& header);
+
+	/*! \brief Methods setFileDescription and setFileName. FILE_DESCRIPTION and FILE_NAME of the loaded file, only for information.
+	  They do not change the header that is written into STEP files, use initFileHeader or setFileHeader for that. */
 	void setFileDescription(const std::string& description);
 	void setFileName(const std::string& name);
 	void setIfcProject(shared_ptr<IFC4X3::IfcProject> project);
@@ -102,6 +118,9 @@ public:
 	void resolveInverseAttributes();
 	void unsetInverseAttributes();
 
+	/*! \brief Method addInverseAttributes. Same as resolveInverseAttributes, but faster. It is only allowed if no inverse attributes are set yet, for example when a file is loaded into an empty model. */
+	void addInverseAttributes();
+
 	/*! \brief Method clearIfcModel. Removes everything from the model, for example before another file is loaded. */
 	void clearIfcModel();
 
@@ -109,7 +128,9 @@ public:
 	void initIfcModel();
 
 	/*! \brief Method initCopyIfcModel. Removes everything from the model, then inserts the project of another model with its units and representation contexts, for example to add
-	  some of the products of the other model. The entities are not copied, they belong to both models. */
+	  some of the products of the other model. The entities are not copied, they belong to both models, so that the products still refer to the correct units and contexts.
+	  resolveInverseAttributes, unsetInverseAttributes, removeEntity and removeUnreferencedEntities also change the inverse attributes of these entities, so they must not be called for this
+	  model as long as the other model is used. After that, call resolveInverseAttributes for the other model before it is used again. */
 	void initCopyIfcModel(const shared_ptr<BuildingModel>& other);
 	void resetIfcModel();
 
@@ -137,9 +158,12 @@ public:
 
 private:
 	void removeAllEntities();
+	void eraseEntity(BuildingModelMapType<int, shared_ptr<BuildingEntity> >::iterator it);
 
 	BuildingModelMapType<int, shared_ptr<BuildingEntity> >	m_map_entities;
 	int														m_max_entity_id = 0;
+	int														m_next_gap_id = 1;		// all lower tags are used, or have been used
+	bool													m_has_removed_entities = false;
 	shared_ptr<IFC4X3::IfcProject>							m_ifc_project;
 	shared_ptr<IFC4X3::IfcGeometricRepresentationContext>	m_geom_context_3d;
 	shared_ptr<UnitConverter>							m_unit_converter;

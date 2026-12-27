@@ -16,8 +16,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 */
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
+#include <cstring>
 #include <iterator>
 #include <limits>
 
@@ -26,6 +28,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include "ifcpp/IFC4X3/TypeFactory.h"
 #include "ReaderUtil.h"
 
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 #ifndef __cpp_lib_to_chars
 #include <locale>
 #include <sstream>
@@ -39,6 +44,16 @@ static char toUpperAscii( char c )
 static bool isDigit( char c )
 {
 	return c >= '0' && c <= '9';
+}
+
+static constexpr std::array<bool, 256> createCharacterTable( std::string_view characters )
+{
+	std::array<bool, 256> table{};
+	for( const char c : characters )
+	{
+		table[static_cast<unsigned char>( c )] = true;
+	}
+	return table;
 }
 
 static bool startsWith( std::string_view text, size_t position, std::string_view token )
@@ -165,19 +180,89 @@ static bool isControlDirective( std::string_view text, size_t position )
 	return std::any_of( std::begin( directives ), std::end( directives ), [&]( std::string_view directive ) { return startsWith( text, position, directive ); } );
 }
 
+//\brief Appends text without escaped characters. STEP files should not contain characters above 127, but there are files with UTF-8 (which is copied), and files with ISO 8859-1
+static void appendText( std::string& target, std::string_view text )
+{
+	if( utf8::is_valid( text.begin(), text.end() ) )
+	{
+		target.append( text );
+		return;
+	}
+	for( const char c : text )
+	{
+		appendCodePoint( target, static_cast<unsigned char>( c ) );
+	}
+}
+
+//\brief Converts a character of the upper half of a code page to unicode. The code page is the letter of the control directive, for example E for \PE\, which is ISO 8859-5
+static uint32_t getCodePointOfPage( char code_page, uint32_t character )
+{
+	static const uint16_t latin2[96] = { 0xA0, 0x104, 0x2D8, 0x141, 0xA4, 0x13D, 0x15A, 0xA7, 0xA8, 0x160, 0x15E, 0x164, 0x179, 0xAD, 0x17D, 0x17B,
+		0xB0, 0x105, 0x2DB, 0x142, 0xB4, 0x13E, 0x15B, 0x2C7, 0xB8, 0x161, 0x15F, 0x165, 0x17A, 0x2DD, 0x17E, 0x17C,
+		0x154, 0xC1, 0xC2, 0x102, 0xC4, 0x139, 0x106, 0xC7, 0x10C, 0xC9, 0x118, 0xCB, 0x11A, 0xCD, 0xCE, 0x10E,
+		0x110, 0x143, 0x147, 0xD3, 0xD4, 0x150, 0xD6, 0xD7, 0x158, 0x16E, 0xDA, 0x170, 0xDC, 0xDD, 0x162, 0xDF,
+		0x155, 0xE1, 0xE2, 0x103, 0xE4, 0x13A, 0x107, 0xE7, 0x10D, 0xE9, 0x119, 0xEB, 0x11B, 0xED, 0xEE, 0x10F,
+		0x111, 0x144, 0x148, 0xF3, 0xF4, 0x151, 0xF6, 0xF7, 0x159, 0x16F, 0xFA, 0x171, 0xFC, 0xFD, 0x163, 0x2D9 };
+	if( code_page == 'B' && character >= 0xA0 )
+	{
+		return latin2[character - 0xA0];
+	}
+	if( code_page == 'E' && character > 0xA0 && character != 0xAD )
+	{
+		return character == 0xF0 ? 0x2116 : character == 0xFD ? 0xA7 : character + 0x360;	// cyrillic
+	}
+	return character;
+}
+
+//\brief true if one of the 8 characters is a backslash, an apostrophe, or above 127
+static bool isSpecialBlock( const char* block )
+{
+	uint64_t characters = 0;
+	std::memcpy( &characters, block, 8 );
+	constexpr uint64_t ones = 0x0101010101010101ull;
+	const uint64_t backslash = characters ^ ( ones*'\\' );		// a byte is zero if the character is a backslash
+	const uint64_t apostrophe = characters ^ ( ones*'\'' );
+	return ( ( characters | ( ( backslash - ones ) & ~backslash ) | ( ( apostrophe - ones ) & ~apostrophe ) ) & ( ones*0x80 ) ) != 0;
+}
+
+//\brief true if the string has to be decoded. Most strings do not, and there are millions of them, so 8 characters are checked at a time
+static bool hasSpecialCharacter( std::string_view text )
+{
+	if( text.size() < 8 )
+	{
+		return std::any_of( text.begin(), text.end(), []( char c ) { return c == '\\' || c == '\'' || static_cast<unsigned char>( c ) > 127; } );
+	}
+	const char* const last_block = text.data() + text.size() - 8;
+	for( const char* block = text.data(); block < last_block; block += 8 )
+	{
+		if( isSpecialBlock( block ) )
+		{
+			return true;
+		}
+	}
+	return isSpecialBlock( last_block );
+}
+
 void decodeStepString( std::string_view text, std::string& target )
 {
 	// ISO 8859-1 has no printable characters between 0x80 and 0x9F, but some applications write characters of the Apple character set with these numbers
 	static const unsigned char apple_characters[32] = { 196, 197, 199, 201, 209, 214, 220, 225, 224, 226, 228, 227, 229, 231, 233, 232,
 		234, 235, 237, 236, 238, 239, 241, 243, 242, 244, 246, 245, 250, 249, 251, 252 };
 
+	if( !hasSpecialCharacter( text ) )
+	{
+		target.assign( text );
+		return;
+	}
+
 	target.clear();
 	size_t position = 0;
+	char code_page = 'A';
 	while( true )
 	{
 		// copy everything up to the next special character
 		const size_t special = std::min( text.find_first_of( "\\'", position ), text.size() );
-		target.append( text.data() + position, special - position );
+		appendText( target, text.substr( position, special - position ) );
 		position = special;
 		if( position == text.size() )
 		{
@@ -206,15 +291,22 @@ void decodeStepString( std::string_view text, std::string& target )
 		}
 		else if( startsWith( text, position, "\\S\\" ) && position + 3 < text.size() )
 		{
-			// upper half of ISO 8859-1: \S\d has the character number of d + 128
+			// upper half of ISO 8859-1, or of the code page: \S\d has the character number of d + 128
 			const char c = text[position + 3];
-			appendCodePoint( target, ( static_cast<unsigned char>( c ) + 128 ) & 0xFF );
+			appendCodePoint( target, getCodePointOfPage( code_page, ( static_cast<unsigned char>( c ) + 128 ) & 0xFF ) );
 			position += 4;
 			if( ( c == '\\' || c == '\'' ) && position < text.size() && text[position] == c && !isControlDirective( text, position ) )
 			{
 				// backslash and apostrophe do not need to be escaped here, but some applications do it
 				++position;
 			}
+		}
+		else if( startsWith( text, position, "\\P" ) && position + 3 < text.size() && text[position + 3] == '\\' && ( text[position + 2] == 'A' || text[position + 2] == 'B' || text[position + 2] == 'E' )
+			&& text.find( "\\S\\", position + 4 ) != std::string_view::npos )
+		{
+			// code page for the following characters \S\d. Without such a character, it could also be a part of a file path
+			code_page = text[position + 2];
+			position += 4;
 		}
 		else if( startsWith( text, position, "\\N\\" ) )
 		{
@@ -237,6 +329,7 @@ void decodeStepString( std::string_view text, std::string& target )
 size_t findEndOfStepString( std::string_view text, size_t position )
 {
 	const size_t string_begin = position;
+	size_t part_begin = position;			// behind the last apostrophe
 	const auto isBehindString = [text]( size_t pos )
 		{
 			const size_t next = text.find_first_not_of( ' ', pos );
@@ -257,11 +350,17 @@ size_t findEndOfStepString( std::string_view text, size_t position )
 			while( text[position - 3 - num_backslashes] == '\\' ) { ++num_backslashes; }
 			if( num_backslashes % 2 == 1 )
 			{
+				if( findStatementInString( text.substr( part_begin, position - part_begin ) ) < position - part_begin )
+				{
+					// The end of the string is missing. Do not continue to the end of the file, because this could happen in each statement
+					return position + 1;
+				}
 				// \S\' is the character 167, so the apostrophe does not end the string. It can be escaped: \S\''
 				if( text[position + 1] == '\'' && !isBehindString( position + 2 ) )
 				{
 					++position;
 				}
+				part_begin = position + 1;
 				continue;
 			}
 		}
@@ -280,10 +379,16 @@ size_t findEndOfStepString( std::string_view text, size_t position )
 //\brief Returns the position of the next comma which is not inside of a string or a nested list. Without a comma, it is the end of text or the position of a surplus closing parenthesis.
 static size_t findEndOfArgument( std::string_view text, size_t position )
 {
+	static constexpr std::array<bool, 256> is_special = createCharacterTable( "',()" );
 	int num_open_parentheses = 0;
 	while( position < text.size() )
 	{
 		const char c = text[position];
+		if( !is_special[static_cast<unsigned char>( c )] )
+		{
+			++position;
+			continue;
+		}
 		if( c == '\'' )
 		{
 			position = findEndOfStepString( text, position );
@@ -338,17 +443,32 @@ StepListReader::StepListReader( std::string_view list )
 		return;
 	}
 	m_remaining_text = list;
-	m_num_items = 1;
-	for( size_t end = findEndOfArgument( list, 0 ); end < list.size(); end = findEndOfArgument( list, end + 1 ) )
+	m_has_item = true;
+}
+
+size_t StepListReader::size() const
+{
+	if( !m_has_item )
 	{
-		++m_num_items;
+		return m_num_taken;
 	}
+	size_t num_items = m_num_taken + 1;
+	for( size_t end = findEndOfArgument( m_remaining_text, 0 ); end < m_remaining_text.size(); end = findEndOfArgument( m_remaining_text, end + 1 ) )
+	{
+		++num_items;
+	}
+	return num_items;
 }
 
 std::string_view StepListReader::next()
 {
 	const size_t end = findEndOfArgument( m_remaining_text, 0 );
 	const std::string_view item = trim( m_remaining_text.substr( 0, end ) );
+	if( m_has_item )
+	{
+		++m_num_taken;
+	}
+	m_has_item = end < m_remaining_text.size();
 	m_remaining_text.remove_prefix( std::min( end + 1, m_remaining_text.size() ) );
 	return item;
 }
@@ -373,6 +493,53 @@ static const char* parseNumber( const char* begin, const char* end, int& value )
 	}
 	return number_end;
 }
+
+#if ( defined(__SIZEOF_INT128__) && !defined(_MSC_VER) ) || ( defined(_MSC_VER) && defined(_M_X64) && !defined(__clang__) )
+#define IFCPP_HAS_128_BIT_DIVISION
+static int countLeadingZeros( uint64_t value )
+{
+#ifdef _MSC_VER
+	unsigned long highest_bit = 0;
+	_BitScanReverse64( &highest_bit, value );
+	return 63 - static_cast<int>( highest_bit );
+#else
+	return __builtin_clzll( value );
+#endif
+}
+
+/*\brief Returns digits/10^num_decimals, correctly rounded, with a single division of integers. Numbers with 17 digits are common in IFC files, and std::from_chars needs much more time for them
+  \param[in] digits Must not be 0
+  \param[in] num_decimals 1 to 27
+*/
+static double divideByPowerOfTen( uint64_t digits, int num_decimals )
+{
+	static const uint64_t powers_of_five[] = { 1ull, 5ull, 25ull, 125ull, 625ull, 3125ull, 15625ull, 78125ull, 390625ull, 1953125ull, 9765625ull, 48828125ull, 244140625ull, 1220703125ull,
+		6103515625ull, 30517578125ull, 152587890625ull, 762939453125ull, 3814697265625ull, 19073486328125ull, 95367431640625ull, 476837158203125ull, 2384185791015625ull,
+		11920928955078125ull, 59604644775390625ull, 298023223876953125ull, 1490116119384765625ull, 7450580596923828125ull };
+
+	// shift both numbers, so that the highest bit is set. Then the quotient has 63 or 64 bits
+	uint64_t divisor = powers_of_five[num_decimals];
+	const int shift_digits = countLeadingZeros( digits );
+	const int shift_divisor = countLeadingZeros( divisor );
+	digits <<= shift_digits;
+	divisor <<= shift_divisor;
+#ifdef _MSC_VER
+	uint64_t remainder = 0;
+	const uint64_t quotient = _udiv128( digits >> 1, digits << 63, divisor, &remainder );
+#else
+	const unsigned __int128 dividend = static_cast<unsigned __int128>( digits ) << 63;
+	const uint64_t quotient = static_cast<uint64_t>( dividend/divisor );
+	const uint64_t remainder = static_cast<uint64_t>( dividend % divisor );
+#endif
+
+	// The conversion to double rounds the 62 or 63 bits to 53. The lowest bit is set if anything has been cut, so that a number is not taken for the middle between two double values
+	const uint64_t bits = ( quotient >> 1 ) | ( quotient & 1 ) | ( remainder != 0 ? 1 : 0 );
+	const uint64_t power_of_two = static_cast<uint64_t>( 1023 - 62 + shift_divisor - shift_digits - num_decimals ) << 52;
+	double factor = 0;
+	std::memcpy( &factor, &power_of_two, sizeof( factor ) );
+	return static_cast<double>( static_cast<int64_t>( bits ) )*factor;
+}
+#endif
 
 static const char* parseNumber( const char* begin, const char* end, double& value )
 {
@@ -423,7 +590,7 @@ static const char* parseNumber( const char* begin, const char* end, double& valu
 		{
 			return begin;
 		}
-		exponent += explicit_exponent;
+		exponent += std::clamp( explicit_exponent, -100000000, 100000000 );		// avoids an overflow
 		position = result.ptr;
 	}
 
@@ -435,6 +602,12 @@ static const char* parseNumber( const char* begin, const char* end, double& valu
 		value = static_cast<double>( digits );
 		value = exponent < 0 ? value/powers_of_ten[-exponent] : value*powers_of_ten[exponent];
 	}
+#ifdef IFCPP_HAS_128_BIT_DIVISION
+	else if( num_digits <= 19 && digits != 0 && exponent < 0 && exponent >= -27 )
+	{
+		value = divideByPowerOfTen( digits, -exponent );
+	}
+#endif
 	else
 	{
 #ifdef __cpp_lib_to_chars
@@ -676,17 +849,33 @@ void readNumberList( std::string_view arg, double( &target )[3], StepReadContext
 
 void StepReadContext::addError( const std::string& text )
 {
+	if( m_errors.size() >= MAX_NUM_ERRORS )
+	{
+		++m_num_omitted_errors;
+		return;
+	}
 	std::string entity_name;
 	if( m_current_entity )
 	{
 		entity_name = "#" + std::to_string( m_current_entity->m_tag ) + "=" + IFC4X3::EntityFactory::getStringForClassID( m_current_entity->classID() ) + ": ";
 	}
-	m_errors.emplace_back( std::string(), entity_name + text );
+	if( text.size() <= MAX_ERROR_TEXT_LENGTH )
+	{
+		m_errors.emplace_back( std::string(), entity_name + text );
+		return;
+	}
+	size_t length = MAX_ERROR_TEXT_LENGTH;
+	while( length > 0 && ( static_cast<unsigned char>( text[length] ) & 0xC0 ) == 0x80 ) { --length; }		// do not cut a UTF-8 character
+	m_errors.emplace_back( std::string(), entity_name + text.substr( 0, length ) + "..." );
 }
 
 void StepReadContext::addErrorOnce( const std::string& key, const std::string& text )
 {
-	if( m_error_keys.insert( key ).second )
+	if( m_errors.size() >= MAX_NUM_ERRORS )
+	{
+		m_num_omitted_errors += m_error_keys.count( key ) == 0 ? 1 : 0;
+	}
+	else if( m_error_keys.insert( key ).second )
 	{
 		addError( text );
 		m_errors.back().first = key;
@@ -697,11 +886,16 @@ void StepReadContext::addErrors( const StepReadContext& other )
 {
 	for( const std::pair<std::string, std::string>& error : other.m_errors )
 	{
-		if( error.first.empty() || m_error_keys.insert( error.first ).second )
+		if( m_errors.size() >= MAX_NUM_ERRORS )
+		{
+			m_num_omitted_errors += error.first.empty() || m_error_keys.count( error.first ) == 0 ? 1 : 0;
+		}
+		else if( error.first.empty() || m_error_keys.insert( error.first ).second )
 		{
 			m_errors.push_back( error );
 		}
 	}
+	m_num_omitted_errors += other.m_num_omitted_errors;
 	m_entity_ids_not_found.insert( other.m_entity_ids_not_found.begin(), other.m_entity_ids_not_found.end() );
 }
 
@@ -777,6 +971,11 @@ shared_ptr<BuildingObject> readEntityOrTypedValue( std::string_view arg, StepRea
 		return shared_ptr<BuildingObject>();
 	}
 	return IFC4X3::TypeFactory::createTypeObject( type_name, value, context );
+}
+
+void addMissingItemError( std::string_view list, StepReadContext& context )
+{
+	context.addErrorOnce( getErrorKey( context, "missing item" ), "item without value is left out of a list, so the position of the following items is different: " + std::string( list.substr( 0, 100 ) ) );
 }
 
 void addWrongTypeError( std::string_view arg, const BuildingObject& object, StepReadContext& context )

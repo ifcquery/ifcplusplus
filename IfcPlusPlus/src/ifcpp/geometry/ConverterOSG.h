@@ -37,13 +37,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <osg/Switch>
 #include <osgText/Text>
 
-#include <ifcpp/IFC4X3/include/IfcCurtainWall.h>
-#include <ifcpp/IFC4X3/include/IfcFeatureElementSubtraction.h>
-#include <ifcpp/IFC4X3/include/IfcProduct.h>
-#include <ifcpp/IFC4X3/include/IfcProject.h>
-#include <ifcpp/IFC4X3/include/IfcRelAggregates.h>
-#include <ifcpp/IFC4X3/include/IfcSpace.h>
-#include <ifcpp/IFC4X3/include/IfcWindow.h>
+#include <ifcpp/IFC4X3/Entities.h>
 #include <ifcpp/model/BasicTypes.h>
 #include <ifcpp/model/ParallelLoop.h>
 #include <ifcpp/model/ParallelProgress.h>
@@ -329,7 +323,28 @@ private:
 		return product_switch;
 	}
 
-	void convertItem( const ItemShapeData& item, ItemStyles styles, osg::Group& parent, osg::Group& curves )
+	void convertItem( const ItemShapeData& item, const ItemStyles& styles, osg::Group& parent, osg::Group& curves )
+	{
+		if( !item.m_transform )
+		{
+			convertItemGeometry( item, styles, parent, curves );
+			return;
+		}
+		// see GeometrySettings::setKeepMappedItemTransforms
+		const osg::ref_ptr<osg::MatrixTransform> item_transform = createTransform( osg::Matrixd( item.m_transform->v ) );
+		const osg::ref_ptr<osg::MatrixTransform> curves_transform = createTransform( osg::Matrixd( item.m_transform->v ) );
+		convertItemGeometry( item, styles, *item_transform, *curves_transform );
+		if( item_transform->getNumChildren() > 0 )
+		{
+			parent.addChild( item_transform );
+		}
+		if( curves_transform->getNumChildren() > 0 )
+		{
+			curves.addChild( curves_transform );
+		}
+	}
+
+	void convertItemGeometry( const ItemShapeData& item, ItemStyles styles, osg::Group& parent, osg::Group& curves )
 	{
 		styles.update( item.m_styles );
 		addMeshSets( item.m_meshsets, false, styles, parent );

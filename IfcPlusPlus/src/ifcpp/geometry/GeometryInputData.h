@@ -24,10 +24,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <ifcpp/model/BasicTypes.h>
 #include <ifcpp/model/BuildingException.h>
 #include <ifcpp/model/GlobalDefines.h>
-#include <ifcpp/IFC4X3/include/IfcObjectPlacement.h>
-#include <ifcpp/IFC4X3/include/IfcProduct.h>
-#include <ifcpp/IFC4X3/include/IfcRepresentation.h>
-#include <ifcpp/IFC4X3/include/IfcTextStyle.h>
+#include <ifcpp/IFC4X3/Entities.h>
 #include "IncludeCarveHeaders.h"
 
 class ProductShapeData;
@@ -92,6 +89,10 @@ public:
 	std::vector<shared_ptr<carve::input::VertexData> >		m_vertex_points;
 	std::vector<shared_ptr<StyleData> >						m_styles;
 
+	/// Position of the geometry and the child items of this item in the coordinate system of the parent item, or of the product. Null if it is the same coordinate system.
+	/// Only used with GeometrySettings::setKeepMappedItemTransforms. It is a rotation, a translation and a scale that is the same in all directions, without mirroring
+	shared_ptr<const carve::math::Matrix>					m_transform;
+
 	const std::vector<shared_ptr<StyleData> >& getStyles() const { return m_styles; }
 	const std::vector<shared_ptr<carve::input::VertexData> >& getVertexPoints() const { return m_vertex_points; }
 
@@ -119,8 +120,11 @@ public:
 	/// Creates a copy of the item and its child items, that uses the same geometry objects
 	shared_ptr<ItemShapeData> createSharedCopy() const;
 
-	/// Transforms the geometry of the item and its child items. Geometry objects that are also used elsewhere are copied before
+	/// Transforms the geometry of the item and its child items. Geometry objects that are also used elsewhere are copied before. If the item has an own m_transform, only this is changed
 	void applyTransformToItem(const carve::math::Matrix& mat, double eps, bool matrix_identity_checked);
+
+	/// Applies m_transform of the item and its child items to their geometry. Afterwards, everything has the coordinate system of the parent item
+	void bakeTransform(double eps);
 
 	void clearItemMeshGeometry();
 	void releaseIfcObjects();

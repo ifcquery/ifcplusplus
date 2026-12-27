@@ -99,6 +99,11 @@ public:
 	bool isIgnoreProfileRadius() const { return m_ignore_profile_radius; }
 	void setIgnoreProfileRadius(bool ignore_radius) { m_ignore_profile_radius = ignore_radius; }
 
+	/**\brief If true, the position of an IfcMappedItem is stored in ItemShapeData::m_transform, and its geometry is not changed. All mapped items with the same source use the same mesh sets then,
+	which needs much less memory. It is only possible in programs that use ItemShapeData::m_transform */
+	void setKeepMappedItemTransforms(bool keep) { m_keep_mapped_item_transforms = keep; }
+	bool isKeepMappedItemTransforms() const { return m_keep_mapped_item_transforms; }
+
 	/**\brief Points with a distance lower than this value are merged [m] */
 	void setEpsilonMergePoints(double eps) { m_epsilonMergePoints = eps; }
 	double getEpsilonMergePoints() const { return m_epsilonMergePoints; }
@@ -128,6 +133,7 @@ protected:
 	bool m_ignore_profile_radius = false;
 	bool m_handle_styled_items = true;
 	bool m_handle_layer_assignments = true;
+	bool m_keep_mapped_item_transforms = false;
 	double m_epsilonMergePoints = EPS_DEFAULT;
 	std::function<int(double)> m_num_vertices_per_circle_given_radius;
 };

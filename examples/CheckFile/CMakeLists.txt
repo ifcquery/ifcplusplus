@@ -1,0 +1,5 @@
+add_executable(CheckFile src/main.cpp)
+set_target_properties(CheckFile PROPERTIES DEBUG_POSTFIX "d")
+target_link_libraries(CheckFile PRIVATE IfcPlusPlus)
+install(TARGETS CheckFile RUNTIME DESTINATION bin)
+add_test(NAME CheckFile COMMAND CheckFile --test ${CMAKE_CURRENT_SOURCE_DIR}/wrong_files)

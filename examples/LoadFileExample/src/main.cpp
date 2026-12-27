@@ -9,16 +9,7 @@
 #include <ifcpp/geometry/MeshOps.h>
 #include <ifcpp/model/BuildingModel.h>
 #include <ifcpp/reader/ReaderSTEP.h>
-#include <IfcFeatureElementSubtraction.h>
-#include <IfcGloballyUniqueId.h>
-#include <IfcLabel.h>
-#include <IfcObjectDefinition.h>
-#include <IfcProduct.h>
-#include <IfcProject.h>
-#include <IfcRelAggregates.h>
-#include <IfcRelContainedInSpatialStructure.h>
-#include <IfcSpatialElement.h>
-#include <IfcText.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 using namespace IFC4X3;
 

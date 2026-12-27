@@ -17,10 +17,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <algorithm>
 #include <cmath>
-#include <ifcpp/IFC4X3/include/IfcBSplineCurveWithKnots.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPoint.h>
-#include <ifcpp/IFC4X3/include/IfcInteger.h>
-#include <ifcpp/IFC4X3/include/IfcRationalBSplineCurveWithKnots.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 #include "PointConverter.h"
 #include "SplineConverter.h"
@@ -200,13 +197,13 @@ std::vector<double> SplineConverter::getKnots( const std::vector<double>& knots,
 	return result;
 }
 
-void SplineConverter::convertBSplineCurve( const IfcBSplineCurve& bspline_curve, std::vector<vec3>& points, const vec3* begin, const vec3* end ) const
+bool SplineConverter::convertBSplineCurve( const IfcBSplineCurve& bspline_curve, std::vector<vec3>& points, const vec3* begin, const vec3* end, const double* begin_parameter, const double* end_parameter ) const
 {
 	std::vector<vec3> control_points;
 	m_point_converter->convertIfcCartesianPointVector( bspline_curve.m_ControlPointsList, control_points );
 	if( !bspline_curve.m_Degree || bspline_curve.m_Degree->m_value < 1 || control_points.size() < 2 )
 	{
-		return;
+		return true;
 	}
 
 	const size_t degree = std::min( static_cast<size_t>( bspline_curve.m_Degree->m_value ), control_points.size() - 1 );
@@ -222,10 +219,10 @@ void SplineConverter::convertBSplineCurve( const IfcBSplineCurve& bspline_curve,
 	}
 
 	BSpline spline( control_points, weights, knots, degree );
-	if( !begin || !end )
+	if( ( !begin && !begin_parameter ) || ( !end && !end_parameter ) )
 	{
 		addPoints( spline, spline.getBegin(), spline.getEnd(), *m_geom_settings, points );
-		return;
+		return true;
 	}
 
 	// In most cases, the given points are the end points of the curve
@@ -234,8 +231,21 @@ void SplineConverter::convertBSplineCurve( const IfcBSplineCurve& bspline_curve,
 	carve::geom::aabb<3> bbox( control_points.begin(), control_points.end() );
 	const double tolerance = 1e-4 * ( curve_end - curve_begin ).length() + 1e-6 * bbox.extent.length() + m_geom_settings->getEpsilonMergePoints();
 	const bool is_closed = ( curve_end - curve_begin ).length() <= tolerance;
-	double parameter_begin = ( *begin - curve_begin ).length() <= tolerance ? spline.getBegin() : spline.findParameter( *begin );
-	double parameter_end = ( *end - curve_end ).length() <= tolerance ? spline.getEnd() : spline.findParameter( *end );
+	const auto get_parameter = [&]( const vec3* point, const double* parameter, const vec3& curve_point, double curve_parameter )
+	{
+		if( !point )
+		{
+			return std::max( spline.getBegin(), std::min( *parameter, spline.getEnd() ) );
+		}
+		return ( *point - curve_point ).length() <= tolerance ? curve_parameter : spline.findParameter( *point );
+	};
+	const double parameter_begin = get_parameter( begin, begin_parameter, curve_begin, spline.getBegin() );
+	const double parameter_end = get_parameter( end, end_parameter, curve_end, spline.getEnd() );
+	if( !( begin && end ) && parameter_begin == parameter_end )
+	{
+		addPoints( spline, spline.getBegin(), spline.getEnd(), *m_geom_settings, points );
+		return false;
+	}
 	if( parameter_begin < parameter_end )
 	{
 		addPoints( spline, parameter_begin, parameter_end, *m_geom_settings, points );
@@ -257,4 +267,5 @@ void SplineConverter::convertBSplineCurve( const IfcBSplineCurve& bspline_curve,
 		addPoints( spline, parameter_end, parameter_begin, *m_geom_settings, reversed_points );
 		points.insert( points.end(), reversed_points.rbegin(), reversed_points.rend() );
 	}
+	return true;
 }

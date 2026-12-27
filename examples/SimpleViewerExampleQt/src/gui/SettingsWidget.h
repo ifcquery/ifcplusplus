@@ -32,9 +32,6 @@ class SettingsWidget : public QWidget
 public:
 	explicit SettingsWidget( IfcPlusPlusSystem* system, QWidget* parent = nullptr );
 
-	//\brief Hide the widget for the file selection after a file has been loaded
-	bool isAutoHideFileWidget() const;
-
 protected:
 	void paintEvent( QPaintEvent* event ) override;
 
@@ -42,5 +39,4 @@ private:
 	QCheckBox* createCheckBox( const QString& text, const QString& settings_key, bool default_value, const std::function<void( bool )>& apply );
 
 	QSettings	m_settings;
-	QCheckBox*	m_check_auto_hide;
 };

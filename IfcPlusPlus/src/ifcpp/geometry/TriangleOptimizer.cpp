@@ -22,6 +22,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include "TriangleOptimizer.h"
 
+namespace
+{
+	constexpr double MAX_ROUNDING_ERROR = 1e-14;	// of the area between a point and an edge, relative to the square of the length of the edge
+}
+
 TriangleOptimizer::TriangleOptimizer(const std::vector<vec3>& points, std::vector<int>& triangles) : TriangleOptimizer(points, triangles, points)
 {
 }
@@ -177,11 +182,32 @@ int TriangleOptimizer::findTriangle(const vec3& point) const
 	}
 
 	// the boundary is concave or has holes
+	int closest = -1;
+	int closestEdge = -1;
+	double maxArea = -std::numeric_limits<double>::max();
 	for (int triangle = 0; triangle < numTriangles; ++triangle)
 	{
-		if (getMinArea(triangle, point, edge) >= 0)
+		const double area = getMinArea(triangle, point, edge);
+		if (area >= 0)
 		{
 			return triangle;
+		}
+		if (area > maxArea)
+		{
+			maxArea = area;
+			closest = triangle;
+			closestEdge = edge;
+		}
+	}
+
+	// If the point is exactly on an edge, rounding errors can move it to the outer side of the edge for both adjacent triangles.
+	// The narrow triangle that is created then is removed by flipEdges
+	if (closest >= 0)
+	{
+		const vec3 line = m_points[m_triangles[getNext(closestEdge)]] - m_points[m_triangles[closestEdge]];
+		if (maxArea >= -MAX_ROUNDING_ERROR * line.length2())
+		{
+			return closest;
 		}
 	}
 	return -1;

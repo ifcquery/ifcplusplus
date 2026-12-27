@@ -993,8 +993,20 @@ bool SurfaceTriangulator::addInnerPoints()
 	}
 	TriangleOptimizer optimizer(m_points, m_triangles, scaledPoints);
 	optimizer.flipEdges();
+	std::vector<Edge> rowEdges;
 	for (size_t row = 1; row + 1 < lines[1].size(); ++row)
 	{
+		// only the edges close to this row are relevant
+		rowEdges.clear();
+		for (const Edge& edge : edges)
+		{
+			const double begin = edge.scaledBegin.y - static_cast<double>(row);
+			const double end = begin + edge.scaledLine.y;
+			if (std::min(begin, end) < 0.5 && std::max(begin, end) > -0.5)
+			{
+				rowEdges.push_back(edge);
+			}
+		}
 		for (size_t column = 1; column + 1 < lines[0].size(); ++column)
 		{
 			const double x = lines[0][column];
@@ -1003,7 +1015,7 @@ bool SurfaceTriangulator::addInnerPoints()
 			const vec2 scaledPoint = carve::geom::VECTOR(static_cast<double>(column), static_cast<double>(row));
 			bool isInside = false;
 			bool isClose = false;
-			for (const Edge& edge : edges)
+			for (const Edge& edge : rowEdges)
 			{
 				if ((edge.begin.y > y) != (edge.end.y > y) && x < edge.begin.x + (y - edge.begin.y) / (edge.end.y - edge.begin.y) * (edge.end.x - edge.begin.x))
 				{

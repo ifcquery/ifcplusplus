@@ -27,10 +27,10 @@ public:
 	WriterSTEP() = default;
 	~WriterSTEP() override = default;
 
-	/*\brief Writes the complete model in STEP format
+	/*\brief Writes the complete model in STEP format. If it is canceled, see setCancelCheck, the text in the stream is not complete.
 	  \param[in] stream For example std::ofstream (opened with std::ios::binary) to write directly into a file, or std::stringstream
 	**/
 	virtual void writeModelToStream( std::ostream& stream, shared_ptr<BuildingModel> model );
 
-	size_t m_writeNumberPrecision = 15;		// maximum number of digits after the decimal point
+	size_t m_writeNumberPrecision = 22;		// maximum number of digits after the decimal point. With 22 digits, exactly the same numbers are read again, see writeReal
 };

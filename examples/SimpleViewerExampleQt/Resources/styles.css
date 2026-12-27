@@ -3,7 +3,12 @@ QFrame {
 	padding: 0px;
 }
 
-QWidget#OpenFileWidget { background-color: rgba(240,240,240,0.7); border: 1px solid #cecece; margin: 10px;}
+/* panel for loading files over the 3D view, like Tectonica */
+QLabel#OpenFileTitle { font-size: 18pt; font-weight: bold; color: #1d4b5f; border: none; }
+QLabel#OpenFileHint { color: #5c6370; border: none; }
+QFrame#OpenFileLine { border: none; border-top: 1px solid #c6cbd4; max-height: 1px; }
+QPushButton#OpenFileButton { min-height: 26px; font-weight: bold; color: #23272e; }
+QLabel#LoadingText { color: #23272e; border: none; }
 QWidget#SettingsWidget { background-color: rgba(240,240,240,0.7); border: 1px solid #cecece;}
 
 QStatusBar { height:20px;max-height: 24px;}
@@ -68,14 +73,10 @@ QToolButton:checked { background-color: #eceae7; }
 QToolButton:pressed { background-color: #eceae7; }
 QToolButton:flat { border: none; }
 
-QToolButton#ZoomToBounds{border:none;background: rgba(220,220,220,0.2);}
-QToolButton#ZoomToBounds:hover {border: none;background: rgba(220,220,220,0.7);}
-
-QToolButton#SettingsButton{border:none;background:none;}
-QToolButton#SettingsButton:hover {border: none;background: rgba(220,220,220,0.7);}
-
-QToolButton#buttonAbout{border:none;background:none;}
-QToolButton#buttonAbout:hover {border: none;background: rgba(220,220,220,0.7);}
+/* column of buttons below the navigation cube, like in Tectonica */
+QToolButton#ViewerButton { border: 1px solid rgba(198,203,212,0.78); border-radius: 4px; background: rgba(231,233,237,0.69); }
+QToolButton#ViewerButton:hover, QToolButton#ViewerButton:checked { background: rgba(255,255,255,0.85); }
+QToolButton#ViewerButton:pressed { background: rgba(214,226,242,0.9); }
 
 /* QTabWidget **************************************/
 QTabWidget {

@@ -43,6 +43,7 @@ class SolidModelConverter;
 class SplineConverter;
 class StylesConverter;
 class Sweeper;
+struct AxisAlignedBox;
 
 namespace IFC4X3
 {
@@ -115,14 +116,14 @@ private:
 	};
 	using RepresentationPath = std::vector<const IFC4X3::IfcRepresentation*>;	// the current representation, and the representations where it is used as mapped representation
 
-	void convertRepresentation( const shared_ptr<IFC4X3::IfcRepresentation>& representation, const shared_ptr<ItemShapeData>& representation_data, RepresentationPath& path );
-	shared_ptr<ItemShapeData> getItemData( const shared_ptr<IFC4X3::IfcRepresentationItem>& item, RepresentationPath& path );
-	shared_ptr<ItemShapeData> convertItem( const shared_ptr<IFC4X3::IfcRepresentationItem>& item, RepresentationPath& path );
-	void convertIfcMappedItem( const shared_ptr<IFC4X3::IfcMappedItem>& mapped_item, const shared_ptr<ItemShapeData>& item_data, RepresentationPath& path );
+	void convertRepresentation( const shared_ptr<IFC4X3::IfcRepresentation>& representation, const shared_ptr<ItemShapeData>& representation_data, RepresentationPath path );
+	shared_ptr<ItemShapeData> getItemData( const shared_ptr<IFC4X3::IfcRepresentationItem>& representation_item, const RepresentationPath& path );
+	shared_ptr<ItemShapeData> convertItem( const shared_ptr<IFC4X3::IfcRepresentationItem>& item, const RepresentationPath& path );
+	void convertIfcMappedItem( const shared_ptr<IFC4X3::IfcMappedItem>& mapped_item, const shared_ptr<ItemShapeData>& item_data, const RepresentationPath& path );
 	void convertIfcTextLiteral( const IFC4X3::IfcTextLiteral& text_literal, ItemShapeData& item_data );
 	void addItemStyles( const shared_ptr<IFC4X3::IfcRepresentationItem>& item, ItemShapeData& item_data );
 	void addLayerStyles( const WeakPtrVector<IFC4X3::IfcPresentationLayerAssignment>& layer_assignments, const IFC4X3::IfcRepresentationItem* item, ItemShapeData& item_data );
-	void addOpeningMeshes( const shared_ptr<IFC4X3::IfcFeatureElementSubtraction>& opening, const shared_ptr<ProductShapeData>& product_shape, std::vector<shared_ptr<carve::mesh::MeshSet<3> > >& meshes,
+	void addOpeningMeshes( const shared_ptr<IFC4X3::IfcFeatureElementSubtraction>& opening, const shared_ptr<ProductShapeData>& product_shape, const AxisAlignedBox& product_box, std::vector<shared_ptr<carve::mesh::MeshSet<3> > >& meshes,
 		std::vector<shared_ptr<carve::mesh::MeshSet<3> > >& excluded_meshes );
 
 	shared_ptr<GeometrySettings>		m_geom_settings;
@@ -140,6 +141,7 @@ private:
 
 	std::unordered_map<const IFC4X3::IfcRepresentationItem*, SharedItem>	m_shared_items;
 	std::vector<std::vector<SharedItem*> >									m_shared_item_levels;	// Items of a level can depend on items of lower levels
+	std::unordered_set<const IFC4X3::IfcMappedItem*>						m_skipped_items;		// Mapped items that would create too many items
 
 	std::unordered_set<std::string>		m_entity_messages;		// tag of the entity and text
 	std::mutex							m_mutex_messages;

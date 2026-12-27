@@ -17,12 +17,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #pragma once
 
+#include <algorithm>
+#include <string>
 #include <vector>
-#include <osg/Switch>
 #include <ifcpp/model/BuildingModel.h>
-#include <IfcObjectDefinition.h>
+#include <ifcpp/IFC4X3/Entities.h>
+#include "viewer/SceneData.h"
 
-//\brief An IFC object and its node in the 3D scene
+//\brief An IFC object and its numbers in the 3D scene
 struct ViewerObject
 {
 	ViewerObject() = default;
@@ -33,7 +35,7 @@ struct ViewerObject
 	int getRow() const { return m_parent ? static_cast<int>( this - m_parent->m_children.data() ) : 0; }
 
 	shared_ptr<IFC4X3::IfcObjectDefinition>	m_ifc_object;			// null for the group of the objects that are not in the spatial structure
-	osg::ref_ptr<osg::Switch>				m_node;					// contains also the nodes of the child objects
+	ObjectRange								m_range;				// contains also the child objects
 	ViewerObject*							m_parent = nullptr;
 	std::vector<ViewerObject>				m_children;
 };
@@ -41,8 +43,25 @@ struct ViewerObject
 //\brief A loaded IFC model with its 3D scene
 struct ViewerModel
 {
+	//\brief Returns the object with this number in the 3D scene. The result is the parent object if it is not in the tree of objects, for example an opening
+	ViewerObject* findObject( uint32_t number )
+	{
+		ViewerObject* object = &m_root;
+		while( true )
+		{
+			std::vector<ViewerObject>& children = object->m_children;
+			const auto it_child = std::find_if( children.begin(), children.end(), [number]( const ViewerObject& child ) { return number >= child.m_range.m_begin && number < child.m_range.m_end; } );
+			if( it_child == children.end() )
+			{
+				return object == &m_root ? nullptr : object;
+			}
+			object = &*it_child;
+		}
+	}
+
 	shared_ptr<BuildingModel>				m_ifc_model;
-	osg::ref_ptr<osg::Switch>				m_node;					// 3D scene with all objects
-	ViewerObject							m_root;					// not visible, parent of the project and of the objects that are not in the spatial structure
+	SceneData								m_scene;				// 3D scene with all objects
+	ViewerObject							m_root;					// the file, parent of the project and of the objects that are not in the spatial structure
 	size_t									m_num_entities = 0;		// number of entities in the file
+	std::string								m_file_name;			// UTF-8, without the folder
 };

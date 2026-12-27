@@ -23,7 +23,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include "BasicTypes.h"
 #include "StatusCallback.h"
 #include "BuildingException.h"
-#include "ifcpp/IFC4X3/include/IfcUnitEnum.h"
+#include "ifcpp/IFC4X3/Entities.h"
 
 namespace IFC4X3
 {

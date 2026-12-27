@@ -189,6 +189,13 @@ void GeomDebugDump::dumpMeshset(const carve::mesh::MeshSet<3>* meshset, const ve
 
 void GeomDebugDump::dumpItemShapeInputData(const shared_ptr<ItemShapeData>& item, const vec4& color)
 {
+	if (item->m_transform)
+	{
+		const shared_ptr<ItemShapeData> copy = item->createSharedCopy();
+		copy->bakeTransform(EPS_DEFAULT);
+		dumpItemShapeInputData(copy, color);
+		return;
+	}
 	for (const shared_ptr<carve::mesh::MeshSet<3> >& meshset : item->m_meshsets_open)
 	{
 		dumpMeshset(meshset.get(), color, false, false);

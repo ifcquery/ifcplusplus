@@ -22,54 +22,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <unordered_set>
 
 #include <ifcpp/model/UnitConverter.h>
-#include <ifcpp/IFC4X3/include/IfcAdvancedBrepWithVoids.h>
-#include <ifcpp/IFC4X3/include/IfcAxis1Placement.h>
-#include <ifcpp/IFC4X3/include/IfcAxis2Placement3D.h>
-#include <ifcpp/IFC4X3/include/IfcAxis2PlacementLinear.h>
-#include <ifcpp/IFC4X3/include/IfcBlock.h>
-#include <ifcpp/IFC4X3/include/IfcBoolean.h>
-#include <ifcpp/IFC4X3/include/IfcBooleanOperand.h>
-#include <ifcpp/IFC4X3/include/IfcBooleanOperator.h>
-#include <ifcpp/IFC4X3/include/IfcBooleanResult.h>
-#include <ifcpp/IFC4X3/include/IfcBoundedCurve.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPoint.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPointList3D.h>
-#include <ifcpp/IFC4X3/include/IfcClosedShell.h>
-#include <ifcpp/IFC4X3/include/IfcCompositeCurve.h>
-#include <ifcpp/IFC4X3/include/IfcConic.h>
-#include <ifcpp/IFC4X3/include/IfcCsgPrimitive3D.h>
-#include <ifcpp/IFC4X3/include/IfcCsgSelect.h>
-#include <ifcpp/IFC4X3/include/IfcCsgSolid.h>
-#include <ifcpp/IFC4X3/include/IfcCurveMeasureSelect.h>
-#include <ifcpp/IFC4X3/include/IfcDirection.h>
-#include <ifcpp/IFC4X3/include/IfcExtrudedAreaSolidTapered.h>
-#include <ifcpp/IFC4X3/include/IfcFace.h>
-#include <ifcpp/IFC4X3/include/IfcFacetedBrepWithVoids.h>
-#include <ifcpp/IFC4X3/include/IfcFixedReferenceSweptAreaSolid.h>
-#include <ifcpp/IFC4X3/include/IfcIndexedPolygonalFaceWithVoids.h>
-#include <ifcpp/IFC4X3/include/IfcLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcLine.h>
-#include <ifcpp/IFC4X3/include/IfcNonNegativeLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcParameterValue.h>
-#include <ifcpp/IFC4X3/include/IfcPlane.h>
-#include <ifcpp/IFC4X3/include/IfcPlaneAngleMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcPolygonalBoundedHalfSpace.h>
-#include <ifcpp/IFC4X3/include/IfcPolygonalFaceSet.h>
-#include <ifcpp/IFC4X3/include/IfcPositiveLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcProfileDef.h>
-#include <ifcpp/IFC4X3/include/IfcRectangularPyramid.h>
-#include <ifcpp/IFC4X3/include/IfcRevolvedAreaSolid.h>
-#include <ifcpp/IFC4X3/include/IfcRevolvedAreaSolidTapered.h>
-#include <ifcpp/IFC4X3/include/IfcRightCircularCone.h>
-#include <ifcpp/IFC4X3/include/IfcRightCircularCylinder.h>
-#include <ifcpp/IFC4X3/include/IfcSectionedSolidHorizontal.h>
-#include <ifcpp/IFC4X3/include/IfcSectionedSpine.h>
-#include <ifcpp/IFC4X3/include/IfcSphere.h>
-#include <ifcpp/IFC4X3/include/IfcSurfaceCurveSweptAreaSolid.h>
-#include <ifcpp/IFC4X3/include/IfcSurfaceOfLinearExtrusion.h>
-#include <ifcpp/IFC4X3/include/IfcSweptDiskSolid.h>
-#include <ifcpp/IFC4X3/include/IfcSweptDiskSolidPolygonal.h>
-#include <ifcpp/IFC4X3/include/IfcTriangulatedIrregularNetwork.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 #include "AlignmentCurve.h"
 #include "CSG_Adapter.h"
@@ -94,6 +47,8 @@ namespace
 	using MeshSet3 = carve::mesh::MeshSet<3>;
 
 	const double MIN_POINT_DISTANCE = 1e-6;		// [m]
+	const size_t MAX_NESTED_BOOLEAN_RESULTS = 10000;
+	thread_local GeomUtils::ConversionCounter::State s_booleanCounter;
 
 	// If the plane of a polygonal half space is nearly parallel to the axis of its boundary, the boundary is not projected to the plane
 	const double MIN_COS_PRISM_PLANE = 1e-3;
@@ -386,6 +341,10 @@ void SolidModelConverter::convertIfcSweptAreaSolid(const shared_ptr<IfcSweptArea
 		if (const IfcSurfaceCurveSweptAreaSolid* surfaceCurveSweptArea = dynamic_cast<const IfcSurfaceCurveSweptAreaSolid*>(sweptArea))
 		{
 			hasDirection = getReferenceDirection(surfaceCurveSweptArea->m_ReferenceSurface, direction);
+			if (!hasDirection)
+			{
+				messageCallback("ReferenceSurface is not supported, the rotation of the profile is derived from the directrix", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, solid.get());
+			}
 		}
 		else if (const IfcFixedReferenceSweptAreaSolid* fixedReferenceSweptArea = dynamic_cast<const IfcFixedReferenceSweptAreaSolid*>(sweptArea))
 		{
@@ -485,7 +444,7 @@ void SolidModelConverter::sweepProfileWithCant(const IfcDirectrixCurveSweptAreaS
 	std::vector<Matrix> positions;
 	if (const shared_ptr<const AlignmentCurve> curve = m_curve_converter->getAlignmentCurve(solid.m_Directrix))
 	{
-		for (const double distance : getDirectrixDistances(solid, *curve))
+		for (const double distance : getDirectrixDistances(solid, *curve, params))
 		{
 			// coordinates of the reference direction in the coordinate system of the curve without cant
 			const Matrix position = curve->getSectionMatrix(distance);
@@ -497,7 +456,7 @@ void SolidModelConverter::sweepProfileWithCant(const IfcDirectrixCurveSweptAreaS
 	}
 	for (const Sweeper::ProfileLoops& part : profile)
 	{
-		if (!m_sweeper->connectProfiles(std::vector<Sweeper::ProfileLoops>(positions.size(), part), positions, item_data, params))
+		if (!m_sweeper->connectPlacements(part, positions, item_data, params))
 		{
 			messageCallback("Swept area: invalid directrix", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, params.ifc_entity);
 		}
@@ -508,7 +467,8 @@ void SolidModelConverter::sweepProfileWithCant(const IfcDirectrixCurveSweptAreaS
 bool SolidModelConverter::getReferenceDirection(const shared_ptr<IfcSurface>& referenceSurface, vec3& direction) const
 {
 	const shared_ptr<PlacementConverter>& placementConverter = m_curve_converter->getPlacementConverter();
-	if (const shared_ptr<IfcPlane> plane = dynamic_pointer_cast<IfcPlane>(referenceSurface))
+	const shared_ptr<IfcCurveBoundedPlane> boundedPlane = dynamic_pointer_cast<IfcCurveBoundedPlane>(referenceSurface);
+	if (const shared_ptr<IfcPlane> plane = boundedPlane ? boundedPlane->m_BasisSurface : dynamic_pointer_cast<IfcPlane>(referenceSurface))
 	{
 		direction = getAxis(placementConverter->getMatrix(plane->m_Position), 2);
 		return true;
@@ -525,11 +485,16 @@ bool SolidModelConverter::getReferenceDirection(const shared_ptr<IfcSurface>& re
 }
 
 /// \brief getDirectrixDistances: positions between StartParam and EndParam that are necessary to replace the curve by straight lines. The parameters are only used if they are given as a length
-std::vector<double> SolidModelConverter::getDirectrixDistances(const IfcDirectrixCurveSweptAreaSolid& solid, const AlignmentCurve& curve) const
+std::vector<double> SolidModelConverter::getDirectrixDistances(const IfcDirectrixCurveSweptAreaSolid& solid, const AlignmentCurve& curve, const GeomProcessingParams& params)
 {
 	const double lengthFactor = m_point_converter->getUnitConverter()->getLengthInMeterFactor();
 	const IfcLengthMeasure* startLength = dynamic_cast<const IfcLengthMeasure*>(solid.m_StartParam.get());
 	const IfcLengthMeasure* endLength = dynamic_cast<const IfcLengthMeasure*>(solid.m_EndParam.get());
+	const IfcParameterValue* startParameter = dynamic_cast<const IfcParameterValue*>(solid.m_StartParam.get());
+	if ((startParameter && startParameter->m_value != 0) || dynamic_cast<const IfcParameterValue*>(solid.m_EndParam.get()))
+	{
+		messageCallback("StartParam and EndParam are only supported as a length for this directrix. Other values are ignored", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, params.ifc_entity);
+	}
 	const double begin = startLength ? std::max(startLength->m_value * lengthFactor, 0.0) : 0.0;
 	const double end = endLength ? std::min(endLength->m_value * lengthFactor, curve.getLength()) : curve.getLength();
 	return begin < end ? curve.getDistances(begin, end) : std::vector<double>();
@@ -545,7 +510,7 @@ std::vector<vec3> SolidModelConverter::getDirectrixPoints(const IfcDirectrixCurv
 	std::vector<vec3> points;
 	if (const shared_ptr<const AlignmentCurve> curve = m_curve_converter->getAlignmentCurve(solid.m_Directrix))
 	{
-		for (const double distance : getDirectrixDistances(solid, *curve))
+		for (const double distance : getDirectrixDistances(solid, *curve, params))
 		{
 			points.push_back(getTranslation(curve->getMatrix(distance)));
 		}
@@ -566,6 +531,11 @@ std::vector<vec3> SolidModelConverter::getDirectrixPoints(const shared_ptr<IfcCu
 	}
 	const std::vector<vec3> points = m_curve_converter->getCurvePoints(directrix);
 	const double range = end - begin;
+	if (directrix && directrix->classID() == IFCPOLYLINE && begin > 0 && begin < end && end < static_cast<double>(points.size()) - 1.0 + 1e-6)
+	{
+		// The begin is not the begin of the polyline, so it is a part. The comparison with the possible ranges of the complete curve would find a single line, because 1 is one of them
+		return m_curve_converter->getCurvePoints(directrix, begin, end);
+	}
 	if (points.empty() || (begin == 0.0 && (!endParam || std::abs(range - 1.0) < 1e-6)))
 	{
 		return points;
@@ -620,20 +590,31 @@ void SolidModelConverter::convertIfcSweptDiskSolid(const shared_ptr<IfcSweptDisk
 	const double radius = solid->m_Radius ? solid->m_Radius->m_value * lengthFactor : 0.0;
 	const double innerRadius = solid->m_InnerRadius ? solid->m_InnerRadius->m_value * lengthFactor : -1.0;
 
-	// less points for thin disks, since models can have a huge number of reinforcing bars
-	int numVerticesPerCircle = m_geom_settings->getNumVerticesPerCircleWithRadius(radius);
-	if (radius < 0.1)
-	{
-		numVerticesPerCircle = std::min(radius < 0.05 ? 8 : 12, numVerticesPerCircle);
-	}
 	std::vector<vec3> curvePoints = getDirectrixPoints(solid->m_Directrix, solid->m_StartParam.get(), solid->m_EndParam.get(), params);
 	const IfcSweptDiskSolidPolygonal* polygonalSolid = dynamic_cast<const IfcSweptDiskSolidPolygonal*>(solid.get());
 	if (polygonalSolid && polygonalSolid->m_FilletRadius)
 	{
+		// in a closed curve, the begin is a corner, too
+		const bool isClosed = curvePoints.size() > 3 && (curvePoints.front() - curvePoints.back()).length2() < MIN_POINT_DISTANCE * MIN_POINT_DISTANCE;
+		if (isClosed)
+		{
+			curvePoints.pop_back();
+		}
 		const std::vector<double> radii(curvePoints.size(), polygonalSolid->m_FilletRadius->m_value * lengthFactor);
-		curvePoints = GeomUtils::roundCorners(curvePoints, radii, false, [this](double arcRadius, double openingAngle) { return m_curve_converter->getNumArcPoints(arcRadius, openingAngle); });
+		curvePoints = GeomUtils::roundCorners(curvePoints, radii, isClosed, [this](double arcRadius, double openingAngle) { return m_curve_converter->getNumArcPoints(arcRadius, openingAngle); });
+		if (isClosed)
+		{
+			curvePoints.push_back(vec3(curvePoints.front()));
+		}
 	}
-	m_sweeper->sweepDisk(curvePoints, item_data, params, numVerticesPerCircle, radius, innerRadius);
+	m_sweeper->sweepDisk(curvePoints, item_data, params, getNumVerticesOfDisk(*m_geom_settings, radius), radius, innerRadius);
+}
+
+int SolidModelConverter::getNumVerticesOfDisk(const GeometrySettings& settings, double radius)
+{
+	// models can have a huge number of reinforcing bars. With 16 points, the distance to the exact circle is less than 1 mm
+	const int numVerticesPerCircle = settings.getNumVerticesPerCircleWithRadius(radius);
+	return radius < 0.05 ? std::min(16, numVerticesPerCircle) : numVerticesPerCircle;
 }
 
 void SolidModelConverter::convertIfcManifoldSolidBrep(const shared_ptr<IfcManifoldSolidBrep>& brep, shared_ptr<ItemShapeData>& item_data)
@@ -685,7 +666,8 @@ void SolidModelConverter::addOperandStyles(const shared_ptr<IfcBooleanOperand>& 
 
 void SolidModelConverter::convertIfcBooleanResult(const shared_ptr<IfcBooleanResult>& bool_result, shared_ptr<ItemShapeData> item_data)
 {
-	const RecursionGuard recursionGuard("IfcBooleanResult contains itself");
+	const RecursionGuard recursionGuard("IfcBooleanResult contains itself, or has too many levels");
+	const GeomUtils::ConversionCounter conversionCounter(s_booleanCounter, MAX_NESTED_BOOLEAN_RESULTS, "IfcBooleanResult has too many nested operations");
 
 	// Find all operations, beginning with the last one. The first operand of an operation is the result of the operation before
 	std::vector<shared_ptr<IfcBooleanResult> > results;
@@ -910,7 +892,12 @@ void SolidModelConverter::convertIfcHalfSpaceSolid(const shared_ptr<IfcHalfSpace
 	}
 
 	// The boundary is extruded along the z-axis of its position
-	std::vector<vec2> polygon = m_curve_converter->getCurvePoints2D(polygonalHalfSpace->m_PolygonalBoundary);
+	bool isCorrected = false;
+	std::vector<vec2> polygon = m_curve_converter->getHalfSpaceBoundary2D(polygonalHalfSpace->m_PolygonalBoundary, isCorrected);
+	if (isCorrected)
+	{
+		messageCallback("The points of the boundary of the half space were converted from feet twice. This is corrected", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, half_space_solid.get());
+	}
 	GeomUtils::simplifyClosedPolygon(polygon, params.epsMergePoints);
 	const Matrix prismPosition = placementConverter->getMatrix(polygonalHalfSpace->m_Position);
 	const vec3 prismOrigin = getTranslation(prismPosition);
@@ -928,7 +915,7 @@ void SolidModelConverter::convertIfcHalfSpaceSolid(const shared_ptr<IfcHalfSpace
 	const double cosAngle = dot(solidDirection, prismAxis);
 	if (std::abs(cosAngle) < MIN_COS_PRISM_PLANE)
 	{
-		m_sweeper->connectProfiles({ { polygon }, { polygon } }, { Matrix::TRANS(VECTOR(0, 0, minHeight - margin)), Matrix::TRANS(VECTOR(0, 0, maxHeight + margin)) }, prism, params);
+		m_sweeper->connectPlacements({ polygon }, { Matrix::TRANS(VECTOR(0, 0, minHeight - margin)), Matrix::TRANS(VECTOR(0, 0, maxHeight + margin)) }, prism, params);
 		prism->applyTransformToItem(prismPosition, params.epsMergePoints, false);
 		computeBoolean(*prism, *createBox(), MeshBoolean::Operation::INTERSECTION, params);
 	}
@@ -946,7 +933,7 @@ void SolidModelConverter::convertIfcHalfSpaceSolid(const shared_ptr<IfcHalfSpace
 		}
 		const Matrix beginPosition(1, 0, 0, 0, 0, 1, 0, 0, slopeX, slopeY, 1, height, 0, 0, 0, 1);
 		const Matrix endPosition = Matrix::TRANS(VECTOR(0, 0, cosAngle > 0 ? maxHeight + margin : minHeight - margin));
-		m_sweeper->connectProfiles({ { polygon }, { polygon } }, { beginPosition, endPosition }, prism, params);
+		m_sweeper->connectPlacements({ polygon }, { beginPosition, endPosition }, prism, params);
 		prism->applyTransformToItem(prismPosition, params.epsMergePoints, false);
 	}
 	item_data->addItemData(prism);

@@ -62,6 +62,9 @@ public:
 	/// Returns false if the profiles don't match
 	bool connectProfiles(const std::vector<ProfileLoops>& profiles, const std::vector<carve::math::Matrix>& placements, shared_ptr<ItemShapeData>& itemData, const GeomProcessingParams& params);
 
+	/// Same as connectProfiles, with the same profile at all placements. Outlines that touch or cross themselves are divided, as in the function extrude
+	bool connectPlacements(const ProfileLoops& profile, const std::vector<carve::math::Matrix>& placements, shared_ptr<ItemShapeData>& itemData, const GeomProcessingParams& params);
+
 	/// Repeats points, so that all profiles have the same numbers of points. This is necessary for circles and roundings with different radii, or if only one of the profiles has roundings.
 	/// Returns false if the profiles have different numbers of loops
 	static bool matchProfiles(std::vector<ProfileLoops>& profiles);
@@ -85,6 +88,7 @@ private:
 		vec3 yAxis;
 	};
 
+	static std::vector<Section> getSections(const std::vector<carve::math::Matrix>& placements);
 	static std::vector<Section> computeSections(const std::vector<vec3>& curvePoints, const vec3* referenceDirection, bool& isRing);
 	static std::vector<Section> computeSections(const vec3& axisLocation, const vec3& axisDirection, double angle, int numVerticesPerCircle, bool& isRing);
 	int getNumVerticesPerCircle(const ProfileLoops& loops, const vec3& axisLocation, const vec3& axisDirection) const;

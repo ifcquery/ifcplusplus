@@ -34,7 +34,7 @@ namespace IFC4X3
 
 /// \brief AlignmentCurve: position and directions at a distance from the start of a curve. It is used for linear placements, for sectioned solids, and to compute the points of alignment
 /// curves: IfcCompositeCurve with segments of the type IfcCurveSegment (horizontal alignment), IfcGradientCurve (with heights), and IfcSegmentedReferenceCurve (with cant). The distance is
-/// measured in the horizontal plane. All other curves are replaced by their points, and the distance is the length in space.
+/// measured in the horizontal plane. All other curves are replaced by their points, and the distance is the length in space. On circles and arcs, it is the length of the arc, not of the lines.
 class IFCQUERY_EXPORT AlignmentCurve
 {
 public:
@@ -106,6 +106,7 @@ private:
 	static bool replaceInvalidCurves(const std::vector<shared_ptr<IFC4X3::IfcSegment> >& ifcSegments, const shared_ptr<IFC4X3::IfcPlacement>& endPoint, bool isVertical, double lengthFactor, std::vector<Segment>& segments);
 	void setCantValues(const std::vector<shared_ptr<IFC4X3::IfcSegment> >& ifcSegments, const shared_ptr<IFC4X3::IfcPlacement>& endPoint, double lengthFactor);
 	void addDistances(const std::vector<Segment>& segments, int numVerticesPerCircle);
+	void addPoints(const std::vector<vec3>& points, double arcLength);
 	void getPolylinePosition(double distance, vec3& position, vec3& direction, vec3& bend) const;
 	carve::math::Matrix getMatrix(double distance, vec3& bend) const;
 	double getHeight(double distance, double& slope) const;
@@ -115,6 +116,7 @@ private:
 	std::vector<Segment> m_cant;
 	std::vector<vec3> m_points;
 	std::vector<double> m_pointDistances;	// distance from the start for each item of m_points
+	std::vector<double> m_lineScales;		// length of the line from the previous point, divided by the difference of the distances. It is lower than 1 on arcs
 	std::vector<double> m_distances;		// all positions that are necessary to replace the curve by straight lines
 	double m_length = 0;
 };

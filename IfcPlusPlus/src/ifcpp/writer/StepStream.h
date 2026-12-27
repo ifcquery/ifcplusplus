@@ -20,6 +20,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <charconv>
 #include <string>
 #include <string_view>
+#include "ifcpp/model/BasicTypes.h"
+
+class BuildingEntity;
 
 /*\class StepStream
   \brief Text buffer for STEP data. std::stringstream takes a global locale lock for each number that is written, so several threads
@@ -49,4 +52,8 @@ public:
 	}
 
 	std::string m_buffer;
+
+	// References to entities that are not in the model are written as $, see writeReference. An entity that was never inserted into a model has no tag. Removed entities are only found if m_map_entities is set
+	const BuildingModelMapType<int, shared_ptr<BuildingEntity> >* m_map_entities = nullptr;
+	size_t m_num_invalid_references = 0;
 };

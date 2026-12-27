@@ -6,54 +6,7 @@
 #include <ifcpp/model/BuildingModel.h>
 #include <ifcpp/writer/WriterSTEP.h>
 
-#include <IfcApplication.h>
-#include <IfcArbitraryClosedProfileDef.h>
-#include <IfcAreaMeasure.h>
-#include <IfcAxis2Placement3D.h>
-#include <IfcBoolean.h>
-#include <IfcBoundingBox.h>
-#include <IfcBuilding.h>
-#include <IfcBuildingStorey.h>
-#include <IfcCartesianPoint.h>
-#include <IfcClosedShell.h>
-#include <IfcDimensionCount.h>
-#include <IfcDirection.h>
-#include <IfcExtrudedAreaSolid.h>
-#include <IfcFace.h>
-#include <IfcFacetedBrep.h>
-#include <IfcFaceOuterBound.h>
-#include <IfcGeometricRepresentationContext.h>
-#include <IfcGloballyUniqueId.h>
-#include <IfcIdentifier.h>
-#include <IfcLabel.h>
-#include <IfcLocalPlacement.h>
-#include <IfcOpeningElement.h>
-#include <IfcOrganization.h>
-#include <IfcOwnerHistory.h>
-#include <IfcPerson.h>
-#include <IfcPersonAndOrganization.h>
-#include <IfcPolyline.h>
-#include <IfcPolyLoop.h>
-#include <IfcPositiveLengthMeasure.h>
-#include <IfcProductDefinitionShape.h>
-#include <IfcProfileTypeEnum.h>
-#include <IfcProject.h>
-#include <IfcPropertySet.h>
-#include <IfcPropertySingleValue.h>
-#include <IfcReal.h>
-#include <IfcRelAggregates.h>
-#include <IfcRelContainedInSpatialStructure.h>
-#include <IfcRelDefinesByProperties.h>
-#include <IfcRelVoidsElement.h>
-#include <IfcShapeRepresentation.h>
-#include <IfcSite.h>
-#include <IfcSIUnit.h>
-#include <IfcSIUnitName.h>
-#include <IfcText.h>
-#include <IfcTimeStamp.h>
-#include <IfcUnitAssignment.h>
-#include <IfcUnitEnum.h>
-#include <IfcWall.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 using namespace IFC4X3;
 using NewEntities = std::vector<shared_ptr<BuildingEntity> >;

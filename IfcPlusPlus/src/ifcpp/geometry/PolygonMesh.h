@@ -76,6 +76,9 @@ public:
 	/// Adds all faces of another mesh, as a separate part
 	void append(const PolygonMesh& other);
 
+	/// Adds a second face with opposite orientation at the same place for each face
+	void addOppositeFaces();
+
 	/// Reverses the orientation of all faces
 	void invert();
 
@@ -144,7 +147,7 @@ private:
 	bool isValidRegion(const std::vector<int>& edges, const vec3& normal, double tolerance) const;
 	void removeInnerEdges();
 	bool removePointsInStraightEdges(double tolerance);
-	void movePointsToPlanes(double tolerance);
+	bool movePointsToPlanes(double tolerance);
 	void traceLoops(const std::vector<int>& edges, const vec3& normal, std::vector<int>& loopEdges, std::vector<int>& loopSizes) const;
 	std::vector<Loop> findLoops(const std::vector<int>& edges, const vec3& normal, std::vector<int>& loopEdges) const;
 	void addPolygons(const std::vector<int>& edges, const vec3& normal, PolygonTriangulator& triangulator, std::vector<int>& polygons, size_t& numPolygons) const;

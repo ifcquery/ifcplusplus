@@ -19,22 +19,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <algorithm>
 #include <cmath>
 
-#include <ifcpp/IFC4X3/include/IfcAxis2Placement2D.h>
-#include <ifcpp/IFC4X3/include/IfcAxis2Placement3D.h>
-#include <ifcpp/IFC4X3/include/IfcAxis2PlacementLinear.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianPoint.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianTransformationOperator2D.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianTransformationOperator2DnonUniform.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianTransformationOperator3D.h>
-#include <ifcpp/IFC4X3/include/IfcCartesianTransformationOperator3DnonUniform.h>
-#include <ifcpp/IFC4X3/include/IfcCurve.h>
-#include <ifcpp/IFC4X3/include/IfcDirection.h>
-#include <ifcpp/IFC4X3/include/IfcLengthMeasure.h>
-#include <ifcpp/IFC4X3/include/IfcLinearPlacement.h>
-#include <ifcpp/IFC4X3/include/IfcLocalPlacement.h>
-#include <ifcpp/IFC4X3/include/IfcParameterValue.h>
-#include <ifcpp/IFC4X3/include/IfcPointByDistanceExpression.h>
-#include <ifcpp/IFC4X3/include/IfcReal.h>
+#include <ifcpp/IFC4X3/Entities.h>
 
 #include "AlignmentCurve.h"
 #include "CurveConverter.h"
@@ -47,6 +32,7 @@ using carve::math::Matrix;
 namespace
 {
 	constexpr double MIN_DIRECTION_LENGTH = 1e-6;
+	constexpr size_t MAX_NESTED_PLACEMENTS = 1000;		// limit for invalid files. Normal files have less than 10 levels
 
 	const vec3 AXIS_X = carve::geom::VECTOR( 1.0, 0.0, 0.0 );
 	const vec3 AXIS_Y = carve::geom::VECTOR( 0.0, 1.0, 0.0 );
@@ -284,6 +270,11 @@ void PlacementConverter::convertIfcObjectPlacement( const shared_ptr<IfcObjectPl
 		if( std::find( placements.begin(), placements.end(), placement->get() ) != placements.end() )
 		{
 			messageCallback( "cyclic PlacementRelTo reference", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, placement->get() );
+			return;
+		}
+		if( placements.size() >= MAX_NESTED_PLACEMENTS )
+		{
+			messageCallback( "Placements are nested too deeply", StatusCallback::MESSAGE_TYPE_WARNING, __FUNC__, object_placement.get() );
 			return;
 		}
 		placements.push_back( placement->get() );
