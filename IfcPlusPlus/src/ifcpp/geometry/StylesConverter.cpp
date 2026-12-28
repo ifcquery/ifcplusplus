@@ -162,6 +162,7 @@ namespace
 				{
 					convertHighlight(rendering->m_SpecularHighlight, *styleData);
 				}
+				styleData->m_reflectance_method = rendering->m_ReflectanceMethod;
 			}
 			return styleData;
 		}

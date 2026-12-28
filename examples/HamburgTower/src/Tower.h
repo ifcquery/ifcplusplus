@@ -1,0 +1,105 @@
+// Copyright 2005-2026 Johannes Oelschlaeger, Jan Voswinckel and Fabian Gerold. All rights reserved, not under the MIT license, see LICENSE.txt in the folder of this example
+
+#pragma once
+
+#include <array>
+#include <string>
+#include <vector>
+#include "Shapes.h"
+
+// Observation tower with a restaurant for the IBA 2013 in Hamburg, a prize winning student draft of 2005 by Johannes Oelschlaeger, Jan Voswinckel and
+// Fabian Gerold. See https://www.hamburgtower.com/. The dimensions are taken from the drawings 1:200, 1:50 and 1:10, the structural analysis and the 3D model of the authors.
+//
+// The model has its origin on the axis of the tower at the level of the terrace. x points to the east, along the boards of the terrace, and y to the north. All lengths are in mm.
+// The axes are turned by 7.77 degrees against the map, see addMapPosition() in main.cpp.
+//
+// Positions on the tower are given as the angle that a visitor has walked: 0 is in the west where the stair begins, the stair goes up clockwise,
+// 90 is in the north, and each turn of 360 degrees leads 12.96 m higher.
+
+constexpr double STOREY = 3240;					// each quarter of a turn
+constexpr int QUARTERS = 16;
+constexpr double TURN = 360 * QUARTERS / 4;		// angle at the end of the stair
+constexpr double DECK = STOREY * QUARTERS;		// level of the platform, 51.84 m
+constexpr double FACET = 11.25;					// the hull and the stringers are polygons with 32 corners
+constexpr double LANDING = 11.25;				// half of a landing
+constexpr int RISERS = 18;						// of a flight
+constexpr double RISER = STOREY / RISERS;
+
+constexpr double COLUMN_RADIUS = 3000;			// of the circle with the 8 columns
+constexpr double COLUMN_DIAMETER = 200;
+constexpr double INNER_WEB = 3288;				// inner stringer, face towards the treads
+constexpr double OUTER_EDGE = 5284;				// outer stringer, tips of the flanges
+constexpr double STRINGER_HEIGHT = 300, STRINGER_WIDTH = 100;
+constexpr double HULL_FOOT = 3205;				// radius of the hull at the inner stringer
+constexpr double RIM_HEIGHT = 570;				// axis of the rim above the stringer in the middle of a landing and of a flight. Between them the rim goes up evenly
+constexpr double RIM_OFFSET = 460;				// and outside of the stringer, so that the hull passes the stringer at the end of a landing, where the rim is 975 mm above it
+constexpr double PLATFORM_END = TURN + 348.75;	// here the edge of the platform has reached the inner stringer of the stair
+constexpr double RAILING = 1100;
+
+constexpr double FOUNDATION_TOP = -1000, FOUNDATION_THICKNESS = 700, FOUNDATION_RADIUS = 8000;
+constexpr double RING_HEIGHT = 300;				// levelling ring below the columns, its upper side is at 0
+
+constexpr double CORE_X = 1420, CORE_Y = 1025;	// axes of the columns of the lift shaft
+constexpr double SHAFT_X = 1520, SHAFT_Y = 1120;	// opening in the floors
+constexpr double LIFT_HEAD = DECK + 2500;
+
+constexpr double GROUND = -600;					// landscape at the tower and the restaurant
+constexpr double BASEMENT = -2730;				// floor below the restaurant
+
+// Nodes of the lattice, in the middle of the stringers. Those with even numbers are on the columns in the west, north, east and south
+constexpr double nodeLevel(int number) { return STOREY / 2 * number - STRINGER_HEIGHT / 2; }
+
+double walkLevel(double angle);					// level of the stair, linear in the flights
+double stringerLevel(double angle);				// upper edge of the stringers. In the flights it runs through the middle of the treads
+double stairEdge(double angle);					// radius of the outer stringer: 14.24 m at the first step, 5.28 m from the first half turn on
+double platformEdge(double angle);				// radius of the platform, it follows the stair for a half turn and then turns inwards. From TURN to PLATFORM_END
+double helixLevel(double angle);				// even helix without landings, for the hull. It meets the stringers in the middle of the landings and of the flights
+double rimLevel(double angle);					// upper edge of the hull, one continuous curve. From TURN on it is the hull of the platform
+double rimRadius(double angle);
+Pt hullFoot(double angle);						// radius and level of the lower edge of the hull: on the ground, or on the inner stringer one turn below
+double hullRadius(double angle, double z);
+Vec3 onCircle(double angle, double radius, double z = 0);
+inline Vec3 outwards(double angle) { return onCircle(angle, 1); }
+inline Vec3 forwards(double angle) { return { std::sin(angle * PI / 180), std::cos(angle * PI / 180), 0 }; }	// horizontal, in the direction of the stair
+double walkedAngle(const Vec3& p);				// 0 to 360
+
+using Radius = std::function<double(double)>;
+// Point on the polygon with the corners at each 11.25 degrees
+Vec3 onFacet(double angle, const Radius& radius, double z);
+double facetRadius(double angle, const Radius& radius);		// distance of this polygon from the axis
+std::vector<double> facetAngles(double from, double to);	// both ends and the corners between them
+// Section that is swept along the facets. Its coordinates are the distance from 'radius' and the height above 'level'
+Mesh sweepFacets(const Polygon& section, double from, double to, const Radius& radius, const Radius& level);
+Polygon channel(bool outer);								// U300, the web on the side of the treads
+double pathLength(const std::vector<Vec3>& path);
+
+struct Tower
+{
+	Author& a;
+	int building = -1, pavilion = -1;
+	int foundation = -1, basement = -1, ground = -1;		// storeys
+	std::vector<int> level;									// storeys of the tower: 0 is the ground floor, QUARTERS is the platform
+	int lighting = -1, lifts = -1;							// systems
+	Kind spiral_stair, spiral_flight, jack, shell, ramp, rim, hull;
+
+	explicit Tower(Author& author);
+	int storeyAt(double z) const { return level[std::clamp(static_cast<int>(std::floor((z + 400) / STOREY)), 0, QUARTERS)]; }
+	void bolts(int diameter, const std::string& grade, double grip, const Frame& frame, const std::vector<Pt>& positions, In where);
+	PartDef* stairLight();
+	// One post with its base plate and the bar below the handrail. x points outwards, the origin is on the stringer. 'before' and 'after' are the slopes of the stringer
+	void railingPost(std::vector<Body>& bodies, const Frame& f, double before = 0, double after = 0);
+};
+
+// height of the wires and axis of the handrail
+const std::vector<double> RAILING_WIRES = { 207, 455, 676, 924 };
+constexpr double HANDRAIL_RADIUS = 25, HANDRAIL_INSIDE = 139;		// from the edge of the stringer
+
+void addStylesAndMaterials(Author& a);
+void buildStructure(Tower& t);
+void buildStair(Tower& t);
+void buildHull(Tower& t);
+void buildPlatform(Tower& t);
+void buildEntrance(Tower& t);
+void buildPavilion(Tower& t);
+void buildFitOut(Tower& t);
+void buildSite(Tower& t);

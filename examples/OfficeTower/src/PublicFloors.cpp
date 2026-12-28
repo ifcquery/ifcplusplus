@@ -16,7 +16,7 @@ void FitOut::conferenceFloor()
 	const int level = L2;
 	const double zf = z(level);
 	coreRooms(level);
-	sanitaryRooms(level);
+	toilets(level);
 	auto closedRoom = [&](const std::string& name, const Rect& r, int persons)
 	{
 		room(level, name, "Conference", r, persons, 0, true);
@@ -121,91 +121,16 @@ void FitOut::conferenceFloor()
 	for (const Pt& p : { Pt{ 21900, 10200 }, Pt{ 12500, 13900 }, Pt{ 5700, 14100 }, Pt{ 25200, 28000 }, Pt{ 25200, 34800 }, Pt{ 21500, 37300 }, Pt{ 21500, 39600 }, Pt{ 1800, 23900 } }) { put(f.plant(random.below(2)), level, frameAt(p.x, p.y, zf)); }
 
 	// balustrades at the opening above the lobby
-	auto balustrade = [&](const Pt& from, const Pt& to)
-	{
-		const Vec3 d = normalized({ to.x - from.x, to.y - from.y, 0 });
-		const Frame w = { { from.x, from.y, zf }, d, { -d.y, d.x, 0 }, { 0, 0, 1 } };
-		const double l = std::hypot(to.x - from.x, to.y - from.y);
-		const int n = static_cast<int>(std::lround(l / 1500));
-		std::vector<Body> b = { a.box(0, 0, -BUILD_UP, l, 60, 60, "bronze"), a.tube({ { 0, 30, 1120 }, { l, 30, 1120 } }, 21, "bronze") };
-		for (int i = 0; i < n; ++i) { b.push_back(a.box(i * l / n + 4, 21, 60, (i + 1) * l / n - 4, 39, 1100, "glass balustrade")); }
-		PartDef* part = a.part(Kind::RAILING, "Glass balustrade", "laminated glass 2 x 8 mm, clamped at the base, handrail 42 mm", "Laminated glass", "glass balustrade", b);
-		part->length = l;
-		part->height = 1140;
-		a.place(part, w, t.storey[level]);
-	};
-	balustrade({ 3420, 12005 }, { 18290, 12005 });
-	balustrade({ 18305, 9305 }, { 21030, 9305 });
+	balustrade(level, { 3420, 12005 }, { 18290, 12005 });
+	balustrade(level, { 18305, 9305 }, { 21030, 9305 });
 }
 
 // ---- ground floor -------------------------------------------------------------------------------------------------
-void FitOut::mainStair()
-{
-	const int n = 16;
-	const double going = 290, riser = z(L2) / (2 * n), run = (n - 1) * going, landing = 1500, width = 2600, x1 = 18300, x0 = x1 - 2 * run - landing, y0 = 9350, plate = 380;
-	const Frame base = frameAt(x0, y0, 0);
-	const Element stair = a.group(Kind::MAIN_STAIR, "Main stair", fmt("two flights with %d risers %.1f mm, going %.0f mm, clear width 2.4 m", n, riser, going), base, t.storey[L1]);
-	// treads of oak on folded steel, between two stringers
-	std::vector<Body> steps;
-	for (int i = 0; i < n - 1; ++i)
-	{
-		steps.push_back(a.box(i * going - 20, 40, (i + 1) * riser - 50, (i + 1) * going, width - 40, (i + 1) * riser, "oak"));
-		steps.push_back(a.box(i * going, 40, (i + 1) * riser - 62, (i + 1) * going, width - 40, (i + 1) * riser - 50, "dark frame"));
-		steps.push_back(a.box(i * going, 40, i * riser, i * going + 8, width - 40, (i + 1) * riser - 62, "dark frame"));
-		steps.push_back(a.box(i * going + 30, 100, (i + 1) * riser - 68, i * going + 45, width - 100, (i + 1) * riser - 62, "led"));
-	}
-	PartDef* flight = a.part(Kind::STAIR_FLIGHT, "Flight of the main stair", "oak treads 50 mm on folded steel plates, light below each tread", "Oak", "oak", steps);
-	flight->risers = n; flight->riser = riser; flight->tread = going; flight->length = run;
-	const double slope = riser / going;
-	auto side = [&](double from, double to)		// stringer in the xz plane, along the slope
-	{
-		const double z_from = from * slope + riser, z_to = to * slope + riser;
-		// it stands on the floor
-		return Polygon{ { from, 0 }, { from + (plate - riser) / slope, 0 }, { to, z_to - plate }, { to, z_to + 60 }, { from, z_from + 60 } };
-	};
-	const Frame xz = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 0, 1 }, { 0, -1, 0 } };
-	PartDef* stringer = a.part(Kind::STRINGER, "Stringer 380 x 40", "flat steel, welded", "S355J2", "dark frame", { a.extrude(a.polygon(side(0, run)), xz, 40) });
-	stringer->length = run / std::cos(std::atan(slope));
-	std::vector<Body> glass;
-	const int panes = 4;
-	for (int i = 0; i < panes; ++i)
-	{
-		const double u0 = i * run / panes + 5, u1 = (i + 1) * run / panes - 5;
-		glass.push_back(a.extrude(a.polygon({ { u0, u0 * slope + riser + 60 }, { u1, u1 * slope + riser + 60 }, { u1, u1 * slope + riser + 1000 }, { u0, u0 * slope + riser + 1000 } }), xz, 16, "glass balustrade"));
-	}
-	glass.push_back(a.tube({ { 20, -8, 20 * slope + riser + 1010 }, { run - 30, -8, (run - 30) * slope + riser + 1010 } }, 21, "bronze"));
-	PartDef* railing = a.part(Kind::RAILING, "Glass balustrade of the stair", "laminated glass 2 x 8 mm, handrail 42 mm", "Laminated glass", "glass balustrade", glass);
-	railing->length = run; railing->height = 1000;
-	for (int i = 0; i < 2; ++i)
-	{
-		const Frame at = base.at(i * (run + landing), 0, i * n * riser);
-		a.place(flight, at, stair);
-		a.place(stringer, at.at(0, 40, 0), stair);
-		a.place(stringer, at.at(0, width, 0), stair);
-		a.place(railing, at.at(0, 28, 0), stair);
-		a.place(railing, at.at(0, width - 12, 0), stair);
-	}
-	PartDef* deck = a.part(Kind::LANDING, "Landing of the main stair", "steel frame with oak floor", "S355J2", "oak", { a.box(2, 0, -50, landing - 2, width, 0, "oak"), a.box(2, 0, -320, landing - 2, width, -50, "dark frame") });
-	deck->width = 320;
-	const Frame middle = base.at(run, 0, n * riser);
-	a.place(deck, middle, stair);
-	PartDef* level_rail = a.part(Kind::RAILING, "Glass balustrade", "laminated glass 2 x 8 mm, clamped at the side, handrail 42 mm", "Laminated glass", "glass balustrade", { a.box(8, 0, 2, landing - 8, 16, 1000, "glass balustrade"), a.tube({ { 2, 8, 1010 }, { landing - 2, 8, 1010 } }, 21, "bronze") });
-	level_rail->length = landing;
-	a.place(level_rail, middle.at(0, 12, 0), stair);
-	a.place(level_rail, middle.at(0, width - 28, 0), stair);
-	PartDef* post = a.part(Kind::COLUMN, "Post CHS 168.3x10", "below the landing of the main stair", "S355J2", "dark frame", { a.extrude(a.ring(168.3, 148.3), Frame{}, n * riser - 320), a.box(-160, -160, 0, 160, 160, 20) });
-	post->length = n * riser - 320;
-	for (double y : { 500.0, width - 500 })
-	{
-		a.place(post, base.at(run + landing / 2, y, 0), stair);
-	}
-}
-
 void FitOut::groundFloor()
 {
 	const int level = L1;
 	coreRooms(level);
-	sanitaryRooms(level);
+	toilets(level);
 	auto closedRoom = [&](const std::string& name, const std::string& use, const Rect& r, int persons, bool open)
 	{
 		room(level, name, use, r, persons, 0, open);
@@ -271,7 +196,10 @@ void FitOut::groundFloor()
 			a.assign(t.system(Flow::LIGHTING, level), put(f.ringLight(r.d, r.drop), level, frameAt(r.x, r.y, h)));
 		}
 	}
-	mainStair();
+	{
+		const double going = 290, landing = 1500;
+		mainStair(L1, frameAt(18300 - 30 * going - landing, 9350, 0), z(L2), 16, going, landing, 2600);
+	}
 
 	// ---- walls
 	const double h = GROUND_CEILING;
@@ -397,7 +325,7 @@ void FitOut::basement()
 	const int level = B1;
 	const double zf = z(level), h = -550 - zf - 2;		// below the flat slab
 	coreRooms(level);
-	sanitaryRooms(level);
+	toilets(level);
 	struct Part { const char* name; const char* use; Rect r; };
 	const std::vector<Part> parts = {
 		{ "Cooling plant", "Technical room", { 360, 360, 17910, 8910 } }, { "Heating plant", "Technical room", { 18090, 360, 30910, 8910 } }, { "Main electrical room", "Technical room", { 31090, 360, 38910, 8910 } }, { "Emergency power", "Technical room", { 39090, 360, 44640, 8910 } },
@@ -468,11 +396,7 @@ void FitOut::basement()
 			put(f.bookShelf(3600, 950 + (i + j + 1) % 3), level, frameAt(x, y + 175, zf).turned(180));
 		}
 	}
-	PartDef* bin = a.part(Kind::FURNITURE, "Waste container 1100 l", "plastic, on wheels", "Plastic", "graphite", { a.box(-660, -500, 180, 660, 500, 1150, "graphite"), a.mesh([] { Mesh m = cushion(1400, 1080, 300, 5); m.place(frameAt(0, 0, 1220)); return m; }(), "fabric petrol"), a.cylinder({ -560, -400, 90 }, { -500, -400, 90 }, 180, "black"), a.cylinder({ 500, -400, 90 }, { 560, -400, 90 }, 180, "black"), a.cylinder({ -560, 400, 90 }, { -500, 400, 90 }, 180, "black"), a.cylinder({ 500, 400, 90 }, { 560, 400, 90 }, 180, "black") });
-	bin->weight = 65;
-	for (double x : { 38700.0, 40300.0, 41900.0, 43500.0 }) { put(bin, level, frameAt(x, 21200, zf)); }
-	const Frame light_at = frameAt(0, 0, -550);
-	PartDef* tube = a.part(Kind::LIGHT, "Linear luminaire 1500", "LED 40 W, IP 65, 4000 K", "Plastic", "white", { a.box(-750, -40, -60, 750, 40, 0, "white"), a.box(-735, -32, -64, 735, 32, -60, "light white") });
+	for (double x : { 38700.0, 40300.0, 41900.0, 43500.0 }) { put(f.wasteContainer(), level, frameAt(x, 21200, zf)); }
 	for (double x = 2300; x < 44000; x += 4500)
 	{
 		for (double y : { 2600.0, 6600.0, 11200.0, 24300.0, 29500.0, 34400.0, 38500.0, 43500.0, 50700.0, 54600.0, 58600.0 })
@@ -480,10 +404,10 @@ void FitOut::basement()
 			if ((y > 35500 && x > 23000) || (x > 12500 && x < 20500 && y > 39000 && y < 47500)) { continue; }
 			double at = x;		// not in the walls
 			for (double wall_x : y < 9000 ? std::vector<double>{ 18000, 31000, 39000 } : y > 26000 && y < 36000 ? std::vector<double>{ 14270, 24270, 37000 } : std::vector<double>{}) { if (std::abs(at - wall_x) < 900) { at = wall_x + (at < wall_x ? -900 : 900); } }
-			a.assign(t.system(Flow::LIGHTING, level), a.place(tube, light_at.at(at, y, 0), t.where(level, at, y)));
+			tubeLight(level, at, y, -550);
 		}
 	}
-	for (double x : { 2000.0, 6800.0, 11500.0, 38500.0, 42500.0 }) { for (double y : { 15800.0, 20200.0 }) { a.assign(t.system(Flow::LIGHTING, level), a.place(tube, light_at.at(x, y, 0), t.where(level, x, y))); } }
+	for (double x : { 2000.0, 6800.0, 11500.0, 38500.0, 42500.0 }) { for (double y : { 15800.0, 20200.0 }) { tubeLight(level, x, y, -550); } }
 }
 
 // ---- terrace on the wing, sixth floor -----------------------------------------------------------------------------

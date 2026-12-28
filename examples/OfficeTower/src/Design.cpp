@@ -10,188 +10,29 @@
 
 namespace
 {
-	const double E_STEEL = 2.1e8, FY = 355, FYD_REBAR = 435;				// kN/m2, N/mm2
-	const double G_FACTOR = 1.35, Q_FACTOR = 1.5;
-	const double SLAB_WEIGHT = 3.2;			// composite slab: 0.12 m of concrete on average and the steel deck
-	const double FINISHES = 1.2;			// raised floor 0.5, ceiling and services 0.7
 	const double FACADE = 1.25;				// kN/m2 of facade with fins
-	const double REBAR = 20.1e-4;			// m2 per m: 16 mm at 100 mm, over the columns and girders where the beams carry negative moments
-	const double SLAB_FCD = 0.85 * 30 / 1.5, SLAB_CONCRETE = (SLAB - DECK) / 1000;
 
-	struct Load { double g, q; };		// characteristic, kN/m2
-
-	double bolt(double d, bool shear)		// 10.9: resistance of one bolt, thread in the shear plane
-	{
-		const double area = d == 24 ? 353 : d == 27 ? 459 : d == 30 ? 561 : d == 36 ? 817 : 0;
-		return (shear ? 0.5 : 0.9) * 1000 * area / 1.25 / 1000;
-	}
-	double chi(double lambda, double alpha)
-	{
-		if (lambda <= 0.2) { return 1; }
-		const double phi = 0.5 * (1 + alpha * (lambda - 0.2) + lambda * lambda);
-		return std::min(1.0, 1 / (phi + std::sqrt(phi * phi - lambda * lambda)));
-	}
-
-	// Steel I section below a slab. z is measured from the top of the slab downwards, in m
-	struct Section
-	{
-		double h, b, tw, tf;
-		explicit Section(const PlateGirder& s) : h(s.h / 1000), b(s.b / 1000), tw(s.tw / 1000), tf(s.tf / 1000) {}
-		double area() const { return 2 * b * tf + (h - 2 * tf) * tw; }
-		double steelI() const { return (b * h * h * h - (b - tw) * std::pow(h - 2 * tf, 3)) / 12; }
-		// force and moment (about the top of the slab) of the steel between two depths below its top, stress 1
-		static void slice(double a, double b, double width, double from, double to, double& F, double& M)
-		{
-			const double z0 = std::max(a, from), z1 = std::min(b, to);
-			if (z1 > z0) { F += width * (z1 - z0); M += width * (z1 - z0) * (SLAB / 1000 + (z0 + z1) / 2); }
-		}
-		void part(double from, double to, double& F, double& M) const
-		{
-			slice(0, tf, b, from, to, F, M);
-			slice(tf, h - tf, tw, from, to, F, M);
-			slice(h - tf, h, b, from, to, F, M);
-		}
-		// plastic moment with a force N in the slab at the depth 'at': compression in the concrete (N > 0, sagging) or tension in the rebars (N < 0, hogging). kNm
-		double plastic(double N, double at) const
-		{
-			const double fy = FY * 1000, limit = area() * fy;
-			N = std::max(-limit, std::min(limit, N));
-			double lo = 0, hi = h;
-			for (int i = 0; i < 60; ++i)
-			{
-				const double mid = (lo + hi) / 2;
-				double F0 = 0, F1 = 0, M = 0;
-				part(0, mid, F0, M);
-				part(mid, h, F1, M);
-				// upper part in compression for sagging, in tension for hogging
-				(std::abs(N) + (F0 - F1) * fy > 0 ? hi : lo) = mid;
-			}
-			double F = 0, M0 = 0, M1 = 0;
-			part(0, lo, F, M0);
-			part(lo, h, F, M1);
-			return std::abs((M1 - M0) * fy - std::abs(N) * at);
-		}
-		double sagging(double width) const { return plastic(std::min(SLAB_FCD * 1000 * width * SLAB_CONCRETE, 0.8 * area() * FY * 1000), SLAB_CONCRETE / 2); }
-		double hogging(double width) const { return plastic(-REBAR * width * FYD_REBAR * 1000, 0.045); }
-		double sectionI(double slab_area, double at) const	// elastic, with an area of the slab that is already divided by the modular ratio
-		{
-			const double A = area(), zs = SLAB / 1000 + h / 2, z = (A * zs + slab_area * at) / (A + slab_area);
-			return steelI() + A * (zs - z) * (zs - z) + slab_area * (at - z) * (at - z);
-		}
-		double saggingI(double width) const { return sectionI(width * SLAB_CONCRETE / 13, SLAB_CONCRETE / 2); }
-		double hoggingI(double width) const { return sectionI(REBAR * width, 0.045); }
-		double shear() const { return (h - 2 * tf) * tw * FY * 1000 / std::sqrt(3.0); }
-	};
-
-	// Continuous beam on rigid supports, elements with cubic shape functions
-	struct BeamModel
-	{
-		std::vector<double> x;			// nodes
-		std::vector<double> EI;			// of the elements
-		std::vector<int> supports;
-		int clamped = -1;				// node that cannot turn
-		// loads: uniform on each element and one force for each node. Result: moments at both ends of the elements, reactions, deflections
-		struct Result { std::vector<double> m0, m1, v0, v1, w; std::vector<double> reaction; };
-		Result solve(const std::vector<double>& uniform, const std::vector<double>& force) const
-		{
-			const int n = static_cast<int>(x.size()), dof = 2 * n, band = 4;
-			std::vector<std::array<double, 4> > K(dof, std::array<double, 4>{});		// upper band
-			std::vector<double> f(dof, 0);
-			auto element = [&](int e, double k[4][4]) { const double l = x[e + 1] - x[e], c = EI[e] / (l * l * l); const double v[4][4] = { { 12, 6 * l, -12, 6 * l }, { 6 * l, 4 * l * l, -6 * l, 2 * l * l }, { -12, -6 * l, 12, -6 * l }, { 6 * l, 2 * l * l, -6 * l, 4 * l * l } }; for (int i = 0; i < 4; ++i) { for (int j = 0; j < 4; ++j) { k[i][j] = c * v[i][j]; } } };
-			for (int e = 0; e + 1 < n; ++e)
-			{
-				double k[4][4];
-				element(e, k);
-				const double l = x[e + 1] - x[e], q = uniform[e], load[4] = { q * l / 2, q * l * l / 12, q * l / 2, -q * l * l / 12 };
-				for (int i = 0; i < 4; ++i)
-				{
-					f[2 * e + i] += load[i];
-					for (int j = i; j < 4; ++j) { K[2 * e + i][j - i] += k[i][j]; }
-				}
-			}
-			for (int i = 0; i < n; ++i) { f[2 * i] += force[i]; }
-			for (int s : supports) { K[2 * s][0] += 1e15; }
-			if (clamped >= 0) { K[2 * clamped + 1][0] += 1e15; }
-			for (int i = 0; i < dof; ++i)		// Gauss elimination within the band
-			{
-				for (int j = 1; j < band && i + j < dof; ++j)
-				{
-					const double r = K[i][j] / K[i][0];
-					for (int k = j; k < band; ++k) { K[i + j][k - j] -= r * K[i][k]; }
-					f[i + j] -= r * f[i];
-				}
-			}
-			for (int i = dof - 1; i >= 0; --i)
-			{
-				for (int j = 1; j < band && i + j < dof; ++j) { f[i] -= K[i][j] * f[i + j]; }
-				f[i] /= K[i][0];
-			}
-			Result r;
-			for (int e = 0; e + 1 < n; ++e)
-			{
-				double k[4][4], end[4];
-				element(e, k);
-				const double l = x[e + 1] - x[e], q = uniform[e], load[4] = { q * l / 2, q * l * l / 12, q * l / 2, -q * l * l / 12 };
-				for (int i = 0; i < 4; ++i) { end[i] = -load[i]; for (int j = 0; j < 4; ++j) { end[i] += k[i][j] * f[2 * e + j]; } }
-				// positive moment: tension below. The deflection w is positive downwards
-				r.m0.push_back(end[1]); r.m1.push_back(-end[3]); r.v0.push_back(end[0]); r.v1.push_back(-end[2]);
-			}
-			for (int i = 0; i < n; ++i) { r.w.push_back(f[2 * i]); }
-			for (int s : supports) { r.reaction.push_back(1e15 * f[2 * s]); }
-			return r;
-		}
-	};
-
-	// Splice of a beam at the ring of a column. The rebars pass the column in the slab. The lower flange is in double shear, the upper one in single shear
-	double columnSplice(const PlateGirder& s, double rebars, std::string& detail)
-	{
-		const int rows = s.b >= 300 ? 2 : 1, number = 4 * rows;
-		// bearing in flange and ring of 25 mm: distance to the edge 50 mm, between the bolts 80 mm, EN 1993-1-8 table 3.4
-		auto bearing = [](double alpha) { return 2.5 * alpha * 470 * 27 * 25 / 1.25 / 1000; };
-		const double lower = 2 * rows * (std::min(2 * bolt(27, true), bearing(50 / 90.0)) + std::min(2 * bolt(27, true), bearing(80 / 90.0 - 0.25)));
-		const double bottom = std::min(lower, s.b * s.tf * FY / 1000);
-		const double plate = s.b / 2 - s.tw / 2 - 18, upper = std::min(number * bolt(27, true), 2 * std::min((plate - rows * 30) * 20 * 0.9 * 470 / 1.25, plate * 20 * FY) / 1000);
-		const double slab = std::min(rebars, bottom), top = std::min(bottom - slab, upper), h = s.h / 1000, tf = s.tf / 1000;
-		detail = fmt("%d bolts M27 10.9 in each flange, lower flange %.0f kN, rebars %.0f kN, upper flange %.0f kN", number, slab + top, slab, top);
-		return slab * (h + 0.105 - tf / 2) + top * (h - tf);
-	}
-
-	struct Worst
-	{
-		double utilisation = 0;
-		std::string detail;
-		void add(double u, const std::string& d) { if (u > utilisation) { utilisation = u; detail = d; } }
-	};
-	struct Action { double g = 0, q = 0; double design() const { return G_FACTOR * g + Q_FACTOR * q; } };
-
-	class Design
+	class Design : public FrameDesign
 	{
 	public:
-		explicit Design(Tower& tower) : t(tower), a(tower.a) {}
+		explicit Design(Tower& tower) : FrameDesign(tower, true, L2), t(tower) {}
 		DesignResult run();
 
 	private:
-		void frame();
-		void beamLine(int level, const std::vector<const FrameBeam*>& chain, std::map<std::pair<int, int>, Action>& girder_loads);
+		Load load(int level, double x, double y) const override;
+		double facade(int level, double, double) const override { return FACADE * storeyHeight(std::min<int>(level, L12)) / 1000; }
+		double spacing(int level, double line, double side) const override { return (side < 0 && line == -1500 && level >= L6 && level <= L8) || (side > 0 && line == -3900) ? 2400 : 3000; }
+		std::vector<std::pair<double, Action> > pointLoads(int level, bool along_x, double line, bool first_tip) const override;
+		double webOpening(bool along_x, double line, double at) const override;
 		void truss();
 		void columns();
 		void slabs();
 		void stability();
 		void foundation();
-		void facade();
+		void facades();
 		void regulations();
-		Load load(int level, double x, double y) const;
-		double slabEdge(int level, bool along_x, double line, double at, double side) const;
-		void check(const std::string& group, const std::string& name, const std::string& detail, double u) { result.checks.push_back({ group, name, detail, u }); result.maxUtilisation = std::max(result.maxUtilisation, u); }
-		void check(const std::string& group, const std::string& name, const Worst& w) { check(group, name, w.detail, w.utilisation); }
 
 		Tower& t;
-		Author& a;
-		DesignResult result;
-		std::map<std::string, std::map<std::string, Worst> > beams;	// section, check
-		std::vector<std::array<Action, NUM_LEVELS> > column_loads;		// load that each floor brings into the column
-		std::array<Action, NUM_LEVELS> core_loads{};
-		std::array<double, NUM_LEVELS> area{};							// m2
 		std::vector<double> column_force;								// at the foot, design value
 		double total_g = 0, total_q = 0, truss_load = 0;
 	};
@@ -205,225 +46,17 @@ Load Design::load(int level, double x, double y) const
 	return { SLAB_WEIGHT + steel + FINISHES, level == L2 ? 5.0 : 3.8 };				// offices 3.0 with light partitions 0.8, places of assembly 5.0
 }
 
-// distance from the line to the edge of the slab, towards the side -1 or +1 of the line
-double Design::slabEdge(int level, bool along_x, double line, double at, double side) const
+// half of the upper flight of the main stair
+std::vector<std::pair<double, Action> > Design::pointLoads(int level, bool along_x, double line, bool first_tip) const
 {
-	for (const auto& [from, to] : clipLine(t.slab[level], !along_x, at)) { if (line > from - 1 && line < to + 1) { return side < 0 ? line - from : to - line; } }
-	return 0;
+	if (level == L2 && !along_x && line == 19500 && first_tip) { return { { 10650, { 8.5, 28 } } }; }
+	return {};
 }
 
-void Design::beamLine(int level, const std::vector<const FrameBeam*>& chain, std::map<std::pair<int, int>, Action>& girder_loads)
+double Design::webOpening(bool along_x, double line, double at) const
 {
-	const bool along_x = chain.front()->along_x;
-	const double line = chain.front()->line;
-	const PlateGirder& plate = *chain.front()->section;
-	auto middle = [&](size_t i) { return (chain[i]->to + chain[i + 1]->from) / 2; };		// support between two spans
-	const size_t spans = chain.size();
-	std::vector<double> ends = { chain.front()->from };
-	for (size_t i = 0; i + 1 < spans; ++i) { ends.push_back(middle(i)); }
-	ends.push_back(chain.back()->to);
-	const bool first_tip = chain.front()->start == BeamEnd::TIP, last_tip = chain.back()->end == BeamEnd::TIP;
-
-	// nodes: ends, point loads, and points between them
-	std::vector<double> marks = ends;
-	std::vector<std::pair<double, Action> > points;
-	if (along_x)
-	{
-		for (const auto& [key, action] : girder_loads)
-		{
-			if (key.second == static_cast<int>(std::lround(line)) && key.first > ends.front() && key.first < ends.back()) { points.emplace_back(key.first, action); marks.push_back(key.first); }
-		}
-	}
-	std::sort(marks.begin(), marks.end());
-	BeamModel model;
-	std::vector<size_t> span_of;		// of each element
-	for (size_t i = 0; i + 1 < marks.size(); ++i)
-	{
-		if (marks[i + 1] - marks[i] < 1) { continue; }
-		const int n = std::max(1, static_cast<int>(std::ceil((marks[i + 1] - marks[i]) / 750)));
-		for (int k = 0; k < n; ++k)
-		{
-			const double x = marks[i] + (marks[i + 1] - marks[i]) * k / n;
-			model.x.push_back(x / 1000);
-			size_t s = 0;
-			while (s + 1 < spans && x + 1 > ends[s + 1]) { ++s; }
-			span_of.push_back(s);
-		}
-	}
-	model.x.push_back(marks.back() / 1000);
-	const size_t n = model.x.size();
-	auto nodeAt = [&](double x) { size_t best = 0; for (size_t i = 0; i < n; ++i) { if (std::abs(model.x[i] - x / 1000) < std::abs(model.x[best] - x / 1000)) { best = i; } } return static_cast<int>(best); };
-	std::vector<double> support_at;
-	for (size_t i = 0; i < ends.size(); ++i)
-	{
-		if ((i == 0 && first_tip) || (i + 1 == ends.size() && last_tip)) { continue; }
-		model.supports.push_back(nodeAt(ends[i]));
-		support_at.push_back(ends[i]);
-	}
-	const bool from_core = model.supports.size() == 1;		// a cantilever from the wall of the core, the rebars are anchored in the wall
-	if (from_core)
-	{
-		if (chain.front()->start != BeamEnd::WALL && chain.back()->end != BeamEnd::WALL) { throw std::runtime_error("beam with one support"); }
-		model.clamped = model.supports.front();
-	}
-	auto cantilever = [&](size_t s) { return (s == 0 && first_tip) || (s + 1 == spans && last_tip); };
-	auto width = [&](size_t s) { const double l = (ends[s + 1] - ends[s]) / 1000; return std::min(3.0, cantilever(s) ? l / 2 : l / 4); };		// of the slab that works together with the beam
-
-	// loads on the elements
-	std::vector<double> g(n - 1), q(n - 1), none(n - 1, 0), zero(n, 0);
-	std::vector<double> G(n, 0), Q(n, 0);
-	const double facade_line = FACADE * storeyHeight(std::min<int>(level, L12)) / 1000;
-	const double neighbour = 3000;
-	for (size_t e = 0; e + 1 < n; ++e)
-	{
-		const Section s(*chain[span_of[e]]->section);
-		const double at = (model.x[e] + model.x[e + 1]) * 500, l = (ends[span_of[e] + 1] - ends[span_of[e]]) / 1000, from = at - ends[span_of[e]], to = ends[span_of[e] + 1] - at;
-		const bool cracked = cantilever(span_of[e]) || (span_of[e] > 0 && from < 150 * l) || (span_of[e] + 1 < spans && to < 150 * l);
-		model.EI.push_back(E_STEEL * (cracked ? s.hoggingI(width(span_of[e])) : s.saggingI(width(span_of[e]))));
-		if (along_x) { g[e] = 0.4; continue; }		// the slab spans from secondary beam to secondary beam
-		double strip = 0;
-		for (double side : { -1.0, 1.0 })
-		{
-			const double edge = slabEdge(level, along_x, line, at, side);
-			const double next = side < 0 && line == -1500 && level >= L6 && level <= L8 ? 2400 : side > 0 && line == -3900 ? 2400 : neighbour;
-			strip += std::min(edge, next / 2) / 1000;
-			if (edge < next - 1) { strip += std::max(0.0, edge - next / 2) / 1000; g[e] += facade_line; }		// the outermost beam carries the facade
-		}
-		const Load p = load(level, line, at);
-		g[e] += p.g * strip;
-		q[e] = p.q * strip;
-	}
-	for (const auto& [x, action] : points) { G[nodeAt(x)] += action.g; Q[nodeAt(x)] += action.q; }
-	if (!along_x)
-	{
-		if (first_tip) { G[0] += facade_line * 3; }
-		if (last_tip) { G[n - 1] += facade_line * 3; }
-		if (level == L2 && line == 19500 && first_tip) { G[nodeAt(10650)] += 8.5; Q[nodeAt(10650)] += 28; }		// half of the upper flight of the main stair
-	}
-
-	// permanent load, and the variable load on every span for itself
-	const BeamModel::Result permanent = model.solve(g, G);
-	std::vector<BeamModel::Result> variable;
-	for (size_t s = 0; s < spans; ++s)
-	{
-		std::vector<double> qs(n - 1, 0), Qs(n, 0);
-		for (size_t e = 0; e + 1 < n; ++e) { if (span_of[e] == s) { qs[e] = q[e]; } }
-		for (const auto& [x, action] : points) { if (x > ends[s] && x < ends[s + 1]) { Qs[nodeAt(x)] += action.q; } }
-		variable.push_back(model.solve(qs, Qs));
-	}
-	auto envelope = [&](double permanent_value, auto value, double sign)
-	{
-		double v = permanent_value * (sign * permanent_value > 0 ? G_FACTOR : 1.0);
-		for (const BeamModel::Result& r : variable) { const double x = value(r); if (sign * x > 0) { v += Q_FACTOR * x; } }
-		return sign * v;
-	};
-	const double soft = 0.3;	// share of the finishes and the facade in the permanent load: the beams have a camber for the rest
-	for (size_t e = 0; e + 1 < n; ++e)
-	{
-		const size_t s = span_of[e];
-		const PlateGirder& profile = *chain[s]->section;
-		const Section section(profile);
-		std::map<std::string, Worst>& worst = beams[profile.name];
-		const std::string where = fmt("floor %s, line %s = %.1f m", level == ROOF ? "roof" : ("L" + std::to_string(level)).c_str(), along_x ? "y" : "x", line / 1000) + fmt(", %s %.2f m", cantilever(s) ? "cantilever" : "span", (ends[s + 1] - ends[s]) / 1000);
-		const double B = width(s);
-		for (int end = 0; end < 2; ++end)
-		{
-			const double at = model.x[e + end] * 1000;
-			// at the supports: at the face of the column or the end plate of the girder
-			const bool support = std::any_of(support_at.begin(), support_at.end(), [&](double x) { return std::abs(x - at) < 1; });
-			const double positive = envelope(end ? permanent.m1[e] : permanent.m0[e], [&](const BeamModel::Result& r) { return end ? r.m1[e] : r.m0[e]; }, 1);
-			const double negative = envelope(end ? permanent.m1[e] : permanent.m0[e], [&](const BeamModel::Result& r) { return end ? r.m1[e] : r.m0[e]; }, -1);
-			const double shear = std::max(envelope(end ? permanent.v1[e] : permanent.v0[e], [&](const BeamModel::Result& r) { return end ? r.v1[e] : r.v0[e]; }, 1), envelope(end ? permanent.v1[e] : permanent.v0[e], [&](const BeamModel::Result& r) { return end ? r.v1[e] : r.v0[e]; }, -1));
-			const double M_pos = section.sagging(B), M_neg = section.hogging(B);
-			worst["1 Bending in the span"].add(positive / M_pos, where + fmt(": M_Ed = %.0f kNm, M_pl,Rd = %.0f kNm (composite, b_eff = %.2f m, 80 %% shear connection at most)", positive, M_pos, B));
-			// the lower flange is in compression: strut between the supports, on the safe side without the help of the web
-			const double free_length = cantilever(s) ? ends[s + 1] - ends[s] : 0.25 * (ends[s + 1] - ends[s]);
-			const double radius = profile.b / std::sqrt(12 * (1 + (profile.h - 2 * profile.tf) * profile.tw / 6 / (profile.b * profile.tf))), lambda = 0.5 * free_length / (radius * 93.9 * std::sqrt(235 / FY));
-			const double factor = std::min(1.0, 1.1 * chi(lambda, 0.49));
-			worst["2 Bending at the supports"].add(negative / (M_neg * factor), where + fmt(": M_Ed = %.0f kNm, M_Rd = %.0f kNm (steel and rebars, factor %.2f for the lower flange)", negative, M_neg * factor, factor));
-			worst["3 Shear"].add(shear / section.shear(), where + fmt(": V_Ed = %.0f kN, V_pl,Rd = %.0f kN", shear, section.shear()));
-			if (support && negative > 1)
-			{
-				const bool column = std::any_of(chain.begin(), chain.end(), [&](const FrameBeam* b) { return (b->start == BeamEnd::COLUMN && std::abs(b->from - at) < 400) || (b->end == BeamEnd::COLUMN && std::abs(b->to - at) < 400); });
-				const double rebars = REBAR * B * FYD_REBAR * 1000;
-				if (column)
-				{
-					std::string detail;
-					const double M = columnSplice(profile, rebars, detail);
-					worst["5 Moment connection at the column"].add(negative / M, where + fmt(": M_Ed = %.0f kNm, M_Rd = %.0f kNm (%s)", negative, M, detail.c_str()));
-				}
-				else if (from_core)
-				{
-					const double tension = std::min(rebars, profile.b * profile.tf * FY / 1000), M = tension * (section.h + 0.105 - section.tf / 2);
-					worst["5 Cantilever at the core"].add(negative / M, where + fmt(": M_Ed = %.0f kNm, M_Rd = %.0f kNm (rebars anchored in the wall: %.0f kN)", negative, M, tension));
-				}
-				else
-				{
-					// bolted through the stiffener plates of the girder: the two upper rows are in tension
-					const double tension = 4 * bolt(24, false) * 0.9, M = tension * (section.h - 0.1075 - 0.02) + rebars * (section.h + 0.105);
-					worst["5 End plates at the girder"].add(negative / M, where + fmt(": M_Ed = %.0f kNm, M_Rd = %.0f kNm (4 bolts M24 10.9 in tension: %.0f kN, rebars %.0f kN)", negative, M, tension, rebars));
-				}
-			}
-			// openings for the ducts: the web beside them, and the bending of the tees above and below
-			const bool duct_line = along_x ? std::any_of(DUCT_LINES.begin(), DUCT_LINES.end(), [&](double x) { return std::abs(x - at) < 400; }) : line < 25000 && line < 36000 && std::any_of(WING_DUCT_LINES.begin(), WING_DUCT_LINES.end(), [&](double y) { return std::abs(y - at) < 400; });
-			if (duct_line && !support)
-			{
-				const double D = (along_x ? WEB_OPENING : WEB_OPENING_SECONDARY) / 1000, V_o = (section.h - 2 * section.tf - D) * section.tw * FY * 1000 / std::sqrt(3.0);
-				const double tee_h = (section.h - D) / 2 - section.tf, tee = section.b * section.tf * section.tf / 4 + section.tw * tee_h * (tee_h + section.tf) / 2, vierendeel = shear * 0.45 * D / (4 * tee * FY * 1000);
-				worst["4 Web openings"].add(std::max(shear / V_o, vierendeel), where + fmt(": V_Ed = %.0f kN, web V_Rd = %.0f kN, bending of the tees %.0f %%", shear, V_o, vierendeel * 100));
-			}
-		}
-		// deflection after the slab has hardened
-		const double l = (ends[s + 1] - ends[s]) / 1000;
-		double live = 0;
-		for (const BeamModel::Result& r : variable) { live += std::max(0.0, r.w[e + 1]); }
-		if (cantilever(s))
-		{
-			worst["6 Deflection of the cantilevers"].add(live / (l / 200), where + fmt(": w = %.1f mm under the variable load, limit l / 200 = %.1f mm", live * 1000, l * 5));
-		}
-		else
-		{
-			const double w = live + soft * std::max(0.0, permanent.w[e + 1]);
-			worst["6 Deflection of the spans"].add(w / (l / 300), where + fmt(": w = %.1f mm from the variable load and the finishes, limit l / 300 = %.1f mm", w * 1000, l * 1000 / 300));
-		}
-	}
-
-	// reactions go into the girders, the columns and the cores
-	for (size_t i = 0; i < support_at.size(); ++i)
-	{
-		Action r = { permanent.reaction[i], 0 };
-		for (const BeamModel::Result& v : variable) { r.q += v.reaction[i]; }
-		const double x = along_x ? support_at[i] : line, y = along_x ? line : support_at[i];
-		size_t c = 0;
-		for (; c < t.columns.size(); ++c) { if (t.columns[c].from <= level && level <= t.columns[c].to && std::hypot(t.columns[c].x - x, t.columns[c].y - y) < 420) { break; } }
-		const bool wall = (support_at[i] == ends.front() && chain.front()->start == BeamEnd::WALL) || (support_at[i] == ends.back() && chain.back()->end == BeamEnd::WALL);
-		if (wall) { core_loads[level].g += r.g; core_loads[level].q += r.q; const double V = r.design(); beams[plate.name]["7 End plates at the core"].add(V / (8 * bolt(30, true)), fmt("V_Ed = %.0f kN, 8 bolts M30 10.9: %.0f kN", V, 8 * bolt(30, true))); }
-		else if (c < t.columns.size()) { column_loads[c][level].g += r.g; column_loads[c][level].q += r.q; }
-		else { Action& sum = girder_loads[{ static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)) }]; sum.g += r.g; sum.q += r.q; }
-	}
-}
-
-void Design::frame()
-{
-	column_loads.assign(t.columns.size(), {});
-	for (int level = L2; level <= ROOF; ++level)
-	{
-		area[level] = std::abs(signedArea(t.slab[level])) / 1e6;
-		std::map<std::pair<int, int>, Action> girder_loads;
-		for (bool along_x : { false, true })		// first the beams that load the girders
-		{
-			std::vector<const FrameBeam*> all;
-			for (const FrameBeam& b : t.beams) { if (b.level == level && b.along_x == along_x) { all.push_back(&b); } }
-			std::sort(all.begin(), all.end(), [](const FrameBeam* p, const FrameBeam* q) { return p->line != q->line ? p->line < q->line : p->from < q->from; });
-			for (size_t i = 0; i < all.size();)
-			{
-				std::vector<const FrameBeam*> chain = { all[i++] };
-				while (i < all.size() && all[i]->line == chain.back()->line && all[i]->from - chain.back()->to < 800 && chain.back()->end != BeamEnd::WALL && chain.back()->end != BeamEnd::TIP) { chain.push_back(all[i++]); }
-				beamLine(level, chain, girder_loads);
-			}
-		}
-	}
-	for (const auto& [section, checks] : beams) { for (const auto& [name, worst] : checks) { check("Beams", section + ": " + name.substr(2), worst); } }
+	const std::vector<double>& lines = along_x ? DUCT_LINES : WING_DUCT_LINES;
+	return (along_x || line < 25000) && std::any_of(lines.begin(), lines.end(), [&](double x) { return std::abs(x - at) < 400; }) ? (along_x ? WEB_OPENING : WEB_OPENING_SECONDARY) : 0;
 }
 
 // The corner of the glass box hangs on the diagonals of two storeys
@@ -576,7 +209,7 @@ void Design::foundation()
 	check("Foundation", "Wing: uplift by ground water 2.5 m below the ground", fmt("%.1f kN/m2 against %.1f kN/m2 of raft, basement and two floors. The ground water has to be lowered until the floor of L3 is complete", 1.1 * water, weight), 1.1 * water / weight);
 }
 
-void Design::facade()
+void Design::facades()
 {
 	// lobby: posts over two storeys, held at the head and at the foot
 	const double L = 9.55, w = 1.3 * 0.66 * 1.5, M = 1.5 * w * L * L / 8, I = (0.1 * std::pow(0.25, 3) - 0.08 * std::pow(0.23, 3)) / 12, W = I / 0.125;
@@ -701,7 +334,7 @@ DesignResult Design::run()
 	slabs();
 	stability();
 	foundation();
-	facade();
+	facades();
 	regulations();
 
 	std::ostringstream out;
@@ -720,16 +353,7 @@ DesignResult Design::run()
 	out << "| Offices, with light partitions | 3.0 + 0.8 kN/m2 |\n| Conference centre, basement ceiling | 5.0 kN/m2 |\n| Roof with plant | 5.0 kN/m2 |\n| Roof with snow and maintenance | 1.0 kN/m2 |\n| Roof garden with pavilion and pond, people | 5.5 + 5.0 kN/m2 |\n| Wind | zone 2, inland, q_p = 1.21 kN/m2 at the top |\n";
 	out << "\nPartial factors: 1.35 for permanent loads, 1.5 for variable loads. Each beam line is calculated as a continuous beam, with the variable load on the spans that are unfavourable. The spans and the loaded widths come from the model.\n";
 	out << "\n## 3 Checks\n";
-	std::string group;
-	for (const DesignCheck& c : result.checks)
-	{
-		if (c.group != group)
-		{
-			group = c.group;
-			out << "\n### " << group << "\n\n| Check | Values | Utilisation |\n|---|---|---|\n";
-		}
-		out << "| " << c.name << " | " << c.detail << " | " << fmt("%.2f", c.utilisation) << (c.utilisation > 1.0 ? " **not fulfilled**" : "") << " |\n";
-	}
+	out << checkTables(result);
 	out << fmt("\nHighest utilisation: %.2f\n\n", result.maxUtilisation);
 	out << "## 4 Not part of this design\n\n";
 	out << "- Structural fire design. The steel has an intumescent coating, the columns are filled with reinforced concrete: R 90 has to be proved\n";

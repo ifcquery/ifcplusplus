@@ -576,27 +576,7 @@ void Facade::entrance()
 {
 	const int storey = t.storey[L1];
 	// two double swing doors, one leaf 1.2 m wide in the clear for wheelchairs
-	const double h = 2600 - 30;
-	std::vector<Body> bodies = { bx(-698, 0, 0, -650, 100, h), bx(650, 0, 0, 698, 100, h), bx(-650, 0, h - 60, 650, 100, h) };
-	for (double s : { -1.0, 1.0 })
-	{
-		const double x0 = s < 0 ? -644 : 3, x1 = s < 0 ? -3 : 644;
-		for (const Rect& r : { Rect{ x0, 8, x0 + 55, h - 66 }, Rect{ x1 - 55, 8, x1, h - 66 }, Rect{ x0 + 55, 8, x1 - 55, 110 }, Rect{ x0 + 55, h - 130, x1 - 55, h - 66 } })
-		{
-			bodies.push_back(bx(r.x0, 25, r.y0, r.x1, 75, r.y1, "bronze"));
-		}
-		bodies.push_back(bx(x0 + 55, 40, 110, x1 - 55, 60, h - 130, "glass clear"));
-		for (double y : { -30.0, 130.0 })
-		{
-			const double edge = y < 0 ? 25 : 75, x = s * 90;
-			bodies.push_back(a.tube({ { x, edge, 700 }, { x, y, 700 }, { x, y, 1900 }, { x, edge, 1900 } }, 14, "stainless"));
-		}
-	}
-	PartDef* swing = a.part(Kind::ENTRANCE_DOOR, "Entrance door 1500 x 2600", "glass, two leaves, automatic opener", "Laminated glass", "bronze", bodies);
-	swing->width = 1396;
-	swing->height = h;
-	swing->operation = "DOUBLE_DOOR_SINGLE_SWING";
-	swing->with({ "Pset_DoorCommon", "HandicapAccessible", true })->with({ "Pset_DoorCommon", "FireExit", true });
+	PartDef* swing = entranceDoor(a);
 	for (double x : { 9750.0, 11250.0 })
 	{
 		a.place(swing, frameAt(x, 3000, 0), storey);

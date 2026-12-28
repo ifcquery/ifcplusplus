@@ -68,7 +68,7 @@ void Network::attach(const Medium& m, int level, const Vec3& on, const Element& 
 	attachments.push_back({ &m, level, on, element, other, plant_side });
 }
 
-void Network::finish(std::ostream& log)
+void Network::finish(std::ostream& log, bool dampers)
 {
 	// connections with the side of a pipe or tray
 	std::map<std::pair<const Medium*, int>, std::vector<size_t> > first_ends;
@@ -124,6 +124,11 @@ void Network::finish(std::ostream& log)
 				}
 			}
 		} } }
+	}
+	// a machine that is supplied through pipes by another one is not the plant, like a pump behind a tank. With dampers, the same for ducts: a fire damper
+	for (auto& [medium, machines] : plants)
+	{
+		if (medium->type == Medium::PIPE || dampers) { for (const auto& link : links[medium]) { if (!ends_of.count(link.second)) { machines.erase(link.second); } } }
 	}
 	// from the plant through the network: the new connections get the direction in which they are reached
 	std::map<const Medium*, std::set<int> > reached;
@@ -190,6 +195,7 @@ Element Network::segment(const Medium& m, int level, const Vec3& from, const Vec
 	const Vec3 middle = (from + to) * 0.5;
 	const Element e = a.place(part, f, t.where(t.levelAt(level, middle.z), middle.x, middle.y));
 	a.assign(t.system(m.flow, level), e);
+	pieces.push_back({ t.levelAt(level, middle.z), from, to, s });
 	addEnd(m, level, e, from, axis * (-1 / l), s);
 	addEnd(m, level, e, to, axis * (1 / l), s);
 	return e;
@@ -198,6 +204,8 @@ Element Network::segment(const Medium& m, int level, const Vec3& from, const Vec
 Element Network::bend(const Medium& m, int level, const Vec3& corner, const Vec3& from, const Vec3& to, Size s, double leg)
 {
 	// drawn in the plane of the bend: x along the first leg, y along the second one
+	const double turn = std::acos(std::max(-1.0, std::min(1.0, dot(from, to))));
+	if (std::abs(turn - PI / 2) > 0.001) { return flatBend(m, level, corner, from, to, s, leg, turn); }
 	const Frame f = { corner, from, to, cross(from, to) };
 	std::vector<Body> body;
 	const int n = 6;
@@ -230,6 +238,25 @@ Element Network::bend(const Medium& m, int level, const Vec3& corner, const Vec3
 	}
 	PartDef* part = a.part(m.type == Medium::PIPE ? Kind::PIPE_BEND : Kind::DUCT_BEND, "Bend 90, " + sizeName(m, s), m.name, m.material, m.style, body);
 	part->weight = s.round() ? leg * s.w * (m.type == Medium::PIPE ? 7e-5 : 4e-5) : 2 * (s.w + s.h) * leg * 1.6 * 8e-6;
+	const Element e = a.place(part, f, t.where(t.levelAt(level, corner.z), corner.x, corner.y));
+	a.assign(t.system(m.flow, level), e);
+	addEnd(m, level, e, corner - from * leg, from * -1, s);
+	addEnd(m, level, e, corner + to * leg, to, s);
+	return e;
+}
+
+// Bend of a pipe with another angle
+Element Network::flatBend(const Medium& m, int level, const Vec3& corner, const Vec3& from, const Vec3& to, Size s, double leg, double turn)
+{
+	const Vec3 side = normalized(to - from * dot(from, to));
+	const Frame f = { corner, from, side, cross(from, side) };
+	const double straight = 0.15 * leg, tangent = leg - straight, r = tangent / std::tan(turn / 2);
+	const int n = std::max(2, static_cast<int>(std::ceil(turn / (PI / 12))));
+	std::vector<Vec3> path = { { -leg, 0, 0 } };
+	for (int i = 0; i <= n; ++i) { const double angle = turn * i / n; path.push_back({ -tangent + r * std::sin(angle), r - r * std::cos(angle), 0 }); }
+	path.push_back({ leg * std::cos(turn), leg * std::sin(turn), 0 });
+	PartDef* part = a.part(m.type == Medium::PIPE ? Kind::PIPE_BEND : Kind::DUCT_BEND, fmt("Bend %.1f, ", turn * 180 / PI) + sizeName(m, s), m.name, m.material, m.style, { a.tube(path, s.w / 2) });
+	part->weight = leg * s.w * 7e-5;
 	const Element e = a.place(part, f, t.where(t.levelAt(level, corner.z), corner.x, corner.y));
 	a.assign(t.system(m.flow, level), e);
 	addEnd(m, level, e, corner - from * leg, from * -1, s);

@@ -1,0 +1,7 @@
+Copyright 2005-2026 Johannes Oelschlaeger, Jan Voswinckel and Fabian Gerold. All rights reserved.
+
+The Hamburg Tower is a joint design of the three authors. This folder contains work that is based on it: the program that creates the model, the model, the pictures and the texts.
+The MIT license of this repository does not apply to this folder.
+Any use that is not already permitted by law or by the terms of service of GitHub needs the permission of all three authors.
+
+The IFC++ library, which the program uses, is under the MIT license.

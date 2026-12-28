@@ -68,16 +68,16 @@ The files that describe the building use the authoring layer of IFC++, [Author.h
 - A part is a thing with its geometry: a beam with its end plates, a pane of glass, an office chair. Equal parts are recognised. They share one `IfcRepresentationMap`, one type object, one mark, and their property sets, quantities, materials and classification
 - An element is a placed part. It belongs to a storey, a room, or another element: a pane belongs to its curtain wall, a flight to its stair
 - [Kinds.def](../../IfcPlusPlus/src/ifcpp/authoring/Kinds.def) is a table with one line for each kind of part: IFC class, predefined type, property set, base quantities, cost group according to DIN 276, and how the clash check treats it
-- [Network.h](src/Network.h) lays ducts, pipes and trays along a path with their bends, tees and end caps, and connects them by `IfcDistributionPort` in the direction of the flow
+- [Network.h](../Shared/Network.h) lays ducts, pipes and trays along a path with their bends, tees and end caps, and connects them by `IfcDistributionPort` in the direction of the flow
 
 | File | Content |
 |---|---|
 | [Tower.h](src/Tower.h) | levels, grid, sections, and what the other files share |
 | [Design.cpp](src/Design.cpp) | preliminary design, writes the design report |
-| [Materials.cpp](src/Materials.cpp) | styles and materials |
+| [Shared](../Shared) | what [GlassTower](../GlassTower) needs too: styles and materials, steel connections, furniture, plants, partitions, doors, stairs, lifts, paving, and the network of ducts and pipes |
 | [Structure.cpp](src/Structure.cpp), [Cores.cpp](src/Cores.cpp) | steel frame, slabs, basement, cores, stairs, lifts |
 | [Facade.cpp](src/Facade.cpp) | facade units, lobby facade, canopy |
-| [FitOut.cpp](src/FitOut.cpp), [PublicFloors.cpp](src/PublicFloors.cpp), [Furniture.cpp](src/Furniture.cpp) | rooms, partitions, ceilings, lobby, conference centre, furniture |
-| [Services.cpp](src/Services.cpp), [Network.cpp](src/Network.cpp) | building services |
+| [FitOut.cpp](src/FitOut.cpp), [PublicFloors.cpp](src/PublicFloors.cpp) | rooms, partitions, ceilings, lobby, conference centre |
+| [Services.cpp](src/Services.cpp) | building services |
 | [RoofGarden.cpp](src/RoofGarden.cpp) | roof garden with pond, plants, and the timber pavilion |
 | [Site.cpp](src/Site.cpp) | plaza |

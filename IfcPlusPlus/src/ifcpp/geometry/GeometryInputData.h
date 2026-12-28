@@ -65,6 +65,7 @@ public:
 	double m_transparency = 0.0;   // 0 = opaque, 1 = fully transparent
 	double m_specular_exponent = 0.0;
 	double m_specular_roughness = 0.0;
+	shared_ptr<IFC4X3::IfcReflectanceMethodEnum> m_reflectance_method;	// for example METAL or GLASS. Null if the style is no IfcSurfaceStyleRendering
 	shared_ptr<IFC4X3::IfcTextStyle> m_text_style;
 	GeometryTypeEnum m_apply_to_geometry_type = GEOM_TYPE_UNDEFINED;
 };

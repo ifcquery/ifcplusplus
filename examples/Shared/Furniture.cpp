@@ -862,3 +862,13 @@ PartDef* Furniture::bicycleStand()
 		return piece(Kind::FURNITURE, "Bicycle stand", "with bicycle", "S235", "stainless", 28, b);
 	});
 }
+
+PartDef* Furniture::wasteContainer()
+{
+	return once("waste container", [&]
+	{
+		PartDef* p = a.part(Kind::FURNITURE, "Waste container 1100 l", "plastic, on wheels", "Plastic", "graphite", { a.box(-660, -500, 180, 660, 500, 1150, "graphite"), a.mesh([] { Mesh m = cushion(1400, 1080, 300, 5); m.place(frameAt(0, 0, 1220)); return m; }(), "fabric petrol"), a.cylinder({ -560, -400, 90 }, { -500, -400, 90 }, 180, "black"), a.cylinder({ 500, -400, 90 }, { 560, -400, 90 }, 180, "black"), a.cylinder({ -560, 400, 90 }, { -500, 400, 90 }, 180, "black"), a.cylinder({ 500, 400, 90 }, { 560, 400, 90 }, 180, "black") });
+		p->weight = 65;
+		return p;
+	});
+}

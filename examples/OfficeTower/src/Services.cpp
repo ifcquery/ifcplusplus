@@ -4,29 +4,14 @@
 #include <set>
 #include <stdexcept>
 
-#include "Network.h"
+#include "Services.h"
+#include "Tower.h"
 
 // Building services. The mains of a floor lie above the lower ceilings along the core, from the core to the facade: extract air, supply air,
 // chilled water, sprinklers, cables. The branches run between the beams, below them (pipes) or through their web openings (ducts).
 
 namespace
 {
-	const Medium SUPPLY = { Flow::SUPPLY_AIR, "supply air", "S250GD", "duct", Medium::DUCT };
-	const Medium EXTRACT = { Flow::EXTRACT_AIR, "extract air", "S250GD", "duct extract", Medium::DUCT, true };
-	const Medium CHILLED = { Flow::CHILLED_WATER, "chilled water, flow, insulated", "P235GH", "pipe chilled" };
-	const Medium CHILLED_RETURN = { Flow::CHILLED_WATER, "chilled water, return, insulated", "P235GH", "pipe chilled return", Medium::PIPE, true };
-	const Medium HEATING = { Flow::HEATING, "heating, flow, insulated", "P235GH", "pipe heating" };
-	const Medium HEATING_RETURN = { Flow::HEATING, "heating, return, insulated", "P235GH", "pipe heating return", Medium::PIPE, true };
-	const Medium COOLING = { Flow::CHILLED_WATER, "recooling water, flow", "P235GH", "pipe water" };
-	const Medium COOLING_RETURN = { Flow::CHILLED_WATER, "recooling water, return", "P235GH", "galvanised", Medium::PIPE, true };
-	const Medium FIRE_WATER = { Flow::SPRINKLER, "sprinkler water", "P235GH", "pipe sprinkler" };
-	const Medium COLD_WATER = { Flow::COLD_WATER, "cold water", "1.4401", "pipe water" };
-	const Medium WASTE = { Flow::WASTE_WATER, "waste water, cast iron", "EN-GJL-150", "pipe waste", Medium::PIPE, true };
-	const Medium CABLES = { Flow::ELECTRICAL, "power and data cables", "S250GD", "tray", Medium::TRAY };
-
-	const Vec3 UP = { 0, 0, 1 }, DOWN = { 0, 0, -1 }, EAST = { 1, 0, 0 }, WEST = { -1, 0, 0 }, NORTH = { 0, 1, 0 }, SOUTH = { 0, -1, 0 };
-	const Size MAIN_DUCT = { 500, 300 }, TRAY = { 300, 60 };
-	const Size MAIN_CHILLED = { 76.1 }, BRANCH_CHILLED = { 35 }, MAIN_FIRE = { 88.9 }, BRANCH_FIRE = { 42.4 }, HEAD = { 21.3 };
 	const double X_WING_SPRINKLER = 10057.5, X_WING_CHILLED = 10700, X_WING_RETURN = 10810, X_WING_DUCT = 11500, X_WING_TRAY = 9400;
 
 	// pipes in the shaft: x, y of the risers
@@ -34,27 +19,16 @@ namespace
 	const Riser RISER_CHILLED = { &CHILLED, 30700, 17640, 139.7, B1, ROOF }, RISER_RETURN = { &CHILLED_RETURN, 30450, 17800, 139.7, B1, ROOF }, RISER_FIRE = { &FIRE_WATER, 31000, 18560, 114.3, B1, L12 }, RISER_WATER = { &COLD_WATER, 30750, 18700, 54, B1, L12 };
 	const Riser RISER_COOLING = { &COOLING, 29800, 17975, 168.3, B1, ROOF }, RISER_COOLING_RETURN = { &COOLING_RETURN, 29500, 18160, 168.3, B1, ROOF }, RISER_HEATING = { &HEATING, 29200, 18290, 88.9, B1, ROOF }, RISER_HEATING_RETURN = { &HEATING_RETURN, 28950, 18395, 88.9, B1, ROOF };
 
-	class Services
+	class Services : public BuildingServices
 	{
 	public:
-		explicit Services(Tower& tower) : t(tower), a(tower.a), net(tower) {}
+		explicit Services(Tower& tower) : BuildingServices(tower), t(tower) {}
 		void build();
 
 	private:
 		Tower& t;
-		Author& a;
-		Network net;
 		std::map<std::pair<const Medium*, int>, Branch> outlets;		// of the risers: medium and floor
 		std::map<std::pair<bool, int>, Branch> supply_outlet, extract_outlet;	// north or south, and floor
-
-		double z(int level) const { return floorLevel(level); }
-		Element device(int level, Flow flow, PartDef* part, const Frame& at)
-		{
-			const Element e = a.place(part, at, t.where(level, at.o.x, at.o.y));
-			a.assign(t.system(flow, level), e);
-			return e;
-		}
-		Element machine(Kind kind, int level, Flow flow, const std::string& name, const std::string& description, double weight, const std::vector<Body>& bodies, const Frame& at, const std::vector<Property>& properties = {});
 
 		struct Side			// the mains on one side of the core
 		{
@@ -81,31 +55,14 @@ namespace
 		void wing(Floor& f);
 		void feedPipes(Floor& f);
 		void electrical(Floor& f);
-		void sanitary(int level);
-		const SanitaryDevice& sanitaryAt(int level, double x, double y) const;
-		std::vector<std::pair<double, Element> > basins(const SanitaryDevice& table) const;
-		std::vector<std::pair<double, Element> > urinals(int level) const;
 		void doors(int level);
-		PartDef* sprinkler();
 		void head(const Floor& f, const Raft& r, const Element& tee, const Vec3& from);
 		void overPipes(const Floor& f, const Vec3& from, const Vec3& to, double crossing, std::vector<Branch>& branches);
-		void hoses(const Floor& f, double x0, double y0, bool along_y, const std::vector<Raft>& rafts, bool return_first = false);
 		void drops(const Floor& f, const std::vector<Branch>& branches);
 		std::vector<Vec3> branchPath(const Floor& f, const Vec3& start, bool north, bool over_ducts, double end) const;
 		void plant();
 		void roof();
 	};
-}
-
-Element Services::machine(Kind kind, int level, Flow flow, const std::string& name, const std::string& description, double weight, const std::vector<Body>& bodies, const Frame& at, const std::vector<Property>& properties)
-{
-	PartDef* part = a.part(kind, name, description, "Equipment", "equipment", bodies);
-	part->weight = weight;
-	for (const Property& p : properties)
-	{
-		part->with(p);
-	}
-	return device(level, flow, part, at);
 }
 
 bool Services::served(const Floor& f, const Raft& r, bool north) const
@@ -163,38 +120,7 @@ void Services::risers()
 			b.tee = last;
 		}
 	}
-	// exhaust air of the toilets, with a fan on the roof
-	std::vector<Branch> exhaust;
-	const double z0 = z(B1) + 2600;
-	for (int level = B1; level < ROOF; ++level)
-	{
-		exhaust.push_back({ z(level) + 2860 - z0, SOUTH, { 160 }, true });
-	}
-	const double fan = z(ROOF) + 900;
-	const Element top = net.main(EXTRACT, ROOF, { X_EXHAUST, 18000, z0 }, { X_EXHAUST, 18000, fan }, { 300 }, exhaust, 1e6);
-	for (int level = B1; level < ROOF; ++level)
-	{
-		const Branch& b = exhaust[level - B1];
-		for (bool north : { false, true })
-		{
-			const Vec3 start = north ? b.end2 : b.end, end = { X_EXHAUST, north ? 22300.0 : 14100.0, start.z };
-			std::vector<Branch> valves;
-			for (double y : EXHAUST_VALVES)
-			{
-				if ((y > 18000) == north) { valves.push_back({ std::abs(y - start.y), DOWN, { 125 } }); }
-			}
-			net.main(EXTRACT, level, start, end, { 160 }, valves, 0);
-			for (const Branch& v : valves)
-			{
-				const double h = v.end.z - z(level) - 2700;
-				PartDef* valve = a.part(Kind::GRILLE, "Exhaust valve 125", "steel, white, 60 m3/h", "S235", "white", { a.cylinder({ 0, 0, 0 }, { 0, 0, h }, 125, "duct"), a.extrude(a.ring(165, 120), frameAt(0, 0, -8), 8), a.cylinder({ 0, 0, -14 }, { 0, 0, 0 }, 95) });
-				valve->weight = 0.8;
-				net.device(EXTRACT, level, valve, frameAt(v.end.x, v.end.y, z(level) + 2700), v.tee, v.end);
-			}
-		}
-	}
-	const Element unit = machine(Kind::AIR_HANDLER, ROOF, Flow::EXTRACT_AIR, "Roof fan 4000 m3/h", "exhaust air of the toilets, EC motor 1.1 kW", 85, { a.cylinder({ 0, 0, 0 }, { 0, 0, 80 }, 420, "galvanised"), a.cylinder({ 0, 0, 80 }, { 0, 0, 420 }, 620, "equipment light"), a.cylinder({ 0, 0, 420 }, { 0, 0, 480 }, 760, "equipment") }, frameAt(X_EXHAUST, 18000, fan));
-	net.join(EXTRACT, ROOF, unit, top, { X_EXHAUST, 18000, fan });
+	toiletExhaust(B1, L12, z(ROOF) + 900);
 }
 
 // ---- one floor ----------------------------------------------------------------------------------------------------
@@ -275,12 +201,10 @@ void Services::drops(const Floor& f, const std::vector<Branch>& branches)
 		{
 			continue;
 		}
-		PartDef* diffuser = a.part(Kind::DIFFUSER, "Swirl diffuser 340", "with plenum box, supply air 60 - 120 m3/h", "S235", "white", { a.box(-170, -170, -8, 170, 170, 0), a.box(-150, -150, 0, 150, 150, 45), a.box(-200, -200, 45, 200, 200, 245, "duct"), a.cylinder({ 0, 0, -10 }, { 0, 0, -8 }, 260, "graphite") });
-		diffuser->weight = 9;
-		diffuser->with({ "Pset_AirTerminalTypeCommon", "AirFlowrateRange", Property::FLOW, 90.0 / 3600 });
+		PartDef* outlet = diffuser();
 		const Vec3 top = { b.end.x, b.end.y, f.ceiling + 245 };
 		const Element pipe = net.run(SUPPLY, f.level, b.tee, { b.end, top }, b.size);
-		net.device(SUPPLY, f.level, diffuser, frameAt(b.end.x, b.end.y, f.ceiling), pipe, top);
+		net.device(SUPPLY, f.level, outlet, frameAt(b.end.x, b.end.y, f.ceiling), pipe, top);
 	}
 }
 
@@ -296,9 +220,7 @@ void Services::air(Floor& f, bool north)
 	auto damper = [&](const Medium& m, double x, double height)
 	{
 		const double y0 = mirrored(north, 13730), y1 = mirrored(north, 13230);
-		PartDef* part = a.part(Kind::FIRE_DAMPER, "Fire damper 500 x 300", "EI 90 S, with motor and release at 72 degrees", "S250GD", "galvanised", { a.box(-250, 0, -150, 250, 500, 150), a.box(-270, 0, -170, 270, 25, 170), a.box(-270, 475, -170, 270, 500, 170), a.box(250, 40, -60, 310, 200, 60, "red") });
-		part->weight = 24;
-		part->with({ "Pset_DamperTypeCommon", "Operation", "AUTOMATIC" })->with({ "Pset_DamperTypeFireDamper", "FireResistanceRating", "EI 90 S" });
+		PartDef* part = fireDamper(MAIN_DUCT);
 		const Branch& outlet = m.returns ? extract_outlet.at({ north, f.level }) : supply_outlet.at({ north, f.level });
 		const Element duct = net.run(m, f.level, outlet.tee, { outlet.end, { x, y0, height } }, MAIN_DUCT);
 		return net.device(m, f.level, part, frameAt(x, std::min(y0, y1), height), duct, { x, y0, height });
@@ -318,9 +240,7 @@ void Services::air(Floor& f, bool north)
 		for (size_t i = 1; i < branches.size(); ++i)
 		{
 			const double level_z = f.level == L1 ? f.ceiling : f.ceiling - (CEILING - SPINE), top = branches[i].end.z - level_z;
-			PartDef* grille = a.part(Kind::GRILLE, "Extract air grille 450 x 250", "aluminium, 180 m3/h, with silencer", "Aluminium", "white", { a.extrude(a.polygon(rect(-225, -125, 225, 125), { rect(-195, -95, 195, 95) }), frameAt(0, 0, -8), 8), a.box(-200, -100, 0, 200, 100, top, "duct extract") });
-			grille->weight = 4;
-			net.device(EXTRACT, f.level, grille, frameAt(branches[i].end.x, y_extract, level_z), branches[i].tee, branches[i].end);
+			net.device(EXTRACT, f.level, extractGrille(top), frameAt(branches[i].end.x, y_extract, level_z), branches[i].tee, branches[i].end);
 		}
 	}
 
@@ -391,36 +311,6 @@ void Services::air(Floor& f, bool north)
 	}
 }
 
-// Flexible connections between the chilled water pipes and the ceiling rafts on both sides
-// Hoses from a pair of pipes, 40 mm on both sides of the line. 'return_first': the return pipe has the lower coordinate
-void Services::hoses(const Floor& f, double x0, double y0, bool along_y, const std::vector<Raft>& rafts, bool return_first)
-{
-	const double r = BRANCH_CHILLED.w / 2;
-	for (const Raft& raft : rafts)
-	{
-		const double side = along_y ? (raft.x > x0 ? 1 : -1) : (raft.y > y0 ? 1 : -1), along = along_y ? 1 : side;
-		PartDef* hose = a.part(Kind::PIPE, side > 0 ? "Flexible hoses 15, right" : "Flexible hoses 15, left", "two stainless steel hoses with quick couplings", "1.4301", "stainless", [&]
-		{
-			std::vector<Body> b;
-			for (int i = 0; i < 2; ++i)
-			{
-				const double start = side * ((i == 0 ? -40 : 40) + side * (r + 1)), v = along * (300 + 120.0 * i + (along_y && side < 0 ? 60 : 0));		// the hoses to both sides do not meet
-				const bool far_pipe = start * side < 0;		// passes above the nearer pipe
-				if (far_pipe) { b.push_back(a.tube({ { side * -40, v, r + 8 }, { side * -40, v, r + 45 }, { side * 175, v, r + 45 }, { side * 235, v, -20 }, { side * 235, v, -53 } }, 7)); }
-				else { b.push_back(a.tube({ { side * (40 + r + 1), v, 0 }, { side * 160, v, 0 }, { side * 235, v, -30 }, { side * 235, v, -53 } }, 7)); }
-			}
-			return b;
-		}());
-		hose->length = 600;
-		hose->weight = 0.6;
-		const Frame at = along_y ? frameAt(x0, raft.y, f.branch_pipe) : Frame{ { raft.x, y0, f.branch_pipe }, { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 } };
-		const Element e = device(f.level, Flow::CHILLED_WATER, hose, at);
-		const double far_hose = along_y && side < 0 ? 360 : 300, near_hose = far_hose + 120;
-		net.attach(return_first ? CHILLED_RETURN : CHILLED, f.level, at.point({ -40, along * (side > 0 ? far_hose : near_hose), 0 }), e);
-		net.attach(return_first ? CHILLED : CHILLED_RETURN, f.level, at.point({ 40, along * (side > 0 ? near_hose : far_hose), 0 }), e);
-	}
-}
-
 void Services::water(Floor& f, bool north)
 {
 	const Side& side = f.side[north];
@@ -463,7 +353,7 @@ void Services::water(Floor& f, bool north)
 			if (!north && lines[i].over) { for (const Raft& r : lines[i].rafts) { end = std::max(end, r.y); } }
 			const double direction = end > y ? 1 : -1;
 			net.run(*m, f.level, tees[i + 1].tee, branchPath(f, tees[i + 1].end, north, lines[i].over, end + direction * (direction > 0 ? 600 : -100)), BRANCH_CHILLED);
-			if (first) { hoses(f, lines[i].x + lines[i].shift, 0, true, lines[i].rafts); }
+			if (first) { hoses(f.level, f.branch_pipe, lines[i].x + lines[i].shift, 0, true, lines[i].rafts); }
 		}
 		if (!wing_pipes)
 		{
@@ -557,23 +447,14 @@ void Services::water(Floor& f, bool north)
 			}
 			if (first)
 			{
-				hoses(f, 0, p.y, false, p.west_rafts);
+				hoses(f.level, f.branch_pipe, 0, p.y, false, p.west_rafts);
 				std::vector<Raft> direct;
 				for (const Raft& r : p.east_rafts) { if (p.turned.empty() || r.x < 20000) { direct.push_back(r); } }
-				hoses(f, 0, p.y, false, direct);
-				hoses(f, 21000, 0, true, p.turned, true);
+				hoses(f.level, f.branch_pipe, 0, p.y, false, direct);
+				hoses(f.level, f.branch_pipe, 21000, 0, true, p.turned, true);
 			}
 		}
 	}
-}
-
-// Sprinkler head with its rosette
-PartDef* Services::sprinkler()
-{
-	PartDef* part = a.part(Kind::SPRINKLER, "Sprinkler K80, pendent", "quick response, 68 degrees, with rosette", "CuZn", "chrome", { a.cylinder({ 0, 0, -5 }, { 0, 0, 0 }, 72, "white"), a.cylinder({ 0, 0, -38 }, { 0, 0, -5 }, 14), a.cylinder({ 0, 0, -42 }, { 0, 0, -38 }, 30), a.cylinder({ 4, 0, -30 }, { 4, 0, -8 }, 4, "red") });
-	part->weight = 0.12;
-	part->with({ "Pset_FireSuppressionTerminalTypeSprinkler", "ActivationTemperature", Property::TEMPERATURE, 68 })->with({ "Pset_FireSuppressionTerminalTypeSprinkler", "CoverageArea", Property::AREA, 9 })->with({ "Pset_FireSuppressionTerminalTypeSprinkler", "SprinklerType", "PENDENT" });
-	return part;
 }
 
 // Sprinkler in the middle of a raft: arm from the tee, then down through the hole of the raft
@@ -781,13 +662,7 @@ void Services::trays(Floor& f, bool north)
 
 void Services::electrical(Floor& f)
 {
-	PartDef* panel = a.part(Kind::LIGHT, "LED panel 1200 x 300", "surface mounted, 32 W, 4200 lm, 4000 K, dimmed by daylight, UGR < 19", "Aluminium", "white", { a.extrude(a.polygon(rect(-150, -600, 150, 600), { rect(-142, -592, 142, 592) }), frameAt(0, 0, -14), 14), a.box(-142, -592, -10, 142, 592, 0, "light white") });
-	panel->weight = 3.2;
-	panel->with({ "Pset_LightFixtureTypeCommon", "TotalWattage", Property::POWER, 32 })->with({ "Pset_LightFixtureTypeCommon", "LightFixtureMountingType", "SURFACE" })->with({ "Pset_LightFixtureTypeCommon", "NumberOfSources", Property::INTEGER, 1 });
-	PartDef* detector = a.part(Kind::SMOKE_DETECTOR, "Smoke detector", "optical, addressable, with base", "Plastic", "white", { a.cylinder({ 0, 0, -18 }, { 0, 0, 0 }, 110), a.cylinder({ 0, 0, -45 }, { 0, 0, -18 }, 80), a.cylinder({ 28, 0, -47 }, { 28, 0, -45 }, 5, "red") });
-	PartDef* speaker = a.part(Kind::SPEAKER, "Ceiling loudspeaker", "voice alarm, 6 W, EN 54-24", "Plastic", "white", { a.cylinder({ 0, 0, -12 }, { 0, 0, 0 }, 190), a.cylinder({ 0, 0, -14 }, { 0, 0, -12 }, 150, "graphite") });
-	PartDef* access = a.part(Kind::ACCESS_POINT, "WLAN access point", "Wi-Fi 7, supplied through the data cable", "Plastic", "white", { a.extrude(a.roundedRectangle(220, 220, 40), frameAt(0, 0, -32), 32), a.cylinder({ 0, 60, -34 }, { 0, 60, -32 }, 10, "led") });
-	detector->weight = 0.2; speaker->weight = 0.9; access->weight = 0.8;
+	PartDef *panel = ledPanel(), *detector = smokeDetector(), *speaker = loudspeaker(), *access = accessPoint();
 	for (const Raft& r : f.rafts)
 	{
 		if (r.devices)
@@ -812,29 +687,14 @@ void Services::electrical(Floor& f)
 		else if (pattern == 4) { device(f.level, Flow::DATA, access, at); }
 	}
 	doors(f.level);
-	// distribution boards and data racks
-	const double zf = z(f.level);
-	auto cabinet = [&](double w, double d, double h, const std::string& front) { return std::vector<Body>{ a.box(-w / 2, 0, 100, w / 2, d, h, "equipment light"), a.box(-w / 2 + 15, -6, 120, w / 2 - 15, 0, h - 20, front), a.box(-w / 2 + 30, 40, 0, w / 2 - 30, d - 20, 100, "black"), a.box(w / 2 - 90, -22, 950, w / 2 - 70, -6, 1150, "black") }; };
-	const Frame board = frameAt(14600, 22300 - 410, zf);
-	Element last = machine(Kind::BOARD, f.level, Flow::ELECTRICAL, "Floor distribution board", "3 x 63 A, 72 modules, with meters", 180, cabinet(800, 400, 2000, "equipment light"), board);
-	machine(Kind::BOARD, f.level, Flow::LIGHTING, "Lighting control panel", "KNX and emergency lighting", 120, cabinet(600, 400, 2000, "equipment light"), board.at(760, 0, 0));
-	a.assign(t.system(Flow::FIRE_ALARM, f.level), last);
-	for (double y : { 14860.0, 15640.0 })
-	{
-		machine(Kind::RACK, f.level, Flow::DATA, "Data rack 42 HE", "19 inch, 800 x 1000 mm, two switches 48 ports, patch panels", 260, cabinet(760, 980, 2050, "glass dark"), Frame{ { 26500 - 260, y, zf }, { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 } });
-	}
+	distributionRooms(f.level);
 }
 
 // Escape signs, call points and hose reels at the doors of the stairs
 void Services::doors(int level)
 {
 	const double zf = z(level);
-	PartDef* sign = a.part(Kind::EXIT_SIGN, "Exit sign", "LED, 1 h with battery, recognition distance 30 m", "Plastic", "sign green", { a.box(-200, -28, 0, 200, 0, 170, "white"), a.box(-192, -31, 8, 192, -28, 162, "sign green"), a.box(-150, -33, 65, 40, -31, 105, "light white"), a.box(60, -33, 40, 110, -31, 130, "light white") });
-	sign->weight = 1.1;
-	PartDef* call = a.part(Kind::CALL_POINT, "Manual call point", "red, with glass, EN 54-11", "Plastic", "red", { a.box(-50, -45, -50, 50, 0, 50), a.box(-30, -47, -25, 30, -45, 25, "white") });
-	call->weight = 0.2;
-	PartDef* reel = a.part(Kind::HOSE_REEL, "Hose reel with extinguisher", "hose 30 m, DN 25, cabinet 700 x 900 mm", "S235", "red", { a.box(-350, -230, -450, 350, 0, 450, "white"), a.box(-330, -236, -430, 330, -230, 430, "red"), a.box(250, -250, -40, 270, -236, 40, "chrome") });
-	reel->weight = 38;
+	PartDef *sign = exitSign(), *call = callPoint(), *reel = hoseReel();
 	const Frame west = { { CORE_1.x0, 0, 0 }, { 0, -1, 0 }, { 1, 0, 0 }, { 0, 0, 1 } }, north = { { 0, CORE_1.y1, 0 }, { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 } }, wing = { { CORE_2.x0, 0, 0 }, { 0, -1, 0 }, { 1, 0, 0 }, { 0, 0, 1 } };
 	device(level, Flow::LIGHTING, sign, west.at(-14430, 0, zf + 2300));
 	device(level, Flow::FIRE_ALARM, call, west.at(-13730, 0, zf + 1200));
@@ -848,101 +708,12 @@ void Services::doors(int level)
 	}
 }
 
-// ---- toilets ------------------------------------------------------------------------------------------------------
-void Services::sanitary(int level)
-{
-	const double zf = z(level);
-	// cold water: from the shaft along the wall of the core, then down behind the installation walls
-	const Branch& outlet = outlets.at({ &COLD_WATER, level });
-	const Size size = { 22 };
-	const double x = X_COLD_WATER, y = outlet.end.y, top = outlet.end.z;
-	std::vector<Branch> tee = { { 200, WEST, size }, { 320, EAST, { 15 } } };
-	net.main(COLD_WATER, level, { x, y - 200, top }, { x, y + 200, top }, size, tee, 200);
-	net.join(COLD_WATER, level, net.run(COLD_WATER, level, outlet.tee, { outlet.end, tee[0].end }, size), tee[0].tee, tee[0].end);
-	// taps in the low walls, from 'start' along x
-	auto row = [&](const Vec3& start, double x_end, const Vec3& direction, const std::vector<std::pair<double, Element> >& devices)
-	{
-		std::vector<Branch> taps;
-		for (const auto& device : devices) { taps.push_back({ device.first - start.x, direction, { 15 } }); }
-		const Element last = net.main(COLD_WATER, level, start, { x_end, start.y, start.z }, size, taps, 0);
-		for (size_t i = 0; i < taps.size(); ++i) { net.join(COLD_WATER, level, taps[i].tee, devices[i].second, taps[i].end); }
-		return last;
-	};
-	// wash table of the accessible toilet, on the other side of the wall of the shaft
-	const SanitaryDevice& basin = sanitaryAt(level, 33751, 17400);
-	const Vec3 at_basin = { 33750, basin.y + 60, zf + 640 };
-	net.join(COLD_WATER, level, net.run(COLD_WATER, level, tee[1].tee, { tee[1].end, { 31900, y + 120, top }, { 31900, y + 120, zf + 2500 }, { 33450, y + 120, zf + 2500 }, { 33450, y + 120, at_basin.z }, { 33450, at_basin.y, at_basin.z }, at_basin }, { 15 }), basin.element, at_basin);
-	for (bool north : { false, true })
-	{
-		const double y0 = y + (north ? 200 : -200), y1 = north ? Y_PIPES_MEN : 16600, y2 = mirrored(north, 13750);
-		double start = 16500;
-		if (north)
-		{
-			// down behind the wash tables of the men's room, with a branch to them and to the accessible toilet on the other side of the wall
-			std::vector<Branch> down = { { top - 100 - zf - 900, NORTH, size }, { top - 100 - zf - 640, EAST, size } };
-			net.run(COLD_WATER, level, {}, { { x, y0, top }, { x, y1, top }, { x, y1, top - 100 } }, size);
-			net.main(COLD_WATER, level, { x, y1, top - 100 }, { x, y1, zf + 590 }, size, down, 0);
-			start = down[0].end.y;
-			const SanitaryDevice &table = sanitaryAt(level, 34250, 19391), &toilet = sanitaryAt(level, 34800, 19112);
-			row(down[1].end, toilet.x - 30, NORTH, basins(table));
-			const Vec3 end = { toilet.x, 19126, zf + 900 };
-			net.join(COLD_WATER, level, net.run(COLD_WATER, level, {}, { { toilet.x - 30, y1, zf + 640 }, { toilet.x, y1, zf + 640 }, { toilet.x, y1, end.z }, end }, size), toilet.element, end);
-		}
-		else
-		{
-			net.run(COLD_WATER, level, {}, { { x, y0, top }, { x, y1, top }, { x, y1, zf + 900 }, { x, start, zf + 900 } }, size);
-		}
-		std::vector<Branch> taps;
-		std::vector<Element> devices;
-		for (const SanitaryDevice& d : t.sanitary)
-		{
-			if (d.level == level && std::abs(d.x - 31900) < 20 && (d.y > 18000) == north)
-			{
-				const bool stack = std::abs(d.y - 15100) < 50 || std::abs(d.y - 20900) < 50;
-				taps.push_back({ std::abs(d.y + (stack ? 120 : 0) - start), EAST, { 15 } });		// beside the stack of the waste water
-				devices.push_back(d.element);
-			}
-		}
-		net.main(COLD_WATER, level, { x, start, zf + 900 }, { x, y2, zf + 900 }, size, taps, 0);
-		for (size_t i = 0; i < taps.size(); ++i) { net.join(COLD_WATER, level, taps[i].tee, devices[i], taps[i].end); }
-		// to the wash tables of the women's room, or to the urinals
-		const double along = north ? Y_PIPES_URINALS : Y_PIPES_WOMEN, height = zf + (north ? 1265 : 640);
-		net.run(COLD_WATER, level, {}, { { x, y2, zf + 900 }, { x, along, zf + 900 }, { x, along, height }, { 31900, along, height } }, size);
-		const std::vector<std::pair<double, Element> > devices_in_row = north ? urinals(level) : basins(sanitaryAt(level, 34500, 13566));
-		row({ 31900, along, height }, devices_in_row.back().first + 40, north ? SOUTH : NORTH, devices_in_row);
-	}
-}
-
-const SanitaryDevice& Services::sanitaryAt(int level, double x, double y) const
-{
-	for (const SanitaryDevice& d : t.sanitary) { if (d.level == level && std::abs(d.x - x) < 5 && std::abs(d.y - y) < 5) { return d; } }
-	throw std::runtime_error(fmt("no sanitary device at %.0f %.0f on level %d", x, y, level));
-}
-
-// Where the pipes of a wash table end, x
-std::vector<std::pair<double, Element> > Services::basins(const SanitaryDevice& table) const
-{
-	return { { table.x - table.spread, table.element }, { table.x + table.spread, table.element } };
-}
-
-std::vector<std::pair<double, Element> > Services::urinals(int level) const
-{
-	std::vector<std::pair<double, Element> > list;
-	for (double x : { 33800.0, 34550.0, 35300.0 }) { list.emplace_back(x, sanitaryAt(level, x, 22434).element); }
-	return list;
-}
-
 // ---- plant rooms --------------------------------------------------------------------------------------------------
 void Services::plant()
 {
 	const double zf = z(B1), main = zf + mainHeight(B1);
 	// chillers and heat exchangers
-	auto feet = [&](std::vector<Body>& b, double w, double d) { for (double x : { -w, w }) { for (double y : { -d, d }) { b.push_back(a.box(x - 60, y - 60, 0, x + 60, y + 60, 120, "black")); } } };
-	std::vector<Body> chiller = { a.box(-2000, -650, 120, 1950, 650, 260, "graphite"), a.cylinder({ -1800, -330, 620 }, { 1800, -330, 620 }, 620, "pipe chilled"), a.cylinder({ -1800, 330, 620 }, { 1800, 330, 620 }, 560, "equipment"), a.cylinder({ -900, 0, 1350 }, { 500, 0, 1350 }, 620, "equipment light"), a.cylinder({ 500, 0, 1350 }, { 900, 0, 1350 }, 480, "equipment"), a.box(1050, -620, 260, 1950, 620, 1950, "equipment light"), a.box(1100, -626, 1300, 1400, -620, 1600, "screen on"), a.tube({ { -700, -330, 900 }, { -700, -330, 1100 }, { -700, -150, 1250 } }, 90, "pipe chilled") };
-	feet(chiller, 1850, 500);
-	std::vector<Body> exchanger = { a.box(-250, -400, 100, -210, 400, 1500, "equipment"), a.box(-210, -320, 160, 210, 320, 1440, "stainless"), a.box(210, -400, 100, 250, 400, 1500, "equipment"), a.cylinder({ 250, 200, 400 }, { 420, 200, 400 }, 89, "pipe heating"), a.cylinder({ 250, -200, 400 }, { 420, -200, 400 }, 89, "pipe heating return"), a.cylinder({ 250, 200, 1200 }, { 420, 200, 1200 }, 89, "pipe heating"), a.cylinder({ 250, -200, 1200 }, { 420, -200, 1200 }, 89, "pipe heating return"), a.box(-250, -400, 0, -190, 400, 100, "black"), a.box(190, -400, 0, 250, 400, 100, "black") };
-	std::vector<Body> pump = { a.box(-250, -250, 0, 250, 250, 80, "concrete"), a.cylinder({ -260, 0, 330 }, { 260, 0, 330 }, 140, "equipment"), a.cylinder({ 0, 0, 80 }, { 0, 0, 520 }, 300, "equipment"), a.cylinder({ 0, 0, 520 }, { 0, 0, 1000 }, 240, "graphite"), a.box(-90, -220, 640, 90, -110, 860, "equipment light") };
-	std::vector<Body> vessel = { a.cylinder({ 0, 0, 180 }, { 0, 0, 2300 }, 1100, "equipment light"), a.mesh([] { Mesh m = cushion(1090, 1090, 360, 2, 20, 8); m.place(frameAt(0, 0, 2300)); return m; }(), "equipment light"), a.cylinder({ -350, 0, 0 }, { -350, 0, 200 }, 90, "black"), a.cylinder({ 350, 0, 0 }, { 350, 0, 200 }, 90, "black"), a.cylinder({ 0, 350, 0 }, { 0, 350, 200 }, 90, "black"), a.cylinder({ 0, -350, 0 }, { 0, -350, 200 }, 90, "black") };
+	const std::vector<Body> chiller = chillerBody(), exchanger = exchangerBody(), pump = pumpBody(), vessel = vesselBody();
 	std::vector<Element> chillers, pumps, exchangers;
 	for (double y : { 2700.0, 6300.0 }) { chillers.push_back(machine(Kind::CHILLER, B1, Flow::CHILLED_WATER, "Chiller 450 kW", "water cooled, two circuits, refrigerant R1234ze, SEER 7.4", 3900, chiller, frameAt(10900, y, zf), { { "Pset_ChillerTypeCommon", "NominalCapacity", Property::POWER, 450000 } })); }
 	for (double x : { 14000.0, 15000.0, 16000.0 }) { pumps.push_back(machine(Kind::PUMP, B1, Flow::CHILLED_WATER, "Pump 65 m3/h", "vertical inline, speed controlled, 7.5 kW", 145, pump, frameAt(x, 1300, zf))); }
@@ -952,25 +723,11 @@ void Services::plant()
 	machine(Kind::VESSEL, B1, Flow::HEATING, "Expansion vessel 1000 l", "with pressure maintenance", 260, vessel, frameAt(29500, 1700, zf));
 
 	// electrical rooms
-	auto row = [&](Kind kind, const std::string& name, const std::string& description, int fields, double weight, const Frame& at)
-	{
-		std::vector<Body> b = { a.box(0, 40, 0, fields * 800.0, 780, 100, "black"), a.box(0, 0, 100, fields * 800.0, 800, 2200, "equipment light") };
-		for (int i = 0; i < fields; ++i)
-		{
-			b.push_back(a.box(i * 800.0 + 12, -8, 120, i * 800.0 + 788, 0, 1500, "equipment light"));
-			b.push_back(a.box(i * 800.0 + 12, -8, 1515, i * 800.0 + 788, 0, 2180, "equipment light"));
-			b.push_back(a.box(i * 800.0 + 250, -14, 1650, i * 800.0 + 550, -8, 1900, "glass dark"));
-			b.push_back(a.box(i * 800.0 + 700, -26, 750, i * 800.0 + 725, -8, 950, "black"));
-		}
-		return machine(kind, B1, Flow::ELECTRICAL, name, description, weight, b, at);
-	};
-	row(Kind::SWITCHBOARD, "Low voltage switchboard", "8 fields, 2 x 1250 A, with coupling", 8, 3200, frameAt(31500, 7300, zf));
-	row(Kind::SWITCHBOARD, "Medium voltage switchgear", "4 fields, 20 kV, SF6 free", 4, 1500, frameAt(35300, 800, zf).turned(180).at(-3200, -800, 0));
-	std::vector<Body> transformer = { a.box(-850, -500, 80, 850, 500, 200, "graphite"), a.box(-850, -480, 1500, 850, 480, 1650, "graphite") };
-	for (double x : { -550.0, 0.0, 550.0 }) { transformer.push_back(a.cylinder({ x, 0, 200 }, { x, 0, 1500 }, 480, "corten")); transformer.push_back(a.cylinder({ x, 0, 1650 }, { x, 0, 1850 }, 90, "white")); }
-	for (double x : { -700.0, 700.0 }) { transformer.push_back(a.box(x - 100, -480, 0, x + 100, 480, 80, "black")); }
+	switchboard(B1, "Low voltage switchboard", "8 fields, 2 x 1250 A, with coupling", 8, 3200, frameAt(31500, 7300, zf));
+	switchboard(B1, "Medium voltage switchgear", "4 fields, 20 kV, SF6 free", 4, 1500, frameAt(35300, 800, zf).turned(180).at(-3200, -800, 0));
+	const std::vector<Body> transformer = transformerBody();
 	for (double x : { 33100.0, 35600.0 }) { machine(Kind::TRANSFORMER, B1, Flow::ELECTRICAL, "Transformer 1000 kVA", "cast resin, 20 / 0.4 kV", 2300, transformer, frameAt(x, 3800, zf), { { "Pset_TransformerTypeCommon", "MaximumApparentPower", Property::POWER, 1000000 } }); }
-	std::vector<Body> generator = { a.box(-1700, -550, 0, 1700, 550, 350, "black"), a.box(-1500, -480, 350, 300, 480, 1500, "pipe sprinkler"), a.cylinder({ 300, 0, 900 }, { 1300, 0, 900 }, 850, "equipment"), a.box(-1690, -500, 420, -1500, 500, 1650, "graphite"), a.box(600, -350, 1330, 1100, 350, 1900, "equipment light"), a.tube({ { -500, 0, 1500 }, { -500, 0, 2350 }, { -500, 1500, 2350 } }, 110, "stainless"), a.cylinder({ -500, 1500, 2350 }, { -500, 2700, 2350 }, 480, "stainless") };
+	const std::vector<Body> generator = generatorBody();
 	machine(Kind::GENERATOR, B1, Flow::ELECTRICAL, "Emergency generator 400 kVA", "diesel engine with silencer, for lifts, smoke extraction and sprinkler pumps", 3700, generator, frameAt(42700, 3200, zf));
 
 	// sprinkler tank with pumps, water connection
@@ -980,7 +737,7 @@ void Services::plant()
 	std::vector<Element> fire_pumps;
 	for (double y : { 29200.0, 30400.0 }) { fire_pumps.push_back(machine(Kind::PUMP, B1, Flow::SPRINKLER, "Sprinkler pump 1800 l/min", "vertical inline, 30 kW, on the emergency supply", 320, pump, frameAt(38600, y, zf))); }
 
-	std::vector<Body> filter = { a.box(-900, 0, 0, 900, 250, 60, "black"), a.cylinder({ -900, 130, 900 }, { 900, 130, 900 }, 76, "pipe water"), a.cylinder({ -300, 130, 620 }, { -300, 130, 1050 }, 180, "stainless"), a.cylinder({ 250, 130, 820 }, { 250, 130, 980 }, 200, "pipe chilled"), a.box(-860, 100, 60, -820, 160, 870, "galvanised"), a.box(820, 100, 60, 860, 160, 870, "galvanised") };
+	const std::vector<Body> filter = waterMeterBody();
 	const Element meter = machine(Kind::VALVE, B1, Flow::COLD_WATER, "Water connection DN 65", "meter, filter and pressure reducer", 90, filter, frameAt(30000, 35300, zf));
 
 	// pipes from the shaft to the plant rooms. They leave the shaft side by side and turn one after the other
@@ -1033,67 +790,9 @@ void Services::plant()
 	const Element cold = net.run(COLD_WATER, B1, {}, { { RISER_WATER.x, RISER_WATER.y, main + RISER_WATER.size * 0.9 }, { RISER_WATER.x, RISER_WATER.y, main }, { 32450, RISER_WATER.y, main }, { 32450, 34800, main }, { 31100, 34800, main }, { 31100, 34800, zf + 1900 } }, { RISER_WATER.size });
 	net.join(COLD_WATER, B1, meter, cold, { 31100, 34800, zf + 1900 });
 
-	// waste water stacks
+	// waste water, with the pipe to the sewer
 	const double collector = z(L1) - 750;
-	std::vector<Branch> into = { { 15100 - 14900 + 200, UP, { 110 } }, { 20900 - 14900 + 200, UP, { 110 } } };
-	const Element last = net.main(WASTE, ROOF, { 31790, 14700, collector }, { 31790, 23500, collector }, { 160 }, into, 1e6);
-	net.plant(WASTE, net.run(WASTE, ROOF, last, { { 31790, 23500, collector }, { 31790, 24300, collector }, { 32100, 24300, collector }, { 32100, 35500, collector } }, { 160 }));		// to the sewer
-	for (int i = 0; i < 2; ++i)
-	{
-		const double y = i == 0 ? 15100 : 20900, z0 = into[i].end.z;
-		std::vector<Branch> floors;		// to both sides, and to the toilet in front of the stack
-		for (int level = L1; level < ROOF; ++level) { floors.push_back({ z(level) + 220 - z0, SOUTH, { 90 }, true }); }
-		for (int level = L1; level < ROOF; ++level) { floors.push_back({ z(level) + 95 - z0, EAST, { 90 } }); }
-		net.main(WASTE, ROOF, { 31790, y, z0 }, { 31790, y, z(ROOF) + 650 }, { 110 }, floors, 0);
-		for (int level = L1; level < ROOF; ++level)
-		{
-			const Branch& b = floors[level - L1];
-			for (bool north : { false, true })
-			{
-				const Vec3 start = north ? b.end2 : b.end;
-				// the pipes in the low walls begin behind the last toilet
-				const double end = i == 0 ? (north ? 16250 : Y_PIPES_WOMEN - 45) : (north ? Y_PIPES_URINALS + 45 : 18990);
-				std::vector<Branch> toilets;
-				if (i == 0 && !north) { toilets.push_back({ start.y - Y_PIPES_WOMEN, EAST, { 50 } }); }
-				if (i == 1 && north) { toilets.push_back({ Y_PIPES_URINALS - start.y, EAST, { 50 } }); }
-				if (i == 1 && !north) { toilets.push_back({ start.y - Y_PIPES_MEN, EAST, { 90 } }); toilets.push_back({ start.y - 19040, EAST, { 50 } }); }
-				const size_t first = toilets.size();
-				std::vector<Element> devices;
-				for (const SanitaryDevice& d : t.sanitary)
-				{
-					if (d.level != level || std::abs(d.x - 31900) > 20) { continue; }
-					if (d.y > std::min(start.y, end) && d.y < std::max(start.y, end)) { toilets.push_back({ std::abs(d.y - start.y), EAST, { 90 } }); devices.push_back(d.element); }
-					if (!north && std::abs(d.y - y) < 50) { const Branch& m = floors[NUM_LEVELS - 2 + level - L1]; net.join(WASTE, level, m.tee, d.element, m.end); }
-				}
-				net.main(WASTE, level, start, { 31790, end, start.z }, { 90 }, toilets, 0);
-				for (size_t k = 0; k < devices.size(); ++k) { net.join(WASTE, level, toilets[first + k].tee, devices[k], toilets[first + k].end); }
-				if (first == 0) { continue; }
-				const Vec3 from = toilets[0].end;
-				auto row = [&](double x_end, Size size, double height, const std::vector<std::pair<double, Element> >& outlets)
-				{
-					std::vector<Branch> up;
-					for (const auto& outlet : outlets) { up.push_back({ outlet.first - from.x, UP, { 40 } }); }
-					net.main(WASTE, level, from, { x_end, from.y, from.z }, size, up, 0);
-					for (size_t k = 0; k < up.size(); ++k)
-					{
-						const Vec3 top = { up[k].end.x, from.y, z(level) + height };
-						net.join(WASTE, level, net.run(WASTE, level, up[k].tee, { up[k].end, top }, { 40 }), outlets[k].second, top);
-					}
-				};
-				if (i == 0) { const auto outlets = basins(sanitaryAt(level, 34500, 13566)); row(outlets.back().first + 60, { 50 }, 560, outlets); }
-				else if (north) { const auto outlets = urinals(level); row(outlets.back().first + 60, { 50 }, 600, outlets); }
-				else
-				{
-					// wash tables, the accessible toilet on the other side of the wall, and its wash table through the shaft
-					const SanitaryDevice &toilet = sanitaryAt(level, 34800, 19112), &basin = sanitaryAt(level, 33751, 17400);
-					row(toilet.x - 90, { 90 }, 560, basins(sanitaryAt(level, 34250, 19391)));
-					const Vec3 at_toilet = { toilet.x, 19126, from.z }, at_basin = { 33750, basin.y, z(level) + 560 };
-					net.join(WASTE, level, net.run(WASTE, level, {}, { { toilet.x - 90, from.y, from.z }, { toilet.x, from.y, from.z }, at_toilet }, { 90 }), toilet.element, at_toilet);
-					net.join(WASTE, level, net.run(WASTE, level, toilets[1].tee, { toilets[1].end, { 33520, toilets[1].end.y, from.z }, { 33520, basin.y, from.z }, { 33520, basin.y, at_basin.z }, at_basin }, { 50 }), basin.element, at_basin);
-				}
-			}
-		}
-	}
+	wasteWater(L1, L12, collector, z(ROOF) + 650, { { 31790, 24300, collector }, { 32100, 24300, collector }, { 32100, 35500, collector } });
 	doors(B1);
 }
 
@@ -1104,20 +803,8 @@ void Services::roof()
 	Element units[2];
 	for (bool north : { false, true })
 	{
-		const double y = mirrored(north, 10200), x1 = 28000, l = 9600, w = 1300, h = 2850;
-		std::vector<Body> b = { a.box(-l, -w, 150, 0, w, h, "equipment light"), a.box(-l - 40, -w - 40, h, 40, w + 40, h + 60, "galvanised"), a.box(-l, -w + 60, 0, 0, -w + 180, 150, "steel"), a.box(-l, w - 180, 0, 0, w - 60, 150, "steel") };
-		for (int i = 0; i < 6; ++i)
-		{
-			for (double s : { -1.0, 1.0 })
-			{
-				for (double z0 : { 220.0, 1540.0 })
-				{
-					b.push_back(a.box(-l + i * 1600 + 40, s < 0 ? -w - 12 : w, z0, -l + i * 1600 + 1560, s < 0 ? -w : w + 12, z0 + 1240, "equipment"));
-					b.push_back(a.box(-l + i * 1600 + 1440, s < 0 ? -w - 45 : w + 12, z0 + 560, -l + i * 1600 + 1470, s < 0 ? -w - 12 : w + 45, z0 + 720, "black"));
-				}
-			}
-		}
-		for (int i = 0; i < 9; ++i) { b.push_back(a.box(-l - 60, -w + 120, 420 + i * 240.0, -l, w - 120, 560 + i * 240.0, "galvanised")); }
+		const double y = mirrored(north, 10200), x1 = 28000, l = 9600;
+		const std::vector<Body> b = airHandlerBody(l);
 		const Element unit = machine(Kind::AIR_HANDLER, ROOF, Flow::SUPPLY_AIR, "Air handling unit 42 000 m3/h", "filters ISO ePM1 60 %, rotary heat recovery 80 %, heating and cooling coils, EC fans", 7800, b, frameAt(x1, y, top), { { "Pset_UnitaryEquipmentTypeAirHandler", "DualDeck", false } });
 		a.assign(t.system(Flow::EXTRACT_AIR, ROOF), unit);
 		units[north] = unit;
@@ -1126,9 +813,7 @@ void Services::roof()
 		net.join(EXTRACT, ROOF, unit, net.run(EXTRACT, ROOF, e.tee, { e.end, { e.end.x, y, e.end.z }, { x1, y, e.end.z } }, e.size), { x1, y, e.end.z });
 	}
 	// dry coolers east of the core, on steel frames
-	std::vector<Body> cooler = { a.box(-1100, -3600, 500, 1100, 3600, 620, "steel"), a.box(-1100, -3600, 620, 1100, 3600, 1750, "equipment light"), a.box(-1110, -3500, 680, -1100, 3500, 1690, "graphite"), a.box(1100, -3500, 680, 1110, 3500, 1690, "graphite") };
-	for (double y : { -3400.0, 0.0, 3400.0 }) { for (double x : { -900.0, 900.0 }) { cooler.push_back(a.box(x - 60, y - 60, 0, x + 60, y + 60, 500, "steel")); } }
-	for (int i = 0; i < 5; ++i) { cooler.push_back(a.extrude(a.ring(1240, 1160), frameAt(0, -2840 + i * 1420.0, 1750), 180, "equipment")); cooler.push_back(a.cylinder({ 0, -2840 + i * 1420.0, 1800 }, { 0, -2840 + i * 1420.0, 1830 }, 1150, "black")); }
+	const std::vector<Body> cooler = coolerBody();
 	std::vector<Element> coolers;
 	for (double x : { 35300.0, 37900.0 }) { coolers.push_back(machine(Kind::DRY_COOLER, ROOF, Flow::CHILLED_WATER, "Dry cooler 560 kW", "5 fans, adiabatic pre-cooling, 45 dB(A) in 10 m", 1650, cooler, frameAt(x, 18000, top))); }
 	const double x = 33700, high = zf + 2620;
@@ -1213,7 +898,7 @@ void Services::build()
 	for (int level = L1; level < ROOF; ++level)
 	{
 		floor(level);
-		sanitary(level);
+		sanitary(level, outlets.at({ &COLD_WATER, level }));
 	}
 	plant();
 	roof();

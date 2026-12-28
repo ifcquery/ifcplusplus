@@ -26,12 +26,16 @@ namespace
 		void door(int level, const Element& wall, double thickness, bool along_y, double x, double y, DoorType type, double width, const std::string& rating)
 		{
 			const double z = floorLevel(level) + (level == ROOF ? 180 : level == CORE_2.top && y > CORE_1.y1 + 1000 ? GARDEN : 0);		// on the roof: above the gravel
-			placeDoor(t, wall, thickness, along_y ? Frame{ { x, y, z }, { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 } } : frameAt(x, y, z), type, width, 2130, t.storey[level], rating);
+			placeDoor(a, wall, thickness, along_y ? Frame{ { x, y, z }, { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 } } : frameAt(x, y, z), type, width, 2130, t.storey[level], rating);
 		}
 		void core1(int level);
 		void core2(int level);
-		void lift(const Frame& pit, double width, double depth, int from, int to, int car_level, const std::string& name, bool fire_lift);
-		void liftDoor(int level, const Element& wall, double thickness, const Frame& at, double width);
+		void lift(const Frame& pit, double width, double depth, int from, int to, int car_level, const std::string& name, bool fire_lift)
+		{
+			placeLift(t, pit, width, depth, { name, fire_lift, wallTop(to, pit.o.y > CORE_1.y1) - 350 - pit.o.z, floorLevel(car_level) - pit.o.z, floorLevel(from + to - car_level) - pit.o.z, t.storey[car_level] });
+		}
+		void liftDoor(int level, const Element& wall, double thickness, const Frame& at, double width) { placeLiftDoor(a, wall, thickness, at, width, t.storey[level]); }
+		void stair(int level, const Frame& corner, int flights, int risers, const std::string& name, double height) { placeStair(a, t.storey[level], corner, 2750, 6000, flights, risers, name, height); }
 		void floor(int level, const Rect& r, const std::string& name, double above = 0);
 	};
 }
@@ -47,59 +51,6 @@ void Cores::floor(int level, const Rect& r, const std::string& name, double abov
 	part->width = thickness;
 	part->with({ "Pset_SlabCommon", "FireRating", "REI 90" });
 	a.place(part, frameAt(r.x0, r.y0, slabTop(level) + above), t.storey[level]);
-}
-
-void Cores::liftDoor(int level, const Element& wall, double thickness, const Frame& at, double width)
-{
-	// centre opening panels on the shaft side, stainless steel frame around the opening. y points into the shaft
-	const double h = 2200, w = width / 2, d = thickness / 2, f = 60;
-	std::vector<Body> bodies = { a.box(-w - f, -d - 15, 0, -w, d, h + f), a.box(w, -d - 15, 0, w + f, d, h + f), a.box(-w, -d - 15, h, w, d, h + f), a.box(-w - f, d - 80, -20, w + f, d, 0) };
-	for (double side : { -1.0, 1.0 })
-	{
-		const double x0 = side < 0 ? -w : 1.5, x1 = side < 0 ? -1.5 : w;
-		bodies.push_back(a.box(x0, d - 45, 5, x1, d - 15, h, "chrome"));
-	}
-	bodies.push_back(a.box(w + f, -d - 15, 1000, w + f + 90, -d, 1250, "black"));				// call button
-	bodies.push_back(a.box(w + f + 25, -d - 18, 1150, w + f + 65, -d - 15, 1190, "led"));
-	PartDef* part = a.part(Kind::LIFT_DOOR, fmt("Lift door %.0f x %.0f", width, h), "centre opening, two leaves, EI 60", "1.4301", "stainless", bodies);
-	part->width = width;
-	part->height = h;
-	part->operation = "DOUBLE_DOOR_SLIDING";
-	part->with({ "Pset_DoorCommon", "FireRating", "EI 60" });
-	const Element opening = a.opening(wall, at.at(-w - f, -d, -20), width + 2 * f, thickness, h + f + 20);
-	a.fill(opening, a.place(part, at, t.storey[level]));
-}
-
-// One lift: car, counterweight and rails. 'pit': on the pit floor in the corner of the shaft, x along the door side, y away from the door
-void Cores::lift(const Frame& pit, double width, double depth, int from, int to, int car_level, const std::string& name, bool fire_lift)
-{
-	const double car_w = std::min(2000.0, width - 500), car_d = depth - 700, car_h = 2400, x0 = (width - car_w) / 2, y0 = 30, z = 0, t_wall = 30;
-	std::vector<Body> car = {
-		a.box(x0, y0, z - 60, x0 + car_w, y0 + car_d, z, "graphite"), a.box(x0, y0, z + car_h, x0 + car_w, y0 + car_d, z + car_h + 60, "stainless"),
-		a.box(x0, y0 + 80, z, x0 + t_wall, y0 + car_d, z + car_h, "stainless"), a.box(x0 + car_w - t_wall, y0 + 80, z, x0 + car_w, y0 + car_d, z + car_h, "stainless"),
-		a.box(x0 + t_wall, y0 + car_d - t_wall, z, x0 + car_w - t_wall, y0 + car_d, z + car_h, "oak"),
-		a.box(x0 + 200, y0 + 300, z + car_h - 12, x0 + car_w - 200, y0 + car_d - 300, z + car_h, "light white"),
-		a.box(x0 + t_wall, y0 + car_d - t_wall - 6, z + 1000, x0 + car_w - t_wall, y0 + car_d - t_wall, z + 2100, "mirror"),
-		a.tube({ { x0 + 200, y0 + car_d - 85, z + 900 }, { x0 + car_w - 200, y0 + car_d - 85, z + 900 } }, 19, "stainless"),
-		a.box(x0, y0, z, x0 + car_w / 2 - 552, y0 + 60, z + car_h, "stainless"), a.box(x0 + car_w / 2 + 552, y0, z, x0 + car_w, y0 + 60, z + car_h, "stainless") };
-	PartDef* part = a.part(Kind::LIFT, fire_lift ? "Fire fighting and goods lift" : "Passenger lift", fmt("machine room less, car %.0f x %.0f mm, %s", car_w, car_d, fire_lift ? "1600 kg, 2.5 m/s" : "1275 kg, 17 persons, 2.5 m/s"), "1.4301", "stainless", car);
-	part->weight = 1700;
-	part->with({ "Pset_TransportElementElevator", "FireFightingLift", fire_lift })->with({ "Pset_TransportElementElevator", "ClearWidth", Property::LENGTH, car_w - 60 })->with({ "Pset_TransportElementElevator", "ClearDepth", Property::LENGTH, car_d - 90 })
-		->with({ "Pset_TransportElementCommon", "CapacityPeople", Property::INTEGER, fire_lift ? 21.0 : 17.0 });
-	const Element element = a.place(part, pit.at(0, 0, floorLevel(car_level) - pit.o.z), t.storey[car_level], name);
-	a.assign(t.system(Flow::CONVEYING, ROOF), element);
-	const double height = wallTop(to, pit.o.y > CORE_1.y1) - 350 - pit.o.z;
-	auto rail = [&](double x, double y, double side)
-	{
-		const Polygon section = { { 0, -45 }, { 12, -45 }, { 12, -5 }, { 62, -5 }, { 62, 5 }, { 12, 5 }, { 12, 45 }, { 0, 45 } };
-		return a.extrude(a.polygon(section), side > 0 ? frameAt(x, y, 0) : frameAt(x, y, 0).turned(180), height);
-	};
-	PartDef* rails = a.part(Kind::GUIDE_RAIL, "Guide rails T90", "for the car and the counterweight", "S235", "steel",
-		{ rail(20, y0 + car_d / 2, 1), rail(width - 20, y0 + car_d / 2, -1), rail(width / 2 - 780, depth - 130, 1), rail(width / 2 + 780, depth - 130, -1) });
-	rails->length = height;
-	a.place(rails, pit, element);
-	PartDef* counterweight = a.part(Kind::GUIDE_RAIL, "Counterweight", "steel plates in a frame", "S235", "graphite", { a.box(-690, -90, 0, 690, 90, 3200), a.box(-700, -95, 1200, 700, -90, 1400, "red") });
-	a.place(counterweight, pit.at(width / 2, depth - 130, floorLevel(from + to - car_level) - pit.o.z), element);
 }
 
 void Cores::core1(int level)
@@ -191,8 +142,8 @@ void Cores::core1(int level)
 	if (level < ROOF)
 	{
 		const int flights = level == L1 || level == L2 ? 4 : 2, risers = level == B1 ? 13 : level == L1 ? 8 : level == L2 ? 7 : 12;
-		placeStair(t, level, { { 13700, 13700, z }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }, 2750, 6000, flights, risers, "Stair 1");
-		placeStair(t, level, { { 28000, y1, z }, { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 } }, 2750, 6000, flights, risers, "Stair 2");
+		stair(level, { { 13700, 13700, z }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }, flights, risers, "Stair 1", storeyHeight(level));
+		stair(level, { { 28000, y1, z }, { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 } }, flights, risers, "Stair 2", storeyHeight(level));
 	}
 }
 
@@ -214,7 +165,7 @@ void Cores::core2(int level)
 	if (level < c.top)
 	{
 		const int flights = level == L1 || level == L2 ? 4 : 2, risers = level == B1 ? 13 : level == L1 ? 8 : level == L2 ? 7 : 12;
-		placeStair(t, level, { { x0, y0, z }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }, 2750, 6000, flights, risers, "Stair 3", level + 1 == c.top ? storeyHeight(level) + GARDEN : 0);
+		stair(level, { { x0, y0, z }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }, flights, risers, "Stair 3", storeyHeight(level) + (level + 1 == c.top ? GARDEN : 0));
 	}
 }
 

@@ -5,7 +5,7 @@
 #include <set>
 #include <vector>
 
-#include "Tower.h"
+#include "Building.h"
 
 // Ducts, pipes and cable trays: straight segments, bends and tees that are connected with ports
 
@@ -41,7 +41,7 @@ struct Branch
 class Network
 {
 public:
-	explicit Network(Tower& tower) : t(tower), a(tower.a) {}
+	explicit Network(Building& building) : t(building), a(building.a) {}
 
 	// A run with bends at the corners of the path. Returns its last element, which is connected with 'from' at the first point
 	Element run(const Medium& m, int level, const Element& from, const std::vector<Vec3>& path, Size size);
@@ -56,14 +56,18 @@ public:
 	void plant(const Medium& m, const Element& e) { plants[&m].insert(e.id); }
 	// Connects all ends that meet, with the direction of the flow as seen from the plant, and closes the ends of the mains with caps.
 	// Throws an error if a part of a network has no connection with a plant
-	void finish(std::ostream& log);
+	void finish(std::ostream& log, bool dampers = false);
 
 	static double stub(const Medium& m) { return m.type == Medium::DUCT ? 20 : 15; }
+	// All straight pieces, to find where they pass through walls
+	struct Piece { int level; Vec3 from, to; Size size; };
+	const std::vector<Piece>& straightPieces() const { return pieces; }
 	double branchEnd(const Medium& m, const Vec3& main_direction, const Vec3& branch, Size main) const { return main.across(main_direction, branch) / 2 + stub(m); }
 
 private:
 	Element segment(const Medium& m, int level, const Vec3& from, const Vec3& to, Size size);
 	Element bend(const Medium& m, int level, const Vec3& corner, const Vec3& from, const Vec3& to, Size size, double leg);
+	Element flatBend(const Medium& m, int level, const Vec3& corner, const Vec3& from, const Vec3& to, Size size, double leg, double turn);
 	Element tee(const Medium& m, int level, const Vec3& centre, const Vec3& along, Size size, double half, const Branch& branch);
 	std::string sizeName(const Medium& m, Size s) const;
 
@@ -87,8 +91,9 @@ private:
 	};
 	void addEnd(const Medium& m, int level, const Element& e, const Vec3& point, const Vec3& direction, Size size);
 	void use(const Medium& m, const Element& e, const Vec3& point);
-	Tower& t;
+	Building& t;
 	Author& a;
+	std::vector<Piece> pieces;
 	std::vector<End> ends;
 	std::vector<Attachment> attachments;
 	std::map<int, std::vector<size_t> > ends_of;				// element, its ends

@@ -2,7 +2,7 @@
 
 #include <map>
 
-#include "Tower.h"
+#include "Building.h"
 
 // Catalogue of furniture and equipment. Each piece is modelled once, when it is needed for the first time.
 // Origin: on the floor in the middle of the piece. The user sits or stands on the side of -y and looks towards +y, chairs look towards +y.
@@ -58,6 +58,7 @@ public:
 	PartDef* shower();
 	// basement
 	PartDef* bicycleStand();
+	PartDef* wasteContainer();
 
 	static Mesh leaves(Random& random, int number, const Vec3& centre, const Vec3& size, double leaf_length, double leaf_width);
 

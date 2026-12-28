@@ -1,4 +1,4 @@
-#include "Tower.h"
+#include "Building.h"
 
 // Every style has a colour of its own, so that a program that only reads colours can still tell the materials apart
 void addStylesAndMaterials(Author& a)

@@ -1,6 +1,6 @@
 #include <algorithm>
 #include <functional>
-#include "Furniture.h"
+#include "Plants.h"
 #include "Tower.h"
 
 // Roof garden in the Japanese style on the wing: pond, lawn, moss, raked gravel, a timber pavilion with the cafe, and the terrace below the overhang.
@@ -24,23 +24,6 @@ namespace
 	double rafterAt(double from_ridge) { return TIE_TOP + (INNER + 60 - std::abs(from_ridge)) * SLOPE; }			// underside of the rafters of the main roof
 	double lowAt(double from_ridge) { return LOW_PLATE + (OUTER + 50 - std::abs(from_ridge)) * LOW_SLOPE; }		// of the veranda roofs
 
-	// closed curve through the points, which are given in m
-	Polygon smooth(const std::vector<Pt>& p, int steps = 5)
-	{
-		Polygon result;
-		const size_t n = p.size();
-		for (size_t i = 0; i < n; ++i)
-		{
-			const Pt &a = p[(i + n - 1) % n], &b = p[i], &c = p[(i + 1) % n], &d = p[(i + 2) % n];
-			for (int k = 0; k < steps; ++k)
-			{
-				const double s = k / static_cast<double>(steps), s2 = s * s, s3 = s2 * s;
-				auto f = [&](double u, double v, double w, double x) { return 500 * (2 * v + (w - u) * s + (2 * u - 5 * v + 4 * w - x) * s2 + (3 * v - u - 3 * w + x) * s3); };
-				result.push_back({ f(a.x, b.x, c.x, d.x), f(a.y, b.y, c.y, d.y) });
-			}
-		}
-		return result;
-	}
 	const std::vector<Pt> POND = { { 9.9, 45.2 }, { 10.3, 47 }, { 10.3, 49.5 }, { 10, 51.8 }, { 8.8, 53.4 }, { 6.6, 53.9 }, { 4.6, 53.1 }, { 3.6, 51.2 }, { 2.2, 49.9 }, { 0.4, 49.6 }, { -0.8, 48.5 }, { -0.9, 46.7 }, { 0.3, 45.3 }, { 2.3, 44.9 }, { 4.2, 45.4 }, { 5.6, 44.7 }, { 7.4, 43.6 }, { 9, 43.9 } };
 	const std::vector<Pt> LAWN_SOUTH = { { -3.6, 37.9 }, { -1, 37.7 }, { 3, 37.75 }, { 8.4, 37.75 }, { 8.7, 41.5 }, { 7.6, 42.8 }, { 5.4, 43.9 }, { 3.9, 44.5 }, { 1.8, 44 }, { -0.5, 44.3 }, { -2.2, 45.9 }, { -3.7, 46.3 } };
 	const std::vector<Pt> LAWN_NORTH = { { -3.4, 53.9 }, { -1.5, 52.5 }, { 1.5, 52.3 }, { 4, 54.6 }, { 7.5, 55.5 }, { 9.7, 55.3 }, { 9.9, 58.6 }, { 5, 59 }, { 0, 59.2 }, { -3.5, 59.1 } };
@@ -48,7 +31,7 @@ namespace
 	class RoofGarden
 	{
 	public:
-		explicit RoofGarden(Tower& tower) : t(tower), a(tower.a), f(tower.a), storey(tower.storey[L8]) {}
+		explicit RoofGarden(Tower& tower) : t(tower), a(tower.a), f(tower.a), flora(tower.a), storey(tower.storey[L8]) {}
 		void build();
 
 	private:
@@ -75,12 +58,6 @@ namespace
 		void light(PartDef* part, const Frame& frame, int where) { a.assign(t.system(Flow::LIGHTING, L8), a.place(part, frame, where)); }
 		Element timber(Kind kind, const std::string& name, double x0, double y0, double z0, double x1, double y1, double z1, const std::string& style = "cedar");
 		void deck(const Rect& r, bool along_y, const std::vector<Pt>& posts);
-		PartDef* rock(int variant);
-		PartDef* clump(int variant);
-		PartDef* azalea(int variant);
-		PartDef* maple(int variant);
-		PartDef* pine(bool small);
-		PartDef* bamboo(int variant);
 		void mound(double x, double y, double rx, double ry, double h);
 		void slabs(const Rect& r, int seed);
 		void bay(const Frame& wall, bool open, int screens);
@@ -88,9 +65,9 @@ namespace
 		Tower& t;
 		Author& a;
 		Furniture f;
+		Plants flora;
 		int storey, garden = -1, covered = -1, room = -1;
 		Random random{ 808 };
-		std::map<std::string, PartDef*> made;
 	};
 }
 
@@ -237,33 +214,6 @@ void RoofGarden::mound(double x, double y, double rx, double ry, double h)
 	put(p, at(x, y, -15));
 }
 
-PartDef* RoofGarden::rock(int variant)
-{
-	PartDef*& part = made[fmt("rock%d", variant)];
-	if (part) { return part; }
-	// convex shape between random planes, 1 m wide: it is scaled by the choice of the variant
-	Random r(300 + variant);
-	const double size = variant < 4 ? 380 : variant < 8 ? 620 : 1000, tall = variant % 4 == 3 ? 1.35 : 0.62;
-	std::vector<std::pair<Vec3, double> > planes;
-	for (int i = 0; i < 17; ++i)
-	{
-		const double up = r.between(-1, 1), w = r.between(0, 2 * PI), k = std::sqrt(1 - up * up);
-		planes.push_back({ { k * std::cos(w), k * std::sin(w), up }, r.between(0.36, 0.5) });
-	}
-	Mesh m = cushion(1, 1, 1, 2, 40, 23);
-	m.transform([&](const Vec3& p)
-	{
-		const Vec3 d = normalized(p);
-		double sum = std::exp(-0.56 * 28);		// smooth minimum: the edges between the planes are worn
-		for (const auto& [n, distance] : planes) { const double c = dot(d, n); if (c > 0.05) { sum += std::exp(-distance / c * 28); } }
-		const double reach = -std::log(sum) / 28;
-		return Vec3{ d.x * reach * size, d.y * reach * size * 0.78, std::max(-170.0, d.z * reach * size * tall) };
-	});
-	part = a.part(Kind::PLANTER, fmt("Garden rock %.1f m", size / 1000), "weathered granite, set a third into the ground", "Granite", variant % 3 ? "rock" : "rock dark", { a.mesh(m) });
-	part->weight = size * size * size * tall * 1e-9 * 0.36 * 2700;
-	return part;
-}
-
 // ---- pond ---------------------------------------------------------------------------------------------------------
 void RoofGarden::pond()
 {
@@ -299,14 +249,14 @@ void RoofGarden::pond()
 			const int kind = random.next() < 0.62 ? random.below(3) : random.next() < 0.75 ? 4 + random.below(3) : veranda ? 1 : 8 + random.below(3);
 			const double x = p.x + (q.x - p.x) * along / l - nx * 20, y = p.y + (q.y - p.y) * along / l - ny * 20, turn = random.between(0, 360), half = kind < 4 ? 200 : kind < 8 ? 330 : 520;
 			const bool at_bridge = std::abs(x - 3000) < 370 + half && (y < 46000 || y > 49500), at_light = std::hypot(x - 3900, y - 51900) < 140 + half;
-			if (!at_bridge && !at_light) { put(rock(kind), at(x, y, kind < 4 ? -45 : -70).turned(turn)); }
+			if (!at_bridge && !at_light) { put(flora.rock(kind), at(x, y, kind < 4 ? -45 : -70).turned(turn)); }
 			along += kind < 4 ? 330 : kind < 8 ? 520 : 830;
 		}
 	}
 	PartDef* beach = a.part(Kind::SUBBASE, "Pebble beach", "river pebbles 40/90, flat access for birds", "Gravel", "gravel", { a.mesh(pebbles, "gravel") });
 	beach->weight = 420;
 	put(beach, at(0, 0));
-	for (const Vec3& p : { Vec3{ 6700, 49300, 9 }, Vec3{ 7500, 49700, 5 }, Vec3{ 6300, 50000, 1 } }) { put(rock(static_cast<int>(p.z)), at(p.x, p.y, -72).turned(p.x * 0.07)); }
+	for (const Vec3& p : { Vec3{ 6700, 49300, 9 }, Vec3{ 7500, 49700, 5 }, Vec3{ 6300, 50000, 1 } }) { put(flora.rock(static_cast<int>(p.z)), at(p.x, p.y, -72).turned(p.x * 0.07)); }
 
 	// water lilies
 	PartDef* lily = a.part(Kind::GRASS, "Water lily", "dwarf variety for shallow water, in a basket", "Plants", "leaf", [&]
@@ -386,12 +336,12 @@ void RoofGarden::dryGarden()
 	put(frame, at(0, 0, SOIL));
 	// islands of moss and rocks: three stones, one stone, a pine
 	for (const Vec3& c : islands) { mound(c.x, c.y, c.z * 0.9, c.z * 0.82, c.z > 800 ? 260 : 90); }
-	put(rock(11), at(15050, 38050, 30).turned(25));
-	put(rock(6), at(14650, 37750, 30).turned(110));
-	put(rock(5), at(15430, 37720, 30).turned(200));
-	put(rock(7), at(18300, 37450, 40).turned(60));
-	put(rock(9), at(20800, 37600, 60).turned(15));
-	put(pine(true), at(21450, 38050, 170).turned(130));
+	put(flora.rock(11), at(15050, 38050, 30).turned(25));
+	put(flora.rock(6), at(14650, 37750, 30).turned(110));
+	put(flora.rock(5), at(15430, 37720, 30).turned(200));
+	put(flora.rock(7), at(18300, 37450, 40).turned(60));
+	put(flora.rock(9), at(20800, 37600, 60).turned(15));
+	put(flora.pine(true), at(21450, 38050, 170).turned(130));
 }
 
 // ---- paths --------------------------------------------------------------------------------------------------------
@@ -454,165 +404,6 @@ void RoofGarden::paths()
 }
 
 // ---- plants -------------------------------------------------------------------------------------------------------
-PartDef* RoofGarden::clump(int variant)
-{
-	PartDef*& part = made[fmt("clump%d", variant)];
-	if (part) { return part; }
-	// 0 and 1: iris, 2: fern, 3: sedge
-	Random r(500 + variant);
-	Mesh m;
-	const int blades = variant == 2 ? 26 : variant == 3 ? 70 : 34;
-	const double height = variant == 2 ? 430 : variant == 3 ? 300 : 720, wide = variant == 2 ? 34 : variant == 3 ? 4 : 11;
-	for (int i = 0; i < blades; ++i)
-	{
-		const double turn = r.between(0, 2 * PI), h = height * r.between(0.65, 1.1), reach = h * (variant < 2 ? r.between(0.05, 0.35) : r.between(0.3, 0.95)), b = r.between(0, variant < 2 ? 130 : 50);
-		const Vec3 out = { std::cos(turn), std::sin(turn), 0 }, side = { -out.y * wide, out.x * wide, 0 };
-		const Vec3 p0 = out * b, p1 = p0 + out * (reach * 0.35) + Vec3{ 0, 0, h * 0.62 }, p2 = p0 + out * reach + Vec3{ 0, 0, h * (variant < 2 ? 0.98 : 0.78) };
-		const int n = static_cast<int>(m.points.size());
-		for (const Vec3& p : { p0 - side * 0.4, p0 + side * 0.4, p0 + out * 3, p1 - side, p1 + side, p1 + out * 3, p2 }) { m.points.push_back(p); }
-		for (const std::array<int, 3>& q : { std::array<int, 3>{ 0, 1, 2 }, { 0, 3, 4 }, { 0, 4, 1 }, { 1, 4, 5 }, { 1, 5, 2 }, { 2, 5, 3 }, { 2, 3, 0 }, { 3, 6, 4 }, { 4, 6, 5 }, { 5, 6, 3 } }) { m.triangles.push_back({ n + q[0], n + q[1], n + q[2] }); }
-	}
-	std::vector<Body> b = { a.mesh(m, variant == 2 ? "leaf light" : variant == 3 ? "grass" : "leaf") };
-	if (variant < 2)
-	{
-		Mesh flowers;
-		for (int i = 0; i < 5; ++i)
-		{
-			const Vec3 top = { r.between(-150, 150), r.between(-150, 150), r.between(690, 850) };
-			b.push_back(a.cylinder({ top.x * 0.4, top.y * 0.4, 0 }, top, 8, "leaf"));
-			for (int k = 0; k < 6; ++k)
-			{
-				Mesh petal = cushion(38, 8, 85, 2, 6, 5);
-				const double w = k * PI / 3, lean = k % 2 ? 2.2 : 0.3;
-				petal.place(frameZX(top + Vec3{ 26 * std::cos(w), 26 * std::sin(w), k % 2 ? 0.0 : 34.0 }, { std::cos(w) * lean, std::sin(w) * lean, k % 2 ? -0.35 : 1 }, { -std::sin(w), std::cos(w), 0 }));
-				flowers.append(petal);
-			}
-		}
-		b.push_back(a.mesh(flowers, "iris"));
-	}
-	const char* names[] = { "Water iris", "Water iris", "Fern", "Sedge" };
-	part = a.part(Kind::GRASS, names[variant], fmt("height %.0f mm", height), "Plants", "leaf", b);
-	part->weight = 2;
-	return part;
-}
-
-PartDef* RoofGarden::azalea(int variant)
-{
-	PartDef*& part = made[fmt("azalea%d", variant)];
-	if (part) { return part; }
-	Random r(520 + variant);
-	const double d = variant % 2 ? 950 : 640, h = d * 0.78;
-	const Vec3 middle = { 0, 0, h * 0.42 };
-	Mesh body = cushion(d * 0.78, d * 0.78, h * 0.86, 2.2, 28, 14);
-	body.place(frameAt(middle));
-	std::vector<Body> b = { a.mesh(body, "leaf dark"), a.mesh(Furniture::leaves(r, variant % 2 ? 3000 : 1500, middle, { d * 0.5, d * 0.5, h * 0.54 }, 52, 27), variant < 2 ? "leaf" : "leaf dark") };
-	if (variant >= 2) { b.push_back(a.mesh(Furniture::leaves(r, variant % 2 ? 700 : 380, middle, { d * 0.52, d * 0.52, h * 0.56 }, 42, 40), "blossom")); }
-	part = a.part(Kind::GRASS, "Clipped azalea", fmt("karikomi, diameter %.0f mm", d), "Plants", "leaf dark", b);
-	part->height = h;
-	part->weight = d * 0.06;
-	return part;
-}
-
-PartDef* RoofGarden::maple(int variant)
-{
-	PartDef*& part = made[fmt("maple%d", variant)];
-	if (part) { return part; }
-	Random r(540 + variant);
-	Mesh wood, foliage[2];
-	int number = 0;
-	// flat layers of leaves at the ends of the branches
-	std::function<void(const Vec3&, const Vec3&, double, double, int)> grow = [&](const Vec3& from, const Vec3& direction, double length, double radius, int order)
-	{
-		std::vector<Vec3> path = { from };
-		Vec3 d = direction;
-		for (int i = 0; i < 3; ++i) { d = normalized(d + Vec3{ r.between(-0.22, 0.22), r.between(-0.22, 0.22), order == 0 ? 0.1 : -0.06 }); path.push_back(path.back() + d * (length / 3)); }
-		wood.append(taperedTube(path, { radius, radius * 0.85, radius * 0.7, radius * 0.5 }, order < 2 ? 9 : 5));
-		if (order == 3) { foliage[++number % 2].append(Furniture::leaves(r, 42, path[3], { 260, 260, 60 }, 78, 62)); return; }
-		if (order >= 1)
-		{
-			for (const Vec3& p : { path[2], path[3] }) { foliage[++number % 2].append(Furniture::leaves(r, order == 1 ? 60 : 95, p + Vec3{ 0, 0, 30 }, { 400, 400, 75 }, 82, 66)); }
-		}
-		const int children = order == 0 ? 6 : 5;
-		for (int i = 0; i < children; ++i)
-		{
-			const double s = (order == 0 ? 0.45 : 0.3) + (order == 0 ? 0.55 : 0.7) * i / (children - 1), k = s * 3, turn = i * 2.4 + r.between(-0.4, 0.4);
-			const int j = std::min(2, static_cast<int>(k));
-			const Vec3 start = path[j] + (path[j + 1] - path[j]) * (k - j), sideways = { std::cos(turn), std::sin(turn), order == 0 ? r.between(0.25, 0.7) : r.between(-0.1, 0.35) };
-			grow(start, normalized(sideways + d * (order == 0 ? 0.35 : 0.7)), length * r.between(order == 0 ? 0.75 : 0.5, order == 0 ? 1.0 : 0.72), radius * 0.45, order + 1);
-		}
-	};
-	for (int i = 0; i < 2; ++i) { const double w = 0.6 + PI * i + r.between(-0.4, 0.4); grow({ 50 * std::cos(w), 50 * std::sin(w), -160 }, normalized({ 0.42 * std::cos(w), 0.42 * std::sin(w), 1 }), 2150 + 250 * variant, 82, 0); }
-	double height = 0;
-	for (const Mesh& m : foliage) { for (const Vec3& p : m.points) { height = std::max(height, p.z); } }
-	part = a.part(Kind::TREE, "Red maple", fmt("Acer palmatum, solitary plant, height %.1f m", height / 1000), "Plants", "leaf maple", { a.mesh(wood, "bark"), a.mesh(foliage[0], "leaf maple"), a.mesh(foliage[1], variant == 1 ? "leaf maple light" : "leaf maple") });
-	part->height = height;
-	part->weight = 480;
-	return part;
-}
-
-PartDef* RoofGarden::pine(bool small)
-{
-	PartDef*& part = made[small ? "pine small" : "pine"];
-	if (part) { return part; }
-	Random r(small ? 561 : 562);
-	const double k = small ? 0.56 : 1;
-	Mesh wood, needles, inside;
-	const std::vector<Vec3> trunk = { { 0, 0, -200 }, { 110, 40, 500 }, { 460, 120, 1150 }, { 380, -120, 1800 }, { -60, -200, 2350 }, { -120, 40, 2900 }, { 90, 110, 3350 } };
-	auto scaled = [&](std::vector<Vec3> p) { for (Vec3& v : p) { v = { v.x * k, v.y * k, v.z < 0 ? v.z : v.z * k }; } return p; };
-	wood.append(taperedTube(scaled(trunk), { 150 * k, 125 * k, 105 * k, 88 * k, 68 * k, 48 * k, 26 * k }, 11));
-	auto cloud = [&](const Vec3& c, double size)
-	{
-		// each cloud is flat below and round above
-		Mesh m = cushion(2 * size * 0.74, 2 * size * 0.62, size * 0.5, 2.3, 24, 12);
-		m.place(frameAt(c));
-		m.transform([&](const Vec3& p) { return Vec3{ p.x, p.y, p.z > c.z ? p.z : c.z + (p.z - c.z) * 0.35 }; });
-		inside.append(m);
-		Mesh n = Furniture::leaves(r, static_cast<int>(1900 * size * size / 250000), c + Vec3{ 0, 0, size * 0.06 }, { size, size * 0.86, size * 0.36 }, 95, 9);
-		needles.append(n);
-	};
-	struct Limb { int at; double turn, reach, rise, size; };
-	for (const Limb& l : { Limb{ 1, 200, 1050, 120, 560 }, Limb{ 2, -20, 1000, 60, 600 }, Limb{ 2, 95, 1050, 150, 520 }, Limb{ 3, 250, 1050, 40, 540 }, Limb{ 3, 20, 700, 120, 440 }, Limb{ 4, 170, 950, 60, 500 }, Limb{ 4, 60, 780, 140, 440 }, Limb{ 5, 300, 640, 60, 400 }, Limb{ 5, 150, 560, 160, 340 } })
-	{
-		const Vec3 from = trunk[l.at], out = { std::cos(l.turn * PI / 180), std::sin(l.turn * PI / 180), 0 }, to = from + out * l.reach + Vec3{ 0, 0, l.rise };
-		wood.append(taperedTube(scaled({ from, from + out * (l.reach * 0.4) + Vec3{ 0, 0, l.rise + 90 }, to }), { 46 * k, 34 * k, 16 * k }, 7));
-		cloud(Vec3{ to.x, to.y, to.z + 30 } * k, l.size * k);
-	}
-	cloud(Vec3{ 90, 110, 3400 } * k, 470 * k);
-	part = a.part(Kind::TREE, small ? "Pine bonsai" : "Cloud-pruned pine", fmt("niwaki, Pinus thunbergii, height %.1f m", 3.6 * k), "Plants", "leaf pine", { a.mesh(wood, "bark"), a.mesh(inside, "leaf dark"), a.mesh(needles, "leaf pine") });
-	part->height = 3600 * k;
-	part->weight = small ? 120 : 550;
-	return part;
-}
-
-PartDef* RoofGarden::bamboo(int variant)
-{
-	PartDef*& part = made[fmt("bamboo%d", variant)];
-	if (part) { return part; }
-	Random r(580 + variant);
-	Mesh culms, leaves[2];
-	for (int i = 0; i < 9; ++i)
-	{
-		const double x = r.between(-480, 480), y = r.between(-480, 480), h = r.between(3300, 4900), radius = r.between(14, 24), lean = r.between(0, 330), turn = r.between(0, 2 * PI);
-		std::vector<Vec3> path;
-		std::vector<double> radii;
-		const int nodes = static_cast<int>(h / 300);
-		auto point = [&](double z) { const double s = z / h; return Vec3{ x + lean * s * s * std::cos(turn), y + lean * s * s * std::sin(turn), z }; };
-		path.push_back(point(-40)); radii.push_back(radius);
-		for (int k = 1; k < nodes; ++k)
-		{
-			const double z = k * h / nodes, q = radius * (1 - 0.72 * z / h);
-			for (const auto& [dz, thick] : { std::make_pair(-9.0, 1.0), std::make_pair(0.0, 1.22), std::make_pair(9.0, 1.0) }) { path.push_back(point(z + dz)); radii.push_back(q * thick); }
-		}
-		path.push_back(point(h)); radii.push_back(2);
-		culms.append(taperedTube(path, radii, 7));
-		for (int k = 0; k < 6; ++k) { leaves[(i + k) % 2].append(Furniture::leaves(r, 38, point(h * (0.42 + 0.115 * k)) + Vec3{ r.between(-150, 150), r.between(-150, 150), 0 }, { 330 - 25.0 * k, 330 - 25.0 * k, 230 }, 165, 21)); }
-	}
-	part = a.part(Kind::TREE, "Bamboo", "Phyllostachys, height 3.3 to 4.9 m, with a root barrier", "Plants", "bamboo green", { a.mesh(culms, "bamboo green"), a.mesh(leaves[0], "leaf bamboo"), a.mesh(leaves[1], "leaf light") });
-	part->height = 4900;
-	part->weight = 90;
-	return part;
-}
-
 void RoofGarden::plants()
 {
 	mound(-2450, 50300, 1350, 2700, 620);
@@ -622,13 +413,13 @@ void RoofGarden::plants()
 	mound(-3000, 40300, 950, 1700, 380);
 	mound(23000, 46500, 520, 2300, 280);
 	mound(23000, 54500, 520, 1900, 320);
-	put(maple(0), at(6500, 41400, 300).turned(40));
-	put(maple(1), at(-2300, 50900, 560).turned(200));
-	put(maple(2), at(6600, 57500, 380).turned(100));
-	put(pine(false), at(900, 57100, 620).turned(-60));
+	put(flora.maple(0), at(6500, 41400, 300).turned(40));
+	put(flora.maple(1), at(-2300, 50900, 560).turned(200));
+	put(flora.maple(2), at(6600, 57500, 380).turned(100));
+	put(flora.pine(false), at(900, 57100, 620).turned(-60));
 	int n = 0;
-	for (double y = 29550; y < 36500; y += 1150) { for (double x : { -3400.0, -2350.0, -1150.0 }) { put(bamboo(n % 3), at(x + random.between(-120, 120), y + random.between(-120, 120), -30).turned(90 * (n % 4) + 10)); ++n; } }
-	for (const Pt& p : { Pt{ -3350, 47400 }, Pt{ -3400, 53200 }, Pt{ -3400, 58900 } }) { put(bamboo(n % 3), at(p.x, p.y, -30).turned(90 * (n % 4))); ++n; }
+	for (double y = 29550; y < 36500; y += 1150) { for (double x : { -3400.0, -2350.0, -1150.0 }) { const double dy = random.between(-120, 120), dx = random.between(-120, 120); put(flora.bamboo(n % 3), at(x + dx, y + dy, -30).turned(90 * (n % 4) + 10)); ++n; } }
+	for (const Pt& p : { Pt{ -3350, 47400 }, Pt{ -3400, 53200 }, Pt{ -3400, 58900 } }) { put(flora.bamboo(n % 3), at(p.x, p.y, -30).turned(90 * (n % 4))); ++n; }
 	// clipped shrubs in groups, those with flowers next to the water
 	for (const Vec3& p : { Vec3{ -3200, 39200, 1 }, Vec3{ -2700, 40100, 0 }, Vec3{ -3250, 41100, 3 }, Vec3{ -2500, 41600, 2 }, Vec3{ 8000, 42350, 2 }, Vec3{ 5600, 41900, 0 }, Vec3{ 7500, 41100, 1 }, Vec3{ -1500, 48900, 3 }, Vec3{ -1750, 47700, 0 }, Vec3{ -2900, 52000, 1 }, Vec3{ -1500, 52100, 2 }, Vec3{ -700, 56900, 1 }, Vec3{ -200, 58100, 0 }, Vec3{ 2500, 57900, 1 }, Vec3{ 2900, 57000, 2 }, Vec3{ 9400, 58300, 1 }, Vec3{ 5500, 58200, 3 },
 		Vec3{ 22950, 44900, 1 }, Vec3{ 22950, 45900, 2 }, Vec3{ 23000, 47000, 0 }, Vec3{ 22950, 48000, 1 }, Vec3{ 22950, 53400, 3 }, Vec3{ 22950, 54600, 0 }, Vec3{ 22950, 55700, 1 }, Vec3{ 13400, 58900, 1 }, Vec3{ 14400, 59000, 2 }, Vec3{ 16500, 58950, 1 }, Vec3{ 18600, 58900, 3 }, Vec3{ 19600, 59000, 0 } })
@@ -641,15 +432,15 @@ void RoofGarden::plants()
 			const double q = std::pow((p.x - m.x) / m.rx, 2) + std::pow((p.y - m.y) / m.ry, 2);
 			if (q < 1) { z = m.h * std::sqrt(1 - q) - 60; }
 		}
-		put(azalea(static_cast<int>(p.z)), at(p.x, p.y, z).turned(p.x * 0.1));
+		put(flora.azalea(static_cast<int>(p.z)), at(p.x, p.y, z).turned(p.x * 0.1));
 	}
-	for (const Vec3& p : { Vec3{ 9500, 44700, 0 }, Vec3{ 9750, 45400, 1 }, Vec3{ 9900, 52000, 1 }, Vec3{ 9300, 52900, 0 }, Vec3{ 7100, 53500, 1 }, Vec3{ 5000, 52900, 0 }, Vec3{ -350, 46100, 1 }, Vec3{ 500, 45600, 0 }, Vec3{ 6200, 44700, 1 }, Vec3{ 4700, 45600, 0 } }) { put(clump(static_cast<int>(p.z)), at(p.x, p.y, -110).turned(p.y * 0.3)); }
+	for (const Vec3& p : { Vec3{ 9500, 44700, 0 }, Vec3{ 9750, 45400, 1 }, Vec3{ 9900, 52000, 1 }, Vec3{ 9300, 52900, 0 }, Vec3{ 7100, 53500, 1 }, Vec3{ 5000, 52900, 0 }, Vec3{ -350, 46100, 1 }, Vec3{ 500, 45600, 0 }, Vec3{ 6200, 44700, 1 }, Vec3{ 4700, 45600, 0 } }) { put(flora.clump(static_cast<int>(p.z)), at(p.x, p.y, -110).turned(p.y * 0.3)); }
 	for (int i = 0; i < 70; ++i)
 	{
 		// ferns and sedge along the edges
 		const double s = random.next();
 		const Pt p = i % 3 == 0 ? Pt{ random.between(-3900, -3300), 37500 + s * 21500 } : i % 3 == 1 ? Pt{ -3500 + s * 26500, random.between(59150, 59450) } : Pt{ random.between(22600, 23350), 39800 + s * 19000 };
-		put(clump(2 + random.below(2)), at(p.x, p.y, -25).turned(random.between(0, 360)));
+		put(flora.clump(2 + random.below(2)), at(p.x, p.y, -25).turned(random.between(0, 360)));
 	}
 }
 
@@ -705,8 +496,8 @@ void RoofGarden::ornaments()
 		a.cylinder({ 470, 120, -30 }, { 470, 120, 820 }, 75, "bamboo"), a.tube({ { 500, 128, 700 }, { 90, 20, 610 } }, 22, "bamboo"), a.cylinder({ 95, 20, 600 }, { 85, 18, 405 }, 9, "water jet"), a.cylinder({ -290, -150, 448 }, { 230, 60, 448 }, 16, "bamboo"), a.cylinder({ -120, -80, 452 }, { -120, -80, 510 }, 85, "cedar") });
 	tsukubai->weight = 210;
 	put(tsukubai, basin.turned(200));
-	put(rock(2), basin.at(-430, -230, 0));
-	put(rock(0), basin.at(-150, -520, 0).turned(80));
+	put(flora.rock(2), basin.at(-430, -230, 0));
+	put(flora.rock(0), basin.at(-150, -520, 0).turned(80));
 
 	// bench with a red cloth below a paper umbrella, as for a tea ceremony in the open
 	PartDef* seat = a.part(Kind::BENCH, "Tea bench 1.8 m", "cedar, with a red felt cloth", "Wood", "cedar", { bx(-900, -400, 340, 900, 400, 385, "cedar"), bx(-820, -350, 0, -740, -270, 340), bx(740, -350, 0, 820, -270, 340), bx(-820, 270, 0, -740, 350, 340), bx(740, 270, 0, 820, 350, 340), bx(-620, -408, 385, 620, 408, 393, "red"), bx(-620, -412, 230, 620, -402, 393, "red"), bx(-620, 402, 230, 620, 412, 393, "red") });
