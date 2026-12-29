@@ -8,6 +8,8 @@ It is an example of how a building with curved and twisted shapes is created wit
 
 ![The tower with its spiral stair and hull, the restaurant below its shell, and the paths on the hill](HamburgTower.jpg)
 
+**View the model in the browser: [open HamburgTower in xeoIFC](https://xeofoundry.github.io/xeoIFC-apps/?load=https://raw.githubusercontent.com/ifcquery/ifcplusplus/master/examples/HamburgTower/HamburgTower.ifcZIP)**, without installing anything
+
 ```
 HamburgTower [HamburgTower.ifc]
 ```
