@@ -128,6 +128,7 @@ struct IFCQUERY_EXPORT Mesh
 	std::vector<Vec3> points;
 	std::vector<std::array<int, 3> > triangles;
 	bool closed = true;
+	bool exact = false;	// false: the points are written in steps of 0.1 mm, which keeps the file small. true: in steps of 0.001 mm, for a mesh that lies on other parts
 
 	void append(const Mesh& other);
 	void transform(const std::function<Vec3(const Vec3&)>& f);

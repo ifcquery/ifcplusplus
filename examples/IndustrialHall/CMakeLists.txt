@@ -6,6 +6,7 @@ add_executable(IndustrialHall
 	src/HallAuthor.cpp
 	src/Office.cpp
 	src/Steel.cpp
+	src/Welds.cpp
 )
 set_target_properties(IndustrialHall PROPERTIES DEBUG_POSTFIX "d")
 target_link_libraries(IndustrialHall PRIVATE IfcPlusPlus)

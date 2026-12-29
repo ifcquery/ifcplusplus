@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "Design.h"
 #include "HallAuthor.h"
 #include "Params.h"
 
@@ -11,6 +12,7 @@ struct Hall
 {
 	HallAuthor& author;
 	const HallParams& p;
+	const DesignResult& design;	// the welds of the model are the ones of the structural design
 	Frame origin;				// x along the hall, y across, z up, +-0.00 is the finished floor
 	std::string name;
 	int building = -1;
@@ -34,7 +36,7 @@ struct Hall
 	// inner faces of the precast walls around the hall, in the coordinates of the hall
 	double wallX0 = 0, wallX1 = 0, wallY0 = 0, wallY1 = 0;
 
-	Hall(HallAuthor& a, const HallParams& params) : author(a), p(params) {}
+	Hall(HallAuthor& a, const HallParams& params, const DesignResult& d) : author(a), p(params), design(d) {}
 };
 
 void buildSteel(Hall& hall);

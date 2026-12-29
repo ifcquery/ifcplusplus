@@ -184,12 +184,27 @@ struct Assembly
 		Frame frame;			// in the coordinate system of the assembly
 		std::string name;		// of the element, empty: the name of the part
 	};
+	// A part of the assembly that connects two others, a weld for example. The numbers are the ones that add() returned
+	struct Joint
+	{
+		int fastener = 0, a = 0, b = 0;
+		std::string name;		// of the connection
+		std::string type;		// "Welded"
+	};
 	std::string name;			// "Rafter"
 	std::string markPrefix;		// "R"
 	std::vector<Part> parts = {};
 	std::vector<Property> properties = {};
+	std::vector<Joint> joints = {};
 
-	void add(PartDef* part, const Frame& frame, const std::string& element_name = "") { parts.push_back({ part, frame, element_name }); }
+	// returns the number of the part in the assembly
+	int add(PartDef* part, const Frame& frame, const std::string& element_name = "")
+	{
+		parts.push_back({ part, frame, element_name });
+		return static_cast<int>(parts.size()) - 1;
+	}
+	// The part 'fastener' connects the parts a and b. It is written as IfcRelConnectsWithRealizingElements
+	void join(int fastener, int a, int b, const std::string& connection, const std::string& type = "Welded") { joints.push_back({ fastener, a, b, connection, type }); }
 };
 
 // A placed part, or an element that consists of others

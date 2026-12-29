@@ -116,12 +116,13 @@ namespace
 		}
 	}
 
-	/// True if the mesh has a face with this normal vector and this distance to the origin
-	bool hasFace(const PolygonMesh& mesh, const vec3& normal, double distance)
+	/// True if the mesh has a face with this normal vector through this point. The distance is measured along the normal vector of the face of the mesh:
+	/// its center can be far away from the point, so with the given normal vector a small error of the direction would be a large distance
+	bool hasFace(const PolygonMesh& mesh, const vec3& normal, const vec3& point)
 	{
 		return std::any_of(mesh.m_faces.begin(), mesh.m_faces.end(), [&](const PolygonMesh::Face& face)
 			{
-				return dot(face.normal, normal) > 0.9999 && std::abs(dot(face.center, normal) - distance) < PLANE_TOLERANCE;
+				return dot(face.normal, normal) > 0.9999 && std::abs(dot(face.center - point, face.normal)) < PLANE_TOLERANCE;
 			});
 	}
 
@@ -138,11 +139,15 @@ namespace
 			{
 				continue;
 			}
-			if (hasFace(overlap, normal, interval.max) && hasFace(overlap, -normal, -interval.min))
+			// points of the two planes that enclose the overlap in this direction
+			const double offset = dot(face.center, normal);
+			const vec3 high = face.center + normal * (interval.max - offset);
+			const vec3 low = face.center + normal * (interval.min - offset);
+			if (hasFace(overlap, normal, high) && hasFace(overlap, -normal, low))
 			{
 				// If both sides are faces of the same solid, it is thinner than the other one, for example a sheet that is crossed by a beam. Then the beam has to be moved out of it
-				const bool isFaceOfA[2] = { hasFace(a, normal, interval.max), hasFace(a, -normal, -interval.min) };
-				const bool isFaceOfB[2] = { hasFace(b, normal, interval.max), hasFace(b, -normal, -interval.min) };
+				const bool isFaceOfA[2] = { hasFace(a, normal, high), hasFace(a, -normal, low) };
+				const bool isFaceOfB[2] = { hasFace(b, normal, high), hasFace(b, -normal, low) };
 				const bool isInsideB = isFaceOfA[0] && isFaceOfA[1] && !isFaceOfB[0] && !isFaceOfB[1];
 				const bool isInsideA = isFaceOfB[0] && isFaceOfB[1] && !isFaceOfA[0] && !isFaceOfA[1];
 				if (isInsideA || isInsideB)
@@ -175,7 +180,7 @@ namespace
 		double area = 0;
 		for (const PolygonMesh::Face& face : part.m_faces)
 		{
-			if (face.normal.length2() < 0.5 || !hasFace(a, face.normal, dot(face.center, face.normal)))
+			if (face.normal.length2() < 0.5 || !hasFace(a, face.normal, face.center))
 			{
 				continue;
 			}

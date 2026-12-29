@@ -8,7 +8,7 @@
 #include "Design.h"
 #include "Hall.h"
 
-// Writes the model of an industrial hall as it could be built: steel structure with all plates and bolts, foundations,
+// Writes the model of an industrial hall as it could be built: steel structure with all plates, bolts and welds, foundations,
 // envelope, loading docks and offices. The structural design in Design.cpp runs first and is written next to the model.
 //
 // IndustrialHall [IndustrialHall.ifc] [number of halls]
@@ -38,7 +38,7 @@ int main(int argc, char** argv)
 	const double pitch = params.length() + params.officeDepth + 12000, across = 2 * (params.yardDepth + 1000) + 4000;
 	for (int i = 0; i < halls; ++i)
 	{
-		Hall hall(author, params);
+		Hall hall(author, params, design);
 		hall.name = halls > 1 ? "Hall " + std::to_string(i + 1) : "Hall";
 		// the halls of the second row are turned around, their docks face the docks of the first row
 		const double x = (i / 2) * pitch;
@@ -78,14 +78,14 @@ int main(int argc, char** argv)
 
 	const size_t clashes = author.checkClashes(std::cout, 1.0, 40);
 	const AuthorStatistics s = author.statistics();
-	const size_t fasteners = author.countOf(Kind::BOLT) + author.countOf(Kind::ANCHOR);
+	const size_t fasteners = author.countOf(Kind::BOLT) + author.countOf(Kind::ANCHOR), welds = author.countOf(author.weld);
 	size_t openings = 0;
 	for (const ProductCount& entry : s.byClass)
 	{
 		openings += entry.name == "IFCOPENINGELEMENT" ? entry.number : 0;
 	}
-	std::printf("%zu products: %zu assemblies (%zu different), %zu parts (%zu different), %zu fasteners, %zu openings\n", s.products, s.assemblies, s.assemblyDefinitions,
-		s.products - s.assemblies - fasteners - openings, s.partDefinitions, fasteners, openings);
+	std::printf("%zu products: %zu assemblies (%zu different), %zu parts (%zu different), %zu bolts and anchors, %zu welds, %zu openings\n", s.products, s.assemblies, s.assemblyDefinitions,
+		s.products - s.assemblies - fasteners - welds - openings, s.partDefinitions, fasteners, welds, openings);
 	std::printf("Steel %.1f t without the reinforcement, concrete %.0f m3\n", (s.structure.at("steel").weight - author.weightOf(Kind::REBAR)) / 1000, s.structure.at("concrete").volume);
 	for (const ProductCount& entry : s.byClass)
 	{

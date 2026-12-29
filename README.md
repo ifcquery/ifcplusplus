@@ -154,7 +154,7 @@ CheckFile example.ifc 2
 - [CreateIfcWallAndWriteFile](examples/CreateIfcWallAndWriteFile/src/main.cpp): creates a wall with an opening from single IFC entities, and writes it into a file. [mainWithAuthor.cpp](examples/CreateIfcWallAndWriteFile/src/mainWithAuthor.cpp) does the same with the authoring layer
 - [AddDoorToFile](examples/AddDoorToFile/src/main.cpp): adds a door to a wall of an existing file
 - [CheckFile](examples/CheckFile/src/main.cpp): checks the rules of the schema and looks for elements that overlap. It includes a set of wrong files as a test
-- [IndustrialHall](examples/IndustrialHall): creates a steel hall with all plates and bolts, foundations, loading docks and offices, checked by a structural design
+- [IndustrialHall](examples/IndustrialHall): creates a steel hall with all plates, bolts and welds, foundations, loading docks and offices, checked by a structural design
 - [OfficeTower](examples/OfficeTower): creates an office tower with structure, facade, furnished interior, building services, roof garden and plaza, with a preliminary design and a clash check
 - [GlassShards](examples/GlassShards): creates a high-rise of three glass shards with sharp edges that connect two existing blocks, with structure, building services, a georeferenced site, a preliminary design and a clash check
 - [SimpleViewerExampleQt](examples/SimpleViewerExampleQt): viewer with Qt and OpenGL
@@ -163,7 +163,7 @@ The programming interface has changed since earlier versions, see [MIGRATION.md]
 
 ## Showcase: an industrial hall, written with IFC++
 
-The example [IndustrialHall](examples/IndustrialHall) writes the complete model of a distribution hall of 120 m x 72 m: steel frames with all plates and bolts, foundations, 14 loading docks, walls, roof, and an office building.
+The example [IndustrialHall](examples/IndustrialHall) writes the complete model of a distribution hall of 120 m x 72 m: steel frames with all plates, bolts and welds, foundations, 14 loading docks, walls, roof, and an office building.
 No modelling program is involved. A C++ program creates all entities with IFC++ from a list of dimensions, after a preliminary structural design of the frames, connections and foundations according to the Eurocodes.
 
 <p align="center">
@@ -178,10 +178,14 @@ No modelling program is involved. A C++ program creates all entities with IFC++ 
 </p>
 <p align="center"><sub>Above: the hall, with the roof covering hidden over the right part. Below: a frame corner, a column base with the reinforcement of its foundation (concrete hidden), three of the loading docks.
 All pictures are drawn from the meshes that IFC++ creates from the file.</sub></p>
+<p align="center">
+  <img src="examples/IndustrialHall/IndustrialHall_weld.png" width="66%" alt="The top flange of a rafter at its end plate. Left: the bevel of the flange, the welds are hidden. Right: the butt weld of the flange and the fillet welds of the web">
+</p>
+<p align="center"><sub>Each weld is designed according to EN 1993-1-8 and is an IfcFastener of its own. Left: the flange of a rafter with its bevel for a butt weld, the welds are hidden. Right: with the welds.</sub></p>
 
-- Download the model: [IndustrialHall.ifcZIP](examples/IndustrialHall/IndustrialHall.ifcZIP) (1.7 MB, IFC4X3). It has 17,801 products, 6,438 of them are bolts and anchors
-- The example also writes several halls into one file. Ten halls are 178,010 products and 1.2 million entities in 95 MB. IFC++ reads this file in 0.3 s, and converts its geometry in 0.4 s (AMD Ryzen 9 7940HS, 8 cores)
-- [How the model is written](examples/IndustrialHall/README.md#how-the-model-is-written): equal parts share one geometry, bolts connect their assemblies, doors and windows fill openings
+- Download the model: [IndustrialHall.ifcZIP](examples/IndustrialHall/IndustrialHall.ifcZIP) (2.4 MB, IFC4X3). It has 22,633 products, 6,438 of them are bolts and anchors, and 4,832 are welds
+- The example also writes several halls into one file. Ten halls are 226,330 products and 1.6 million entities in 128 MB. IFC++ reads this file in 0.3 s, and converts its geometry in 0.5 s (AMD Ryzen 9 7940HS, 8 cores)
+- [How the model is written](examples/IndustrialHall/README.md#how-the-model-is-written): equal parts share one geometry, bolts connect their assemblies, welds join their parts, doors and windows fill openings
 
 
 ## Showcase: an office tower, written with IFC++

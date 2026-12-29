@@ -1044,7 +1044,7 @@ shared_ptr<IfcShapeRepresentation> Author::Impl::representation(const PartDef& p
 		case Body::MESH:
 		{
 			shared_ptr<IfcCartesianPointList3D> points = make<IfcCartesianPointList3D>();
-			auto coarse = [&](double v) { return toFile(std::round(v * 10) / 10 + 0.0); };
+			auto coarse = [&](double v) { return body.mesh->exact ? fileLength(v) : toFile(std::round(v * 10) / 10 + 0.0); };
 			for (const Vec3& p : body.mesh->points)
 			{
 				points->m_CoordList.push_back({ coarse(p.x), coarse(p.y), coarse(p.z) });
@@ -1992,7 +1992,7 @@ PartDef* Author::part(Kind kind, const std::string& name, const std::string& des
 			{
 				six_volumes += dot(b.mesh->points[t[0]], cross(b.mesh->points[t[1]], b.mesh->points[t[2]]));
 			}
-			part_key += fmt("mesh %zu/%zu/%llx", b.mesh->points.size(), b.mesh->triangles.size(), static_cast<unsigned long long>(hash));
+			part_key += fmt("mesh %zu/%zu/%llx%s", b.mesh->points.size(), b.mesh->triangles.size(), static_cast<unsigned long long>(hash), b.mesh->exact ? " exact" : "");
 			volume += b.mesh->closed ? std::abs(six_volumes) / 6 : 0;
 			break;
 		}
@@ -2305,9 +2305,14 @@ Element Author::place(const Assembly& assembly, const Frame& world, In where)
 	users.occurrences.push_back(element);
 	const Element result = m->addElement(element, world, where, ClashGroup::STRUCTURE);
 	element->m_Name = label(assembly.name + " " + users.mark);		// after the GUID was made from the name: the mark changes if other assemblies are added
+	std::vector<Element> placed;
 	for (const Assembly::Part& p : assembly.parts)
 	{
-		place(p.part, world * p.frame, result, p.name);
+		placed.push_back(place(p.part, world * p.frame, result, p.name));
+	}
+	for (const Assembly::Joint& joint : assembly.joints)
+	{
+		connectWith(placed.at(joint.a), placed.at(joint.b), std::vector<Element>{ placed.at(joint.fastener) }, joint.name, joint.type);
 	}
 	return result;
 }

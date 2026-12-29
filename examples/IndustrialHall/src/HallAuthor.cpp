@@ -1,10 +1,14 @@
 #include "HallAuthor.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 
 namespace
 {
 	constexpr int LB = KindInfo::LOAD_BEARING, NLB = KindInfo::NOT_LOAD_BEARING, EXT = KindInfo::EXTERNAL, INT = KindInfo::INTERNAL;
+
+	const char* const WELD_METAL = "Weld metal G 42 4 M21 3Si1";	// solid wire electrode EN ISO 14341-A, for S235 and S355
 
 	struct Material
 	{
@@ -14,7 +18,8 @@ namespace
 	};
 	const Material MATERIALS[] = {
 		{ "Grout", 2300, "concrete" }, { "Sandwich panel", 105, "other" }, { "Mineral wool", 150, "other" }, { "PVC membrane", 1300, "plastic" }, { "Polycarbonate", 1200, "plastic" },
-		{ "Gypsum board", 900, "gypsum" }, { "Screed", 2100, "concrete" }, { "Sheet steel", 7850, "steel" }, { "Galvanised steel", 7850, "steel" }, { "Timber", 500, "wood" } };
+		{ "Gypsum board", 900, "gypsum" }, { "Screed", 2100, "concrete" }, { "Sheet steel", 7850, "steel" }, { "Galvanised steel", 7850, "steel" }, { "Timber", 500, "wood" },
+		{ WELD_METAL, 7850, "steel" } };
 
 	struct NamedStyle
 	{
@@ -30,9 +35,18 @@ namespace
 		{ "glass", { 0.55, 0.76, 0.88, 0.6, 0.9, 0.02, Style::GLASS } }, { "rooflight", { 0.86, 0.92, 0.96, 0.5, 0.6, 0.2, Style::GLASS } },
 		{ "door", { 0.16, 0.30, 0.48, 0, 0.3, 0.5, Style::PLASTIC } }, { "gate", { 0.90, 0.90, 0.90, 0, 0.3, 0.5, Style::PLASTIC } }, { "rubber", { 0.10, 0.10, 0.10 } }, { "paving", { 0.62, 0.62, 0.60 } },
 		{ "gutter", { 0.58, 0.60, 0.62, 0, 0.5, 0.45, Style::METAL } }, { "white", { 0.95, 0.95, 0.93 } }, { "screed", { 0.60, 0.60, 0.58 } }, { "plaster", { 0.92, 0.91, 0.87 } }, { "timber", { 0.72, 0.56, 0.36 } },
-		{ "galvanised", { 0.70, 0.72, 0.74, 0, 0.5, 0.45, Style::METAL } }, { "red", { 0.75, 0.12, 0.10, 0, 0.3, 0.5, Style::PLASTIC } } };
+		{ "galvanised", { 0.70, 0.72, 0.74, 0, 0.5, 0.45, Style::METAL } }, { "red", { 0.75, 0.12, 0.10, 0, 0.3, 0.5, Style::PLASTIC } },
+		{ "weld", { 0.90, 0.88, 0.78, 0, 0.6, 0.35, Style::METAL } } };
 
-	std::string elementName(const PartDef& part) { return part.description + " " + part.name; }
+	// "Rafter IPE600". The description of a weld names its joint after a colon, the element is called "Fillet weld a5 x 380"
+	std::string elementName(const PartDef& part) { return part.description.substr(0, part.description.find(": ")) + " " + part.name; }
+
+	std::string text(const char* format, double a, double b = 0)
+	{
+		char buffer[128];
+		std::snprintf(buffer, sizeof(buffer), format, a, b);
+		return buffer;
+	}
 }
 
 // The parts of an assembly have marks in lower case letters, other parts and the assemblies in capital letters
@@ -50,7 +64,8 @@ HallAuthor::HallAuthor(const std::string& project_name, const std::string& proje
 	bumper(addKind({ "IfcImpactProtectionDevice", "BUMPER", "DB", "", 0, "", 0, ClashGroup::ENVELOPE })),
 	dockLeveller(addKind({ "IfcBuildingElementProxy", "ELEMENT", "DL", "Pset_BuildingElementProxyCommon", NLB | INT, "", 0, ClashGroup::ENVELOPE })),
 	dockShelter(addKind({ "IfcBuildingElementProxy", "ELEMENT", "DS", "Pset_BuildingElementProxyCommon", NLB | EXT, "", 0, ClashGroup::ENVELOPE })),
-	proxy(addKind({ "IfcBuildingElementProxy", "ELEMENT", "X", "Pset_BuildingElementProxyCommon", NLB | INT, "", 0, ClashGroup::ENVELOPE }))
+	proxy(addKind({ "IfcBuildingElementProxy", "ELEMENT", "X", "Pset_BuildingElementProxyCommon", NLB | INT, "", 0, ClashGroup::ENVELOPE })),
+	weld(addKind({ "IfcFastener", "WELD", "w", "Pset_ElementComponentCommon", 0, "" }))
 {
 	setOwner({ "IndustrialHall example", "IFC++", "IndustrialHall", "1.0", 1767225600 });	// 2026-01-01, fixed: the same input gives the same file
 	for (const Material& material : MATERIALS)
@@ -83,6 +98,51 @@ PartDef* HallAuthor::fabricated(PartDef* part, double length, const std::string&
 		part->with({ "Fabrication", "Profile", section_name });
 	}
 	return part->with({ "Fabrication", "Length", Property::LENGTH, length })->with({ "Fabrication", "ExecutionClass", "EXC2" })->with({ "Fabrication", "Standard", "EN 1090-2" });
+}
+
+PartDef* HallAuthor::weldSeam(const Weld& w, const std::vector<Mesh>& beads)
+{
+	std::vector<Body> bodies;
+	for (const Mesh& bead : beads)
+	{
+		bodies.push_back(mesh(bead));
+	}
+	const std::string name = w.bevel ? text("HV%g x %.0f", w.penetration, w.length) : text("a%g x %.0f", w.throat, w.length);
+	const std::string type = w.bevel ? "Single bevel butt weld" : w.bothSides ? "Double fillet weld" : "Fillet weld";
+	PartDef* part = Author::part(weld, name, type + ": " + w.joint, WELD_METAL, "weld", bodies);
+	part->length = w.length;
+	part->clash = w.clash;
+	// Pset_FastenerWeld: the types of the weld after ISO 2553, the process after ISO 4063
+	const char* set = "Pset_FastenerWeld";
+	part->with({ set, "Type1", w.bevel ? "Single-bevel butt weld" : "Fillet weld" });
+	if (w.bevel || w.bothSides)
+	{
+		part->with({ set, "Type2", "Fillet weld" });
+	}
+	part->with({ set, "Process", Property::INTEGER, 135 })->with({ set, "ProcessName", "MAG, metal active gas welding with solid wire electrode" });
+	part->with({ set, "NominalThroatThickness", Property::LENGTH, w.throat })->with({ set, "WeldElementLength", Property::LENGTH, w.length })->with({ set, "NumberOfWeldElements", Property::COUNT, static_cast<double>(w.runs) });
+	if (w.bevel)
+	{
+		part->with({ set, "DeepPenetrationThroatThickness", Property::LENGTH, w.penetration })->with({ set, "WeldLegLength", Property::LENGTH, w.leg });
+	}
+	else
+	{
+		part->with({ set, "WeldLegLength", Property::LENGTH, std::round(w.throat * std::sqrt(2.0) * 10) / 10 });
+	}
+	part->with({ set, "Intermittent", false });
+	// for the workshop
+	part->with({ "Fabrication", "Joint", w.joint })->with({ "Fabrication", "Weld", w.bevel ? text("single bevel butt weld with full penetration through %g mm, fillet weld a = %g mm at the root", w.penetration, w.throat) : text("fillet weld a = %g mm", w.throat) });
+	if (!w.preparation.empty())
+	{
+		part->with({ "Fabrication", "Preparation", w.preparation });
+	}
+	part->with({ "Fabrication", "Filler", "G 42 4 M21 3Si1 (EN ISO 14341-A)" })->with({ "Fabrication", "QualityLevel", "C (EN ISO 5817)" })->with({ "Fabrication", "ExecutionClass", "EXC2" })->with({ "Fabrication", "Standard", "EN 1090-2" });
+	// a weld without a design force has no utilisation
+	if (w.utilisation >= 0.005)
+	{
+		part->with({ "Fabrication", "DesignUtilisation", Property::RATIO, std::round(w.utilisation * 100) / 100 });
+	}
+	return part;
 }
 
 PartDef* HallAuthor::box(Kind kind, const std::string& name, const std::string& description, const std::string& material, const std::string& style, double dx, double dy, double dz)

@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <functional>
 #include <sstream>
 #include <stdexcept>
 
@@ -194,6 +196,46 @@ namespace
 			*mode = result == mode1 ? "mode 1" : result == mode2 ? "mode 2" : "mode 3";
 		}
 		return result;
+	}
+
+	// ---- welds, EN 1993-1-8 section 4 ----------------------------------------------------------------------------------
+	constexpr double FILLET_LIMIT = 7;		// mm. A flange that needs a larger fillet weld gets a butt weld
+
+	// The stress of the directional method (4.5.3.2) is compared with fu / (beta_w gamma_M2), N/mm2. beta_w of table 4.1 for S355 and S235
+	double weldStrength(const Steel& weaker)
+	{
+		return weaker.fu / ((weaker.fu > 400 ? 0.9 : 0.8) * GAMMA_M2);
+	}
+
+	// Throat of a fillet weld that carries the forces n across and v along its length, in N per mm of the weld.
+	// For one weld of a pair on both sides of a plate, and for a weld around a section: sigma = tau = n / (sqrt(2) a) across the throat, tau = v / a along it
+	double requiredThroat(double n, double v, const Steel& weaker)
+	{
+		return std::sqrt(2 * n * n + 3 * v * v) / weldStrength(weaker);
+	}
+
+	// Smallest throat between a thinner and a thicker part: 3 mm (4.5.2) and sqrt(t_max) - 0.5 mm (German annex), but not more than 0.7 t_min
+	double minimumThroat(double t_min, double t_max)
+	{
+		return std::min(std::max(3.0, std::ceil(std::sqrt(t_max) - 0.5 - 1e-9)), std::floor(0.7 * t_min + 1e-9));
+	}
+
+	// Required quality of a plate in the direction of its thickness, EN 1993-1-10 table 3.2. depth: of the weld on the surface of the plate
+	struct ThroughThickness
+	{
+		double Za = 0, Zb = 0, Zc = 0, Z = 0;
+		int quality = 0;	// 0: no requirement, else Z15, Z25 or Z35 of EN 10164
+	};
+
+	ThroughThickness throughThickness(double depth, bool butt_weld, double thickness)
+	{
+		ThroughThickness t;
+		t.Za = depth <= 7.1 ? 0 : depth <= 10 ? 3 : depth <= 20 ? 6 : depth <= 30 ? 9 : depth <= 40 ? 12 : 15;
+		t.Zb = butt_weld ? 5 : t.Za == 0 ? -5 : 0;		// full penetration, fillet weld in one run, fillet weld in several runs
+		t.Zc = thickness <= 10 ? 2 : thickness <= 20 ? 4 : thickness <= 30 ? 6 : thickness <= 40 ? 8 : thickness <= 50 ? 10 : thickness <= 60 ? 12 : 15;
+		t.Z = t.Za + t.Zb + t.Zc;						// Zd = 0: the plate can shrink freely. Ze = 0: no preheating
+		t.quality = t.Z <= 10 ? 0 : t.Z <= 20 ? 15 : t.Z <= 30 ? 25 : 35;
+		return t;
 	}
 
 	// ------------------------------------------------------------------------------------------------------------------
@@ -411,7 +453,69 @@ namespace
 			result.checks.push_back({ group, name, detail, utilisation });
 			result.maxUtilisation = std::max(result.maxUtilisation, utilisation);
 		}
+
+		// ---- welds. They are designed where their forces are known, and listed in a section of their own
+		std::vector<std::string> weld_order;
+
+		WeldDesign& addWeld(const std::string& key, const WeldDesign& weld)
+		{
+			if (result.welds.count(key) == 0)
+			{
+				weld_order.push_back(key);
+			}
+			return result.welds[key] = weld;
+		}
+
+		// Fillet welds for the forces n across and v along the weld, in N per mm of one weld. t_min, t_max: thickness of the thinner and of the thicker part
+		static WeldDesign filletWeld(const std::string& joint, const std::string& forces, double n, double v, double t_min, double t_max, const Steel& weaker)
+		{
+			WeldDesign w;
+			w.joint = joint;
+			w.basis = forces;
+			w.required = requiredThroat(n, v, weaker);
+			w.throat = std::max(std::ceil(w.required - 1e-9), minimumThroat(t_min, t_max));
+			const double limit = std::floor(0.7 * t_min + 1e-9);
+			w.utilisation = w.throat > limit ? w.throat / limit : w.required / w.throat;		// more than 0.7 t_min: the weld is not possible
+			return w;
+		}
+
+		// Fillet welds on 'runs' edges of the given length, for the forces across and along them in N. A run counts with its length less twice the throat (4.5.1),
+		// so the throat is found step by step
+		static WeldDesign filletRuns(const std::string& joint, const std::string& forces, double across, double along, int runs, double length, double t_min, double t_max, const Steel& weaker)
+		{
+			WeldDesign w;
+			w.joint = joint;
+			const double limit = std::floor(0.7 * t_min + 1e-9);
+			for (w.throat = minimumThroat(t_min, t_max); ; ++w.throat)
+			{
+				const double effective = runs * (length - 2 * w.throat);
+				w.required = requiredThroat(across / effective, along / effective, weaker);
+				if (w.required <= w.throat || w.throat >= limit)
+				{
+					w.basis = fmt("%s on %d x %.0f mm of weld", forces.c_str(), runs, length - 2 * w.throat);
+					break;
+				}
+			}
+			w.utilisation = w.required / w.throat;
+			return w;
+		}
+
+		// The same weld at several places: the place that needs the largest weld decides
+		void addWorst(const std::string& key, const WeldDesign& w)
+		{
+			const auto it = result.welds.find(key);
+			if (it == result.welds.end() || w.throat > it->second.throat || (w.throat == it->second.throat && w.required > it->second.required))
+			{
+				addWeld(key, w);
+			}
+		}
 	};
+
+	// length of the fillet welds around an I section on a plate: the faces of the flanges and of the web, without the tips of the flanges and the root radii
+	double weldLengthAround(const SteelSection& s)
+	{
+		return 2 * s.b + 2 * (s.b - s.tw - 2 * s.r) + 2 * (s.h - 2 * s.tf - 2 * s.r);
+	}
 
 	// Utilisation of a member in bending and compression, EN 1993-1-1 6.3.3 with the interaction factors set to 1.0 (safe side)
 	struct MemberCheck
@@ -463,6 +567,21 @@ double DesignResult::utilisation(const std::string& name_begin) const
 		}
 	}
 	return value;
+}
+
+const WeldDesign& DesignResult::weld(const std::string& name) const
+{
+	const auto it = welds.find(name);
+	if (it == welds.end())
+	{
+		throw std::runtime_error("the design has no weld '" + name + "'");
+	}
+	return it->second;
+}
+
+std::string WeldDesign::text() const
+{
+	return type == BEVEL ? fmt("single bevel butt weld with full penetration, fillet weld a = %g mm at the root", throat) : fmt("fillet weld a = %g mm", throat);
 }
 
 DesignResult runStructuralDesign(const HallParams& p)
@@ -915,7 +1034,7 @@ DesignResult runStructuralDesign(const HallParams& p)
 
 	// ---- 3 purlins, gable posts ------------------------------------------------------------------------------------
 	out << "## 3 Purlins and gable posts\n\n";
-	double purlin_M_gravity = 0;
+	double purlin_M_gravity = 0, fly_brace_N = 0, fly_brace_cos = 1;
 	{
 		const double g = (p.loadRoofCovering + p.loadServices + p.loadPhotovoltaics) * purlin_spacing + purlin.mass * GRAVITY;
 		const double g_min = p.loadRoofCovering * purlin_spacing + purlin.mass * GRAVITY;
@@ -943,8 +1062,20 @@ DesignResult runStructuralDesign(const HallParams& p)
 		ctx.check("Roof", fmt("Purlin fixing, two bolts M%d 8.8", p.purlinBolt), fmt("uplift at the rafter %.1f kN, F_t,Rd = 2 x %.1f kN", R_uplift, fixing.tension()), R_uplift / (2 * fixing.tension()));
 		out << fmt("Purlins %s, %s, distance %.1f m, span %.1f m. The pieces run over two bays and lie on the rafters, two bolts M%d 8.8 through the flanges hold them at each rafter. The joints are staggered from line to line, so every second line has a single piece of one bay at each gable.\n\n", p.purlin.c_str(), p.secondaryGrade.c_str(), purlin_spacing, bay, p.purlinBolt);
 		values["purlin.M_Ed"] = purlin_M_gravity;
+
+		// Fly braces hold the bottom flange of the rafter where it is in compression. Local force of 1 % of the force in the flange, as in EN 1993-1-1 5.3.3 (4).
+		// The brace runs from the lug of the rafter, 75 mm beside the web and 215 mm below the axis, to the lug of the purlin 600 mm beside the rafter
+		const double flange_force = std::min(std::abs(values["rafter.M_inner_column"]) / ((rafter.h - rafter.tf) / 1000), rafter.b * rafter.tf * st.fy / GAMMA_M0 / 1000);
+		const double brace_dx = 600 - 75, brace_dy = rafter.h / 2 - 50 + 215;
+		fly_brace_cos = brace_dx / std::hypot(brace_dx, brace_dy);
+		fly_brace_N = flange_force / 100 / fly_brace_cos;
+		const SteelSection& brace = steelSection(p.flyBrace);
+		const Bolt brace_bolt = bolt(12, 800);
+		const double brace_bearing = brace_bolt.bearing(brace.tw, st_secondary.fu, 25, 1e9, 20);
+		ctx.check("Roof", "Fly brace " + p.flyBrace + ", bolt M12 8.8", fmt("force in the flange of the rafter %.0f kN, 1 %% of it across the rafter, N_Ed = %.1f kN in the brace, F_v,Rd = %.1f kN, F_b,Rd = %.1f kN",
+			flange_force, fly_brace_N, brace_bolt.shear(), brace_bearing), fly_brace_N / std::min(brace_bolt.shear(), brace_bearing));
 	}
-	double gable_post_reaction = 0, gable_post_N = 0;
+	double gable_post_reaction = 0, gable_post_N = 0, post_head_H = 0, post_head_tension = 0;
 	{
 		const SteelSection& post = steelSection(p.gablePost);
 		const double spacing = p.gablePostSpacing / 1000;
@@ -972,6 +1103,8 @@ DesignResult runStructuralDesign(const HallParams& p)
 		const double M_head = H_head * e_head;
 		const double F_t = M_head / (p.kneeGauge / 1000) / 2;
 		const double F_v = H_head / 4;
+		post_head_H = H_head;
+		post_head_tension = 2 * F_t;
 		ctx.check("Gable", fmt("Gable post, head: four bolts M%d 10.9", p.bracingBolt), fmt("H_Ed = %.0f kN, lever arm to the wind girder %.0f mm, M_Ed = %.1f kNm, bolt: F_t,Ed = %.0f kN, F_v,Ed = %.0f kN, F_t,Rd = %.0f kN, F_v,Rd = %.0f kN",
 			H_head, e_head * 1000, M_head, F_t, F_v, head.tension(), head.shear()), F_v / head.shear() + F_t / (1.4 * head.tension()));
 		// stiffeners 15 mm on both sides of the web at the bottom flange, bending about the axis of the rafter
@@ -984,6 +1117,7 @@ DesignResult runStructuralDesign(const HallParams& p)
 	// ---- 4 bracing ---------------------------------------------------------------------------------------------------
 	out << "## 4 Bracing\n\n";
 	double strut_force_inner = 0, strut_force_outer = 0, brace_uplift_inner = 0, brace_uplift_outer = 0, brace_shear_inner = 0, brace_shear_outer = 0;
+	double roof_diagonal_N = 0, roof_post_N = 0, wall_diagonal_outer = 0, wall_diagonal_inner = 0;
 	{
 		const Bolt b = bolt(p.bracingBolt, 1000);
 		// wind on the gable. One half of the load of the gable goes into the roof, the other half into the foundations of the posts
@@ -1025,6 +1159,32 @@ DesignResult runStructuralDesign(const HallParams& p)
 		out << fmt("- Wind girders in %d bays, in the plane of the rafter axes, panels up to %.1f m x %.1f m, crossed diagonals %s, only the diagonal in tension is counted, %d bolts M%d 10.9 at each end. Tubes %s between the rafters are the posts of the girders\n", girders, bay, panel, p.roofBracing.c_str(), p.bracingBoltCount, p.bracingBolt, p.roofBracingStrut.c_str());
 		ctx.check("Bracing", "Wind girder diagonal " + p.roofBracing, fmt("N_Ed = %.0f kN, N_Rd = %.0f kN (smallest of yielding, net section with beta = %.2f, bolts in shear %.0f kN each, bearing)", N_diagonal, N_Rd, beta, b.shear()), N_diagonal / N_Rd);
 		(void)e2;
+		roof_diagonal_N = N_diagonal;
+		roof_post_N = V_max;
+
+		// Gusset plates of the diagonals, welded to the webs. The axis of a diagonal goes through the middle of the weld of its gusset, so the weld has no moment.
+		// The force across the web bends the web between the flanges: yield lines along the gusset and along the flanges, fans at the ends of the gusset
+		auto gusset = [&](const std::string& key, const std::string& name, const SteelSection& host, double across, double along)
+		{
+			const double t = p.bracingGusset, l = p.gussetWeld;
+			ctx.addWorst(key, DesignContext::filletRuns("gusset plate of the " + name + " to the web", fmt("%.0f kN across and %.0f kN along the weld", across, along), across * 1000, along * 1000, 2, l,
+				std::min(t, host.tw), std::max(t, host.tw), st_plate));
+			const double m_pl = st.fy * host.tw * host.tw / 4 / GAMMA_M0;	// Nmm/mm
+			const double d = host.h - 2 * host.tf - 2 * host.r;
+			const double P_Rd = m_pl * (4 * PI + 8 * l / d) / 1000;
+			ctx.check("Bracing", "Web of " + host.name + " at the gusset of the " + name, fmt("%.0f kN across the web on a weld of %.0f mm, web %.1f mm, %.0f mm between the root radii, resistance of the yield lines %.0f kN", across, l, host.tw, d, P_Rd), across / P_Rd);
+		};
+		gusset("gusset.roof", "wind girder", rafter, V_max, V_max * panel / bay);
+		{
+			// The middle of the weld lies beside the node of the girder. At a post the force across the rafter and the force of the post are a pair of forces, the rafter
+			// carries their moment about its weak axis, half of it to each side. Beside a column the force goes along the rafter to the head of the column
+			const double e_post = p.gussetOffset(true), e_column = p.roofBracingNodes.front() + p.gussetOffset(false) - outer_column.h / 2 - p.kneePlateThickness;
+			const double M_z = V_max * std::max(e_post / 2, e_column) / 1000;
+			const double M_z_Rd = rafter.Wplz * st.fy / GAMMA_M0 / 1e6;
+			const double frame_utilisation = ctx.result.utilisation("Rafter " + p.rafter);
+			ctx.check("Bracing", "Rafter of a wind girder, bending about the weak axis", fmt("the weld of a gusset is %.0f mm beside a post and %.0f mm in front of the end plate at a column, M_z,Ed = %.0f kNm, M_pl,z,Rd = %.0f kNm, added to the utilisation %.2f of the rafter in the frame",
+				e_post, e_column, M_z, M_z_Rd, frame_utilisation), frame_utilisation + M_z / M_z_Rd);
+		}
 
 		// tubes between the rafters as posts of the wind girder
 		{
@@ -1068,40 +1228,99 @@ DesignResult runStructuralDesign(const HallParams& p)
 			const double uplift = H_bay * h / bay;
 			(outer ? brace_uplift_outer : brace_uplift_inner) = uplift;
 			(outer ? brace_shear_outer : brace_shear_inner) = H_bay;
+			(outer ? wall_diagonal_outer : wall_diagonal_inner) = N;
 			ctx.check("Bracing", std::string("Vertical bracing, row of the ") + (outer ? "outer" : "inner") + " columns, diagonal " + p.wallBracing,
 				fmt("H = %.0f kN per row, %d braced bays, two tiers of %.2f m, N_Ed = %.0f kN, N_Rd = %.0f kN", H, braced, tier, N, wall_N_Rd), N / wall_N_Rd);
+			gusset("gusset.wall", "vertical bracing", outer ? outer_column : inner_column, H_bay, H_bay * tier / bay);
 			if (!outer)
 			{
 				strutCheck("Strut at half height of the braced bays", steelSection(p.wallBracingStrut), H_bay);
-				// column of the braced bay: frame forces and the vertical component of the bracing, with snow as accompanying action
+				// Column of the braced bay: frame forces and the vertical component of the bracing, with snow as accompanying action.
+				// The welds of the gussets lie beside the nodes: below the strut at the head of the column, and beside the strut at half height. The column carries the
+				// horizontal force over this distance by bending about its weak axis (EN 1993-1-1 6.3.3, k_zz = 1 + 1.4 n_z on the safe side)
 				const double N_total = inner_result.N_max + uplift;
 				const MemberCheck mc = checkMember(inner_column, st, N_total, 0, h * 1000, tier * 1000, 0, 1.0);
-				ctx.check("Bracing", "Inner column " + p.innerColumn + " of a braced bay", fmt("N_Ed = %.0f + %.0f = %.0f kN, buckling out of the plane of the frame over %.2f m, chi_z = %.2f", inner_result.N_max, uplift, N_total, tier, mc.chi_z), mc.weak_axis);
+				const double e_top = (p.wallBracingTop + p.gussetOffset(false)) / 1000, e_middle = p.gussetOffset(true) / 1000;
+				const double M_z = H_bay * std::max(e_top * (tier - e_top) / tier, e_middle / 2);
+				const double M_z_Rd = inner_column.Wplz * st.fy / GAMMA_M1 / 1e6;
+				ctx.check("Bracing", "Inner column " + p.innerColumn + " of a braced bay", fmt("N_Ed = %.0f + %.0f = %.0f kN, buckling out of the plane of the frame over %.2f m, chi_z = %.2f; the weld of the gusset is %.0f mm below the strut: M_z,Ed = %.0f kNm, M_z,Rd = %.0f kNm",
+					inner_result.N_max, uplift, N_total, tier, mc.chi_z, e_top * 1000, M_z, M_z_Rd), mc.weak_axis + (1 + 1.4 * mc.weak_axis) * M_z / M_z_Rd);
 			}
 		}
 		out << fmt("- Vertical bracing in %d bays of each row of columns, two tiers of crossed diagonals %s with a strut %s at half height\n", braced, p.wallBracing.c_str(), p.wallBracingStrut.c_str());
-		out << "- The braced bays stand near the middle of the hall, so the structure can expand to both ends when the temperature changes. Struts along the eaves and between the heads of the inner columns carry the forces from the gables to the braced bays\n\n";
+		out << "- The braced bays stand near the middle of the hall, so the structure can expand to both ends when the temperature changes. Struts along the eaves and between the heads of the inner columns carry the forces from the gables to the braced bays\n";
+		out << fmt("- Gusset plates %.0f mm, welded to the webs of rafters and columns on %.0f mm. The axis of a diagonal goes through the middle of the weld of its gusset, so the weld has no moment. This point lies %.0f mm beside the node of the bracing, %.0f mm at a node with a tube: the rafter or column carries the moment of this distance\n\n",
+			p.bracingGusset, p.gussetWeld, p.gussetOffset(false), p.gussetOffset(true));
 		values["bracing.roof_diagonal_N_Ed"] = N_diagonal;
 		values["bracing.strut_inner_N_Ed"] = R_inner;
 	}
 
 	// ---- 5 connections -----------------------------------------------------------------------------------------------
 	out << "## 5 Connections\n\n";
+	const double flange_resistance = rafter.b * rafter.tf * st.fy / GAMMA_M0 / 1000;	// of a flange of the rafter, kN
+	const double flange_weld_length = 2 * rafter.b - rafter.tw - 2 * rafter.r;			// welds of a flange: its outer face, and its inner face beside the root radii
+	// Weld of a flange of the rafter or of a haunch to an end plate, for the force in the flange (kN): fillet welds around the flange if a throat up to the limit is enough,
+	// else a single bevel butt weld. With the fillet weld at its root it is a T-butt joint with full penetration (EN 1993-1-8 4.7.3).
+	// The force can depend on the weld: a bolt row beside the flange is 0.8 times the leg of the weld closer to the weld than to the flange
+	auto flangeWeld = [&](const std::string& joint, const std::string& forces, double plate, const std::function<double(double)>& force)
+	{
+		const double t_max = std::max(rafter.tf, plate);
+		WeldDesign w;
+		w.joint = joint;
+		for (w.throat = minimumThroat(rafter.tf, t_max); w.throat <= FILLET_LIMIT; ++w.throat)
+		{
+			const double F = std::min(force(w.leg()), flange_resistance);
+			w.required = requiredThroat(F * 1000 / flange_weld_length, 0, st);
+			if (w.required <= w.throat)
+			{
+				w.basis = fmt("%s: %.0f kN on %.0f mm of weld", forces.c_str(), F, flange_weld_length);
+				w.utilisation = w.required / w.throat;
+				return w;
+			}
+		}
+		w.type = WeldDesign::BEVEL;
+		w.throat = minimumThroat(rafter.tf, t_max);
+		w.cap = std::ceil(rafter.tf / 4);
+		const double F = std::min(force(w.cap), flange_resistance);
+		w.required = requiredThroat(F * 1000 / flange_weld_length, 0, st);
+		w.basis = fmt("%s: %.0f kN, fillet welds would need a = %.1f mm", forces.c_str(), F, w.required);
+		w.utilisation = F / flange_resistance;
+		return w;
+	};
+	// The bolt rows beside a web can bring it to yield: the welds of the webs get the resistance of the web
+	const double web_resistance = rafter.tw * st.fy / GAMMA_M0;		// N/mm
+	const WeldDesign web_weld = ctx.addWeld("rafter.web", DesignContext::filletWeld("rafter and haunches, web to the end plates", fmt("resistance of the web, %.0f N/mm on two welds", web_resistance),
+		web_resistance / 2, 0, rafter.tw, p.kneePlateThickness, st));
+	// quality of an end plate in the direction of its thickness, for the deepest weld on it (EN 1993-1-10 table 3.2)
+	std::vector<std::string> plate_quality;
+	auto plateQuality = [&](const std::string& key, const std::string& name, double thickness, const std::vector<WeldDesign>& flange_welds)
+	{
+		ThroughThickness worst;
+		double worst_depth = 0;
+		for (const WeldDesign& w : flange_welds)
+		{
+			const bool butt = w.type == WeldDesign::BEVEL;
+			const double weld_depth = butt ? rafter.tf + w.cap + w.leg() : std::max(w.leg(), web_weld.leg());
+			const ThroughThickness t = throughThickness(weld_depth, butt, thickness);
+			if (t.Z >= worst.Z)
+			{
+				worst = t;
+				worst_depth = weld_depth;
+			}
+		}
+		values[key] = worst.quality;
+		plate_quality.push_back(fmt("- %s, %.0f mm: the deepest weld covers %.0f mm of the plate, Z_a = %.0f, Z_b = %.0f, Z_c = %.0f, Z_Ed = %.0f: %s\n", name.c_str(), thickness, worst_depth, worst.Za, worst.Zb, worst.Zc, worst.Z,
+			worst.quality == 0 ? "no requirement" : fmt("quality Z%d of EN 10164", worst.quality).c_str()));
+	};
 	{
 		// Rafter to column: the same connection at the outer columns and on both sides of the inner columns
 		const Bolt b = bolt(p.kneeBolt, 1000);
 		const double depth = rafter.h + p.haunchDepth;		// at the end plate
 		const double z_compression = depth - rafter.tf / 2;	// centre of the haunch flange, measured from the top of the rafter
-		const double weld_flange = 10, weld_web = 6;
-		// row in the extension of the end plate
-		const double m_x = p.kneeRowAboveFlange - 0.8 * weld_flange * std::sqrt(2.0);
 		const double e_x = 45;
 		const double e_plate = (p.kneePlateWidth - p.kneeGauge) / 2;
-		const double leff_x = std::min({ p.kneePlateWidth / 2, 4 * m_x + 1.25 * e_x, e_plate + 2 * m_x + 0.625 * e_x, p.kneeGauge / 2 + 2 * m_x + 0.625 * e_x });
-		std::string mode;
-		const double row_extension = tStubRow(m_x, std::min(e_x, 1.25 * m_x), leff_x, p.kneePlateThickness, st_plate.fy, b, &mode);
 		// rows below the flange of the rafter: end plate
-		const double m_plate = (p.kneeGauge - rafter.tw) / 2 - 0.8 * weld_web * std::sqrt(2.0);
+		const double m_plate = (p.kneeGauge - rafter.tw) / 2 - 0.8 * web_weld.leg();
 		const double leff_plate = std::min(2 * PI * m_plate, 4 * m_plate + 1.25 * e_plate);
 		const double row_plate = tStubRow(m_plate, std::min(e_plate, 1.25 * m_plate), leff_plate, p.kneePlateThickness, st_plate.fy, b);
 		std::vector<double> arms = { z_compression + p.kneeRowAboveFlange };
@@ -1109,6 +1328,45 @@ DesignResult runStructuralDesign(const HallParams& p)
 		{
 			arms.push_back(z_compression - rafter.tf - row);
 		}
+		double sum_arms = 0, sum_squares = 0;
+		for (double arm : arms)
+		{
+			sum_arms += arm;
+			sum_squares += arm * arm;
+		}
+		// flange of the column
+		auto columnRow = [&](const SteelSection& column)
+		{
+			const double m_column = (p.kneeGauge - column.tw) / 2 - 0.8 * column.r;
+			const double e_column = (column.b - p.kneeGauge) / 2;
+			const double leff_column = std::min(2 * PI * m_column, 4 * m_column + 1.25 * e_column);
+			return tStubRow(m_column, std::min({ e_column, e_plate, 1.25 * m_column }), leff_column, column.tf, st.fy, b);
+		};
+		const double row_outer_column = columnRow(outer_column), row_inner_column = columnRow(inner_column);
+
+		// Row in the extension of the end plate: its distance to the flange depends on the weld of the flange
+		std::string mode;
+		auto extensionRow = [&](double leg)
+		{
+			const double m_x = p.kneeRowAboveFlange - 0.8 * leg;
+			const double leff_x = std::min({ p.kneePlateWidth / 2, 4 * m_x + 1.25 * e_x, e_plate + 2 * m_x + 0.625 * e_x, p.kneeGauge / 2 + 2 * m_x + 0.625 * e_x });
+			return tStubRow(m_x, std::min(e_x, 1.25 * m_x), leff_x, p.kneePlateThickness, st_plate.fy, b, &mode);
+		};
+		// The welds carry the forces of the bolt rows at the resistance of the joint (EN 1993-1-8 6.2.3 (4)), with the stronger of the two columns.
+		// The top flange gets the two rows beside it, the rows further down go into the web. The flange of the haunch gets the compression of all rows
+		auto rowResistance = [&](double leg) { return std::min({ extensionRow(leg), row_plate, std::max(row_outer_column, row_inner_column) }); };
+		const WeldDesign flange_weld = ctx.addWeld("knee.flange", flangeWeld("rafter, top flange to the end plate at a column", "tension of the two bolt rows beside the flange at M_j,Rd", p.kneePlateThickness,
+			[&](double leg) { return rowResistance(leg) * (arms[0] + arms[1]) / arms[0]; }));
+		const double row_extension = extensionRow(flange_weld.legOnPlate());
+		const double compression = rowResistance(flange_weld.legOnPlate()) * sum_arms / arms[0];
+		const WeldDesign haunch_flange_weld = ctx.addWeld("knee.haunch_flange", flangeWeld("haunch, flange to the end plate at a column", fmt("compression of the %zu bolt rows at M_j,Rd", arms.size()), p.kneePlateThickness,
+			[&](double) { return compression; }));
+		plateQuality("knee.plate_Z", "End plates at the columns", p.kneePlateThickness, { flange_weld, haunch_flange_weld });
+		// the other welds of the joint
+		ctx.addWeld("knee.inner_flange", DesignContext::filletWeld("rafter, bottom flange to the end plate at a column", "inside the haunch, no design force", 0, 0, rafter.tf, p.kneePlateThickness, st));
+		ctx.addWeld("knee.haunch_seam", DesignContext::filletRuns("haunch at a column, web to the bottom flange of the rafter", fmt("force of the haunch flange %.0f kN, with a peak of 1.5 times the mean value", std::min(compression, flange_resistance)),
+			0, 1.5 * std::min(compression, flange_resistance) * 1000, 2, p.haunchLength, rafter.tw, rafter.tf, st));
+		ctx.addWeld("haunch.tip", DesignContext::filletWeld("haunches, end of the flange to the bottom flange of the rafter", "no design force: the force enters the haunch through the welds of its web", 0, 0, p.haunchNose, rafter.tf, st));
 		out << fmt("### Rafter to column\n\nEnd plate %.0f x %.0f mm with %zu bolt rows M%d 10.9 HV (preloaded) in tension and %zu rows at the haunch flange. Stiffeners in the column at the level of the flanges of rafter and haunch. ",
 			p.kneePlateWidth, p.kneePlateThickness, arms.size(), p.kneeBolt, p.kneeRowsAboveHaunchFlange.size());
 		out << "The forces of the bolt rows are taken proportional to their lever arm, which is on the safe side.\n\n";
@@ -1119,17 +1377,8 @@ DesignResult runStructuralDesign(const HallParams& p)
 			const std::string name = outer ? "Rafter to outer column" : "Rafter to inner column";
 			const double M_Ed = values[outer ? "knee.M_Ed" : "valley.M_Ed"];
 			const double V_Ed = values[outer ? "knee.V_Ed" : "valley.V_Ed"];
-			// flange of the column
-			const double m_column = (p.kneeGauge - column.tw) / 2 - 0.8 * column.r;
-			const double e_column = (column.b - p.kneeGauge) / 2;
-			const double leff_column = std::min(2 * PI * m_column, 4 * m_column + 1.25 * e_column);
-			const double row_column = tStubRow(m_column, std::min({ e_column, e_plate, 1.25 * m_column }), leff_column, column.tf, st.fy, b);
+			const double row_column = outer ? row_outer_column : row_inner_column;
 			const double row_resistance = std::min({ row_extension, row_plate, row_column });
-			double sum_squares = 0;
-			for (double arm : arms)
-			{
-				sum_squares += arm * arm;
-			}
 			const double M_Rd = row_resistance * sum_squares / arms[0] / 1000;
 			out << fmt("- %s %s: resistance of a bolt row (two bolts, F_t,Rd = %.0f kN each): extension of the end plate %.0f kN (%s), end plate below the flange %.0f kN, flange of the column %.0f kN\n",
 				name.c_str(), column.name.c_str(), b.tension(), row_extension, mode.c_str(), row_plate, row_column);
@@ -1145,18 +1394,46 @@ DesignResult runStructuralDesign(const HallParams& p)
 			ctx.check("Connections", name + ", shear", fmt("V_Ed = %.0f kN, %zu bolts at the haunch flange, V_Rd = %.0f kN", V_Ed, 2 * p.kneeRowsAboveHaunchFlange.size(), V_Rd), V_Ed / V_Rd);
 			values[outer ? "knee.M_Rd" : "valley.M_Rd"] = M_Rd;
 		}
+
+		// Stiffeners of the columns. In line with the flange of the haunch: the compression is shared by the web of the column on its effective width (6.2.6.2) and
+		// by the two stiffeners, by their areas. In line with the top flange of the rafter: a stiffener holds one bolt of each of the two rows beside it, the force
+		// of a bolt is shared by the web and the stiffener by their distances. The stiffeners end short of the flanges, so their welds carry these forces
+		const double ts = p.columnStiffenerThickness;
+		for (const SteelSection* column : { &outer_column, &inner_column })
+		{
+			const double edge = column->b / 2 - column->tw / 2 - (column->r + 3);		// welded edge at a flange, beside the snipe at the root radius
+			const double b_eff = rafter.tf + 2 * haunch_flange_weld.legOnPlate() + 5 * (column->tf + column->r) + p.kneePlateThickness + 20;
+			const double pressed = compression * edge * ts / (b_eff * column->tw + 2 * edge * ts);
+			const WeldDesign pressed_weld = DesignContext::filletRuns("stiffeners of the columns to the flanges", fmt("%s: %.0f kN of the compression of the haunch flange", column->name.c_str(), pressed), pressed * 1000, 0, 2, edge, ts, std::max(ts, column->tf), st_plate);
+			const double m_web = (p.kneeGauge - column->tw) / 2 - 0.8 * column->r;
+			const double m_above = p.kneeRowAboveFlange + rafter.tf / 2 - ts / 2 - 0.8 * pressed_weld.leg(), m_below = p.kneeRowsBelowFlange.front() + rafter.tf / 2 - ts / 2 - 0.8 * pressed_weld.leg();
+			const double pulled = rowResistance(flange_weld.legOnPlate()) / 2 * (m_web / (m_web + m_above) + m_web / (m_web + m_below));
+			const double force = std::max(pressed, pulled);
+			ctx.addWorst("column.stiffener_flange", pressed > pulled ? pressed_weld : DesignContext::filletRuns("stiffeners of the columns to the flanges", fmt("%s: %.0f kN of two bolts in tension", column->name.c_str(), pulled),
+				pulled * 1000, 0, 2, edge, ts, std::max(ts, column->tf), st_plate));
+			const double web_edge = column->h - 2 * column->tf - 2 * (column->r + 3) - 2;
+			ctx.addWorst("column.stiffener_web", DesignContext::filletRuns("stiffeners of the columns to the web", fmt("%s: %.0f kN along the weld", column->name.c_str(), force), 0, force * 1000, 2, web_edge, std::min(ts, column->tw), std::max(ts, column->tw), st_plate));
+		}
 	}
 	{
 		// site splices of the rafters and apex joint
 		const Bolt b = bolt(p.spliceBolt, 1000);
-		const double m_plate = (p.spliceGauge - rafter.tw) / 2 - 0.8 * 6 * std::sqrt(2.0);
+		const double m_plate = (p.spliceGauge - rafter.tw) / 2 - 0.8 * web_weld.leg();
 		const double e_plate = (p.splicePlateWidth - p.spliceGauge) / 2;
 		const double leff = std::min(2 * PI * m_plate, 4 * m_plate + 1.25 * e_plate);
 		const double row = tStubRow(m_plate, std::min(e_plate, 1.25 * m_plate), leff, p.splicePlateThickness, st_plate.fy, b);
 		const double edge = p.spliceRowDistance;
-		// row in the extension of the end plate below the bottom flange
-		const double m_x = edge - 0.8 * 8 * std::sqrt(2.0);
-		const double row_outside = tStubRow(m_x, std::min(45.0, 1.25 * m_x), p.splicePlateWidth / 2, p.splicePlateThickness, st_plate.fy, b);
+		// row in the extension of the end plate below the bottom flange: its distance to the flange depends on the weld of the flange
+		auto outsideRow = [&](double leg)
+		{
+			const double m_x = edge - 0.8 * leg;
+			return tStubRow(m_x, std::min(45.0, 1.25 * m_x), p.splicePlateWidth / 2, p.splicePlateThickness, st_plate.fy, b);
+		};
+		// Both flanges get the same weld, for the two bolt rows at the bottom flange at the resistance of the joint: tension in the bottom flange, compression in the top flange
+		const WeldDesign splice_weld = ctx.addWeld("splice.flange", flangeWeld("rafter, flanges to the end plate of a splice", "the two bolt rows at the bottom flange at M_j,Rd", p.splicePlateThickness,
+			[&](double leg) { return row + outsideRow(leg); }));
+		const double row_outside = outsideRow(splice_weld.legOnPlate());
+		plateQuality("splice.plate_Z", "End plates of the splices", p.splicePlateThickness, { splice_weld });
 
 		// splice: hogging is carried by one row below the top flange, sagging by one row above and one row below the bottom flange
 		const double arm_inside = rafter.h - 1.5 * rafter.tf - edge, arm_outside = rafter.h - rafter.tf / 2 + edge;
@@ -1195,7 +1472,32 @@ DesignResult runStructuralDesign(const HallParams& p)
 		ctx.check("Connections", "Apex joint, sagging moment", fmt("M_Ed = %.0f kNm, M_j,Rd = %.0f kNm", M_apex, M_Rd_apex), M_apex / M_Rd_apex);
 		ctx.check("Connections", "Apex joint, hogging moment", fmt("M_Ed = %.0f kNm, M_j,Rd = %.0f kNm", M_apex_hogging, M_Rd_hogging), -M_apex_hogging / M_Rd_hogging);
 		values["apex.M_Ed"] = M_apex;
+
+		// Welds of the apex joint, at the resistance of the joint. The top flange has the compression of the two bottom rows when the moment is sagging.
+		// Of these two rows the lower one pulls at the flange of the haunch, the upper one at the bottom flange of the rafter
+		const WeldDesign apex_top = ctx.addWeld("apex.top_flange", flangeWeld("rafter, top flange to the end plate at the ridge", "compression of the two bottom bolt rows at M_j,Rd", p.splicePlateThickness,
+			[&](double) { return row * (arm_1 + arm_2) / arm_1; }));
+		const WeldDesign apex_haunch = ctx.addWeld("apex.haunch_flange", flangeWeld("haunch at the ridge, flange to the end plate", "tension of the bolt row beside it at M_j,Rd", p.splicePlateThickness, [&](double) { return row; }));
+		const WeldDesign apex_inner = ctx.addWeld("apex.inner_flange", flangeWeld("rafter, bottom flange to the end plate at the ridge", "tension of the bolt row beside it at M_j,Rd", p.splicePlateThickness,
+			[&](double) { return row * arm_2 / arm_1; }));
+		ctx.addWeld("apex.haunch_seam", DesignContext::filletRuns("haunch at the ridge, web to the bottom flange of the rafter", fmt("force of the haunch flange %.0f kN, with a peak of 1.5 times the mean value", row), 0, 1.5 * row * 1000, 2,
+			p.apexHaunchLength, rafter.tw, rafter.tf, st));
+		plateQuality("apex.plate_Z", "End plates at the ridge", p.splicePlateThickness, { apex_top, apex_haunch, apex_inner });
 	}
+
+	// Welds of a shear key to its base plate: the moment of the horizontal force goes into the flanges, the shear force into the web
+	const SteelSection& shear_key = steelSection(p.shearKey);
+	const double shear_key_arm = p.groutThickness + (p.shearKeyLength - p.groutThickness) / 2;		// mm, from the base plate to the middle of the bearing on the concrete
+	auto shearKeyWelds = [&](const std::string& name, double along_web, double across_web, double plate)
+	{
+		const SteelSection& k = shear_key;
+		const double flange_run = k.b + (k.b - k.tw - 2 * k.r);
+		const double n = along_web * 1000 * shear_key_arm / (k.h - k.tf) / flange_run + across_web * 1000 * shear_key_arm / 2 / (2 * k.b * k.b / 6);
+		ctx.addWorst("column.key_flange", DesignContext::filletWeld("shear keys, flanges to the base plate", fmt("%s: H = %.0f kN along the web of the key and %.0f kN across it, lever arm %.0f mm", name.c_str(), along_web, across_web, shear_key_arm),
+			n, across_web * 1000 / (2 * flange_run), k.tf, plate, st));
+		const double web_run = 2 * (k.h - 2 * k.tf - 2 * k.r + PI * k.r);
+		ctx.addWorst("column.key_web", DesignContext::filletWeld("shear keys, web to the base plate", fmt("%s: H = %.0f kN on %.0f mm of weld, with the root radii", name.c_str(), along_web, web_run), 0, along_web * 1000 / web_run, k.tw, plate, st));
+	};
 
 	// ---- 6 column bases and foundations ---------------------------------------------------------------------------
 	out << "\n## 6 Column bases and foundations\n\n";
@@ -1290,6 +1592,11 @@ DesignResult runStructuralDesign(const HallParams& p)
 			const double R_brace = std::min(bearing, bc.outer ? bending_weak : bending_strong);
 			ctx.check("Column bases", "Shear key, " + bc.name, fmt("frame: H_Ed = %.0f kN, H_Rd = %.0f kN; bracing: H_Ed = %.0f kN, H_Rd = %.0f kN (bearing on the concrete %.0f kN, bending of the key %.0f / %.0f kN)",
 				H_max, R_frame, H_brace, R_brace, bearing, bending_strong, bending_weak), H_max / R_frame + H_brace / R_brace);
+			// welds: the column to the base plate all around, for the largest force of the column without contact; the shear key
+			const double weld_length = weldLengthAround(*bc.column), N_weld = std::max(V_max + brace_compression, anchor_tension), H_weld = std::hypot(H_max, H_brace);
+			ctx.addWorst("column.base", DesignContext::filletWeld("columns to the base plate, all around", fmt("%s: N = %.0f kN, H = %.0f kN on %.0f mm of weld", bc.name.c_str(), N_weld, H_weld, weld_length),
+				N_weld * 1000 / weld_length, H_weld * 1000 / weld_length, bc.column->tw, p.basePlateThickness, st));
+			shearKeyWelds(bc.name, bc.outer ? H_max : H_brace, bc.outer ? H_brace : H_max, p.basePlateThickness);
 
 			// reinforcement of the foundation: cantilever from the face of the column, bars at the bottom in both directions
 			const double cantilever = (bc.length - bc.column->h / 1000) / 2;
@@ -1321,8 +1628,83 @@ DesignResult runStructuralDesign(const HallParams& p)
 		}
 	}
 
-	// ---- 7 loading dock ----------------------------------------------------------------------------------------------
-	out << "\n## 7 Loading dock\n\n";
+	// ---- 7 welds ---------------------------------------------------------------------------------------------------
+	out << "\n## 7 Welds\n\n";
+	{
+		// the welds that are not part of a connection above
+		const SteelSection& post = steelSection(p.gablePost);
+		const SteelSection& tube = steelSection(p.roofBracingStrut);
+		const SteelSection& eaves_strut = steelSection(p.eavesStrut);
+		const SteelSection& inner_strut = steelSection(p.innerStrut);
+		// stiffeners of the rafter above a gable post: the two bolts in tension hang on the stiffener beside them
+		ctx.addWeld("rafter.stiffener", DesignContext::filletRuns("stiffeners of the rafter above the gable posts", fmt("tension of two bolts %.0f kN at the bottom flange", post_head_tension), post_head_tension * 1000, 0, 2,
+			rafter.b / 2 - rafter.tw / 2 - (rafter.r + 3), p.rafterStiffener, std::max(p.rafterStiffener, rafter.tf), st_plate));
+		// lugs of the fly braces. On the rafter: two edges of 75 mm, at the web and at the bottom flange. Below the purlin: one edge of 90 mm, the bolt is 50 mm below it
+		ctx.addWeld("rafter.fly_lug", DesignContext::filletRuns("lugs of the fly braces to the rafter", fmt("force of the brace %.1f kN", fly_brace_N), fly_brace_N * 1000, 0, 4, 75, p.lugThickness, rafter.tf, st_secondary));
+		{
+			const double along = fly_brace_N * fly_brace_cos, across = fly_brace_N * std::sqrt(1 - fly_brace_cos * fly_brace_cos), lug = 90, arm = 50;
+			ctx.addWeld("purlin.lug", DesignContext::filletRuns("lugs of the fly braces to the purlins", fmt("%.1f kN along the weld with a lever arm of %.0f mm, %.1f kN across it", along, arm, across),
+				(across + 4 * along * arm / (lug - 6)) * 1000, along * 1000, 2, lug, p.lugThickness, std::max(p.lugThickness, purlin.tf), st_secondary));
+		}
+		// members with end plates: the weld around the section carries the force of the member, without contact
+		const double tube_N = std::max(roof_post_N, brace_shear_inner);
+		ctx.addWeld("tube.end_plate", DesignContext::filletWeld("tubes of the bracing to their end plates, all around", fmt("N = %.0f kN on %.0f mm of weld", tube_N, PI * tube.h), tube_N * 1000 / (PI * tube.h), 0, tube.tw, p.tubeEndPlate, st));
+		ctx.addWeld("strut.eaves", DesignContext::filletWeld("eaves struts to their end plates, all around", fmt("N = %.0f kN on %.0f mm of weld", strut_force_outer, weldLengthAround(eaves_strut)),
+			strut_force_outer * 1000 / weldLengthAround(eaves_strut), 0, eaves_strut.tw, p.strutEndPlate, st));
+		ctx.addWeld("strut.inner", DesignContext::filletWeld("struts between the inner columns to their end plates, all around", fmt("N = %.0f kN on %.0f mm of weld", strut_force_inner, PI * inner_strut.h),
+			strut_force_inner * 1000 / (PI * inner_strut.h), 0, inner_strut.tw, p.strutEndPlate, st));
+		ctx.addWeld("purlin.end_plate", DesignContext::filletWeld("purlins to the end plates at the gables, between the flanges", "no design force: the plate carries the verge angle", 0, 0, purlin.tw, std::max(p.purlinEndPlate, purlin.tf), st_secondary));
+		ctx.addWeld("column.cap", DesignContext::filletWeld("columns to the cap plate, between the flanges", "no design force", 0, 0, std::min(outer_column.tw, inner_column.tw), std::max({ p.columnCapPlate, outer_column.tf, inner_column.tf }), st));
+		// gable posts: the base plate all around, the cap plate between the flanges. Half of the weld of the cap plate carries the two bolts in tension
+		ctx.addWeld("gable_post.base", DesignContext::filletWeld("gable posts to the base plate, all around", fmt("N = %.0f kN, H = %.0f kN on %.0f mm of weld", gable_post_N, post_head_H, weldLengthAround(post)),
+			gable_post_N * 1000 / weldLengthAround(post), post_head_H * 1000 / weldLengthAround(post), post.tw, p.gablePostBasePlate, st));
+		const double cap_weld = weldLengthAround(post) - 2 * post.b;
+		ctx.addWeld("gable_post.cap", DesignContext::filletWeld("gable posts to the cap plate, between the flanges", fmt("tension of two bolts %.0f kN on half of the weld, H = %.0f kN on %.0f mm of weld", post_head_tension, post_head_H, cap_weld),
+			post_head_tension * 1000 / (cap_weld / 2), post_head_H * 1000 / cap_weld, post.tw, std::max(p.gablePostCapPlate, post.tf), st));
+		shearKeyWelds("gable post", post_head_H, 0, p.gablePostBasePlate);
+
+		out << "All welds of the steel structure are made in the workshop, on site the parts are bolted. The welds are designed according to EN 1993-1-8 section 4. The model has each of them as a part of its own, with these dimensions.\n\n";
+		out << fmt("- Fillet welds, directional method (4.5.3.2): a weld with the throat a carries the forces n across and v along its length if sqrt(2 n2 + 3 v2) / a <= f_u / (beta_w gamma_M2). This is %.0f N/mm2 for %s (beta_w = 0.9) and %.0f N/mm2 for %s (beta_w = 0.8), the weaker of the two parts decides\n",
+			weldStrength(st), p.steelGrade.c_str(), weldStrength(st_secondary), p.secondaryGrade.c_str());
+		out << "- Throat in whole millimetres, at least 3 mm (4.5.2) and at least sqrt(t_max) - 0.5 mm for the thicker part, at most 0.7 t_min of the thinner part. A weld that ends on a part counts with its length less twice its throat (4.5.1)\n";
+		out << "- The welds of the end plates carry the forces of the bolt rows at the resistance of the joint, not only the forces of the frame (6.2.3 (4)). A flange gets the rows beside it, the rows further inside go into the web, whose welds have the resistance of the web. No force is given to contact between the parts\n";
+		out << fmt("- Flange on an end plate: fillet welds around the flange if a throat up to %.0f mm is enough. A flange that needs more gets a bevel of %.0f degrees from its outer face, with a root face of %.0f mm (EN ISO 9692-1), and a single bevel butt weld. "
+			"A fillet weld on the plate covers it, a fillet weld on the inner side closes the root. Together they are a T-butt joint with full penetration (4.7.3), which has the resistance of the flange (4.7.1)\n", FILLET_LIMIT, WeldDesign::BEVEL_ANGLE, WeldDesign::ROOT_FACE);
+		out << "- The haunches are cut from the section of the rafter: web and flange of a haunch are one piece, without a weld\n";
+		out << "- Welding process 135 (metal active gas), filler metal G 42 4 M21 3Si1 (EN ISO 14341-A), quality level C of EN ISO 5817, inspection as EN 1090-2 requires for the execution class EXC2\n\n";
+
+		out << "| Weld | Type | Design forces | Throat needed | Utilisation |\n|---|---|---|---|---|\n";
+		double largest_fillet = 0;
+		for (const std::string& key : ctx.weld_order)
+		{
+			const WeldDesign& w = ctx.result.welds.at(key);
+			const bool butt = w.type == WeldDesign::BEVEL;
+			const std::string type = butt ? fmt("single bevel butt weld, covered by a fillet weld with a leg of %.0f mm, fillet weld a = %.0f mm at the root", w.cap, w.throat) : fmt("fillet welds a = %.0f mm", w.throat);
+			const std::string needed = butt ? "full penetration" : w.required > 0 ? fmt("%.1f mm", w.required) : "-";
+			const std::string utilisation = w.utilisation > 0 ? fmt("%.2f", w.utilisation) : "-";
+			out << "| " << static_cast<char>(std::toupper(static_cast<unsigned char>(w.joint[0]))) << w.joint.substr(1) << " | " << type << " | " << w.basis << " | " << needed << " | " << utilisation << " |\n";
+			if (w.utilisation > 0)
+			{
+				ctx.check("Welds", "Weld: " + w.joint, w.basis + (butt ? ", full penetration: resistance of the flange" : fmt(", a = %.0f mm, needed %.1f mm", w.throat, w.required)), w.utilisation);
+			}
+			if (!butt)
+			{
+				largest_fillet = std::max(largest_fillet, w.throat);
+			}
+		}
+		// plates and flanges under tension in the direction of their thickness
+		const ThroughThickness other = throughThickness(largest_fillet * std::sqrt(2.0), false, std::max(p.kneePlateThickness, p.basePlateThickness));
+		out << "\nTension in the direction of the thickness (EN 1993-1-10 section 3, Z_Ed = Z_a + Z_b + Z_c, the parts can shrink freely and are not preheated):\n\n";
+		for (const std::string& line : plate_quality)
+		{
+			out << line;
+		}
+		out << fmt("- All other plates and flanges carry fillet welds up to a = %.0f mm and are up to %.0f mm thick: Z_Ed <= %.0f, %s\n", largest_fillet, std::max(p.kneePlateThickness, p.basePlateThickness), other.Z,
+			other.quality == 0 ? "no requirement" : fmt("quality Z%d", other.quality).c_str());
+	}
+
+	// ---- 8 loading dock ----------------------------------------------------------------------------------------------
+	out << "\n## 8 Loading dock\n\n";
 	{
 		const double phi = p.soilFriction * PI / 180, Ka = std::pow(std::tan(PI / 4 - phi / 2), 2), gamma_soil = 19, q = p.floorLoad;
 		const double stem = p.dockWallThickness / 1000, toe = p.dockBaseToe / 1000, heel = p.dockBaseHeel / 1000, tb = p.dockBaseThickness / 1000;
@@ -1409,8 +1791,8 @@ DesignResult runStructuralDesign(const HallParams& p)
 		ctx.check("Loading dock", footing + ", position of the resultant", e_detail, worst_e / (fl / 3));
 	}
 
-	// ---- 8 roof drainage ---------------------------------------------------------------------------------------------
-	out << "\n## 8 Roof drainage\n\n";
+	// ---- 9 roof drainage ---------------------------------------------------------------------------------------------
+	out << "\n## 9 Roof drainage\n\n";
 	{
 		// capacity of a downpipe that is filled to a third: EN 12056-3, formula of Wyly and Eaton, roughness 0.25 mm
 		auto downpipe = [](double diameter) { return 2.5e-4 * std::pow(0.25, -0.167) * std::pow(diameter, 2.667) * std::pow(0.33, 1.667); };
@@ -1426,8 +1808,8 @@ DesignResult runStructuralDesign(const HallParams& p)
 		ctx.check("Roof drainage", "Offices: two outlets with downpipes DN100", fmt("%.1f l/s each, capacity %.1f l/s", Q_office / 2, downpipe(100)), Q_office / 2 / downpipe(100));
 	}
 
-	// ---- 9 offices ---------------------------------------------------------------------------------------------------
-	out << "\n## 9 Offices\n\n";
+	// ---- 10 offices --------------------------------------------------------------------------------------------------
+	out << "\n## 10 Offices\n\n";
 	{
 		const double fck = 30, fcd = 0.85 * fck / 1.5, fyd = 435;
 		const double h = p.officeSlab / 1000, w = p.officeWall / 1000, storey = p.officeStoreyHeight / 1000, corridor = (p.officeCorridor + p.officeWall) / 1000;
@@ -1474,7 +1856,7 @@ DesignResult runStructuralDesign(const HallParams& p)
 	}
 
 	// ---- summary -----------------------------------------------------------------------------------------------------
-	out << "\n## 10 Checks\n\n";
+	out << "\n## 11 Checks\n\n";
 	std::string group;
 	for (const DesignCheck& c : ctx.result.checks)
 	{
@@ -1486,7 +1868,7 @@ DesignResult runStructuralDesign(const HallParams& p)
 		out << "| " << c.name << " | " << c.detail << " | " << fmt("%.2f", c.utilisation) << (c.utilisation > 1.0 ? " **not fulfilled**" : "") << " |\n";
 	}
 	out << fmt("\nHighest utilisation: %.2f\n\n", ctx.result.maxUtilisation);
-	out << "## 11 Not part of this design\n\n";
+	out << "## 12 Not part of this design\n\n";
 	out << "- Fire design. The hall is assumed to have sprinklers and smoke vents, so that unprotected steel is allowed by the German guideline for industrial buildings\n";
 	out << "- Roof sheeting, sandwich panels and their fixings: by the manufacturers' tables and approvals\n";
 	out << "- Floor slab on the ground: by the loads of the storage racks and trucks of the user\n";
@@ -1495,6 +1877,8 @@ DesignResult runStructuralDesign(const HallParams& p)
 	out << "- Reinforcement: the model shows the bottom reinforcement of the pad foundations only. The reinforcement drawings of all concrete parts follow from the detailed design\n";
 	out << "- Offices: the raft as a slab on elastic ground, the bracing, and the building physics\n";
 	out << "- Building services, sprinklers, and the drainage below the ground\n";
+	out << "- Welding procedure specifications and the sequence of welding: by the fabricator, according to EN 1090-2\n";
+	out << "- The heads of the columns for the forces of the wind girders, which enter beside the axis of the column: with the detailed design of the connections\n";
 
 	ctx.result.report = out.str();
 	(void)strut_force_inner;

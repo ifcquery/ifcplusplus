@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,7 @@ struct HallParams
 	// gives the connection its lever arm. The inner columns have such a connection on both sides
 	double haunchLength = 2500;			// along the rafter, from the face of the column
 	double haunchDepth = 500;			// additional depth at the end plate
+	double haunchNose = 6;				// the flange of a haunch ends on the rafter with a face of this depth, for a fillet weld
 	int kneeBolt = 27;					// M27 10.9 HV
 	double kneePlateThickness = 30;
 	double kneePlateWidth = 250;
@@ -92,6 +94,31 @@ struct HallParams
 	int bracingBolt = 20;				// M20 10.9
 	int bracingBoltCount = 3;
 	double bracingGusset = 12;			// thickness of the gusset plates
+	double gussetEdge = 40;				// distance of the first and last bolt from the ends of gusset and angle
+	double gussetPitch = 80;			// distance of the bolts
+	double gussetHalfWidth = 55;		// of the gusset, on both sides of the bolt line
+	double gussetWeld = 260;			// length of the weld of a gusset plate to the web of a rafter or column
+	double gussetClear = 20;			// the weld begins this far from the node of the bracing
+	double gussetClearPost = 110;		// the same at a node with a tube: the weld begins beside the end plate of the tube
+	double wallBracingBottom = 300;		// level of the lowest nodes of the vertical bracing
+	double wallBracingTop = 150;		// the highest nodes are this far below the struts between the heads of the columns
+	// The axis of a diagonal goes through the middle of the weld of its gusset, so the weld carries the force of the diagonal without a moment.
+	// This point lies beside the node of the bracing, the rafter or column carries the moment of this distance
+	double gussetOffset(bool at_post) const { return (at_post ? gussetClearPost : gussetClear) + gussetWeld / 2; }
+	// Distances along the diagonal, from the middle of the weld. 'along' and 'across' are the parts of the direction of the diagonal along the weld and away from the web
+	struct Gusset
+	{
+		double angleStart = 0;			// where the angle begins
+		double farEnd = 0;				// end of the gusset
+	};
+	Gusset gusset(double along, double across, double web) const
+	{
+		Gusset g;
+		// the corner of the angle is 20 mm clear of the web
+		g.angleStart = std::ceil(((web / 2 + 20 + gussetHalfWidth * along) / across + 10) / 10 - 1e-9) * 10;
+		g.farEnd = g.angleStart + gussetEdge + gussetPitch * (bracingBoltCount - 1) + gussetEdge;
+		return g;
+	}
 	std::vector<int> roofBracingBays = { 0, 6, 13, 19 };	// index of the bay, 0 = between axis 1 and 2
 	std::vector<int> wallBracingBays = { 6, 13 };
 	std::string flyBrace = "L50x5";		// restraint of the bottom flange of the rafter
@@ -100,7 +127,15 @@ struct HallParams
 	std::vector<double> gablePostPositions = { 6000, 12000, 18000, 28800, 33600 };	// in each half of the gable, measured from the outer column row
 	double gablePostSpacing = 6000;		// largest distance of the posts, for the loads
 	double gablePostCapPlate = 20;
+	double gablePostBasePlate = 20;
 	int strutBolt = 20;					// four M20 10.9 through the end plates of the struts and the web of the column
+	// thickness of the smaller plates
+	double columnCapPlate = 15;
+	double rafterStiffener = 15;		// above the gable posts
+	double strutEndPlate = 15;
+	double tubeEndPlate = 12;			// tubes of the bracing
+	double purlinEndPlate = 8;
+	double lugThickness = 8;			// lugs of the fly braces
 
 	// ---- loads (characteristic values, kN/m2) -------------------------------------------------------------------
 	double loadRoofCovering = 0.40;		// trapezoidal sheeting 0.10, vapour barrier 0.01, mineral wool 180 mm 0.27, membrane 0.02
