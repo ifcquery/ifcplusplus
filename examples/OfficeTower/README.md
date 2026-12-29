@@ -74,7 +74,7 @@ The files that describe the building use the authoring layer of IFC++, [Author.h
 |---|---|
 | [Tower.h](src/Tower.h) | levels, grid, sections, and what the other files share |
 | [Design.cpp](src/Design.cpp) | preliminary design, writes the design report |
-| [Shared](../Shared) | what [GlassTower](../GlassTower) needs too: styles and materials, steel connections, furniture, plants, partitions, doors, stairs, lifts, paving, and the network of ducts and pipes |
+| [Shared](../Shared) | what [GlassShards](../GlassShards) needs too: styles and materials, steel connections, furniture, plants, partitions, doors, stairs, lifts, paving, and the network of ducts and pipes |
 | [Structure.cpp](src/Structure.cpp), [Cores.cpp](src/Cores.cpp) | steel frame, slabs, basement, cores, stairs, lifts |
 | [Facade.cpp](src/Facade.cpp) | facade units, lobby facade, canopy |
 | [FitOut.cpp](src/FitOut.cpp), [PublicFloors.cpp](src/PublicFloors.cpp) | rooms, partitions, ceilings, lobby, conference centre |

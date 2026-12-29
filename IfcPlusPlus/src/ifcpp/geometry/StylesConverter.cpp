@@ -136,6 +136,33 @@ namespace
 		return std::max(0.0, std::min(transparency, 1.0));
 	}
 
+	/// Returns null if there is no embedded image of the surface colour
+	shared_ptr<IfcBlobTexture> getColourTexture(const IfcSurfaceStyle& surfaceStyle)
+	{
+		for (const shared_ptr<IfcSurfaceStyleElementSelect>& element : surfaceStyle.m_Styles)
+		{
+			const IfcSurfaceStyleWithTextures* styleWithTextures = fastDynamicCast<IfcSurfaceStyleWithTextures>(element.get());
+			if (!styleWithTextures)
+			{
+				continue;
+			}
+			for (const shared_ptr<IfcSurfaceTexture>& texture : styleWithTextures->m_Textures)
+			{
+				const shared_ptr<IfcBlobTexture> blobTexture = fastDynamicPointerCast<IfcBlobTexture>(texture);
+				if (!blobTexture || blobTexture->m_TextureTransform)
+				{
+					continue;	// not supported
+				}
+				const char* const otherModes[] = { "AMBIENT", "NORMAL", "EMISSIVE", "METALLICROUGHNESS", "OCCLUSION", "SHININESS", "SPECULAR" };
+				if (!blobTexture->m_Mode || std::find(std::begin(otherModes), std::end(otherModes), blobTexture->m_Mode->m_value) == std::end(otherModes))
+				{
+					return blobTexture;
+				}
+			}
+		}
+		return shared_ptr<IfcBlobTexture>();
+	}
+
 	shared_ptr<StyleData> convertIfcSurfaceStyle(const IfcSurfaceStyle& surfaceStyle)
 	{
 		// TYPE IfcSurfaceStyleElementSelect = SELECT (IfcExternallyDefinedSurfaceStyle, IfcSurfaceStyleLighting, IfcSurfaceStyleRefraction, IfcSurfaceStyleShading, IfcSurfaceStyleWithTextures);
@@ -164,6 +191,7 @@ namespace
 				}
 				styleData->m_reflectance_method = rendering->m_ReflectanceMethod;
 			}
+			styleData->m_texture = getColourTexture(surfaceStyle);
 			return styleData;
 		}
 		return shared_ptr<StyleData>();
@@ -294,6 +322,26 @@ namespace
 		colour = vec4(static_cast<float>(rgb[0]), static_cast<float>(rgb[1]), static_cast<float>(rgb[2]), colourMap.m_Opacity ? static_cast<float>(colourMap.m_Opacity->m_value) : 1.f);
 		return true;
 	}
+}
+
+std::vector<uint8_t> StylesConverter::getImageFile(const IfcBlobTexture& texture)
+{
+	// the first digit is the number of unused bits
+	std::vector<uint8_t> file;
+	const std::string code = texture.m_RasterCode ? texture.m_RasterCode->m_value : "";
+	const auto getDigit = [](char digit) { return digit >= '0' && digit <= '9' ? digit - '0' : digit >= 'A' && digit <= 'F' ? digit - 'A' + 10 : digit >= 'a' && digit <= 'f' ? digit - 'a' + 10 : -1; };
+	file.reserve(code.size() / 2);
+	for (size_t ii = 1; ii + 1 < code.size(); ii += 2)
+	{
+		const int high = getDigit(code[ii]);
+		const int low = getDigit(code[ii + 1]);
+		if (high < 0 || low < 0)
+		{
+			return std::vector<uint8_t>();
+		}
+		file.push_back(static_cast<uint8_t>(high * 16 + low));
+	}
+	return file;
 }
 
 void StylesConverter::clearStylesCache()

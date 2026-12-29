@@ -17,6 +17,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <numeric>
 
@@ -407,4 +408,77 @@ void MeshOps::createRenderMesh(const MeshSet3& meshset, RenderMesh& renderMesh, 
 			renderMesh.edges.insert(renderMesh.edges.end(), { getCornerVertex(edge), getCornerVertex(*edge.next) });
 		}
 	});
+}
+
+std::vector<float> MeshOps::getTextureCoordinates(const MeshSet3& meshset, const std::vector<TextureCorner>& corners)
+{
+	std::vector<float> coordinates;
+	coordinates.reserve(corners.size() * 2);
+	for (const Mesh3* mesh : meshset.meshes)
+	{
+		for (const Face3* face : mesh->faces)
+		{
+			if (face->nEdges() != 3)
+			{
+				return std::vector<float>();
+			}
+			// The number of an edge is the position of its corner in the face set, also after copies and transformations. If the mesh was mirrored, the edge begins at another corner of the triangle
+			const Edge3* const edges[3] = { face->edge, face->edge->next, face->edge->prev };	// same order as in FaceTriangulator
+			for (const Edge3* edge : edges)
+			{
+				const uint32_t vertex = static_cast<uint32_t>(meshset.vertexIndex(edge->vert));
+				const auto it = std::find_if(std::begin(edges), std::end(edges), [&](const Edge3* other)
+				{
+					const size_t index = meshset.edgeIndex(other);
+					return index < corners.size() && corners[index].m_vertex == vertex;
+				});
+				if (it == std::end(edges))
+				{
+					return std::vector<float>();
+				}
+				const TextureCorner& corner = corners[meshset.edgeIndex(*it)];
+				coordinates.insert(coordinates.end(), { corner.m_u, corner.m_v });
+			}
+		}
+	}
+	return coordinates;
+}
+
+void MeshOps::splitVertices(RenderMesh& renderMesh, std::vector<float>& textureCoordinates)
+{
+	// All copies of a vertex are a list: nextCopies is the next one, or NO_COPY
+	constexpr uint32_t NOT_USED = 0xFFFFFFFF;
+	constexpr uint32_t NO_COPY = 0xFFFFFFFE;
+	std::vector<uint32_t> nextCopies(renderMesh.points.size() / 3, NOT_USED);
+	std::vector<float> vertexCoordinates(nextCopies.size() * 2, 0.f);
+	for (size_t ii = 0; ii < renderMesh.triangles.size(); ++ii)
+	{
+		const float u = textureCoordinates[ii * 2];
+		const float v = textureCoordinates[ii * 2 + 1];
+		uint32_t& vertex = renderMesh.triangles[ii];
+		while (nextCopies[vertex] != NOT_USED && (vertexCoordinates[vertex * 2] != u || vertexCoordinates[vertex * 2 + 1] != v))
+		{
+			if (nextCopies[vertex] == NO_COPY)
+			{
+				nextCopies[vertex] = static_cast<uint32_t>(nextCopies.size());
+				nextCopies.push_back(NOT_USED);
+				vertexCoordinates.resize(nextCopies.size() * 2, 0.f);
+				for (size_t axis = 0; axis < 3; ++axis)
+				{
+					const float point = renderMesh.points[vertex * 3 + axis];
+					const float normal = renderMesh.normals[vertex * 3 + axis];
+					renderMesh.points.push_back(point);
+					renderMesh.normals.push_back(normal);
+				}
+			}
+			vertex = nextCopies[vertex];
+		}
+		if (nextCopies[vertex] == NOT_USED)
+		{
+			nextCopies[vertex] = NO_COPY;
+			vertexCoordinates[vertex * 2] = u;
+			vertexCoordinates[vertex * 2 + 1] = v;
+		}
+	}
+	textureCoordinates = std::move(vertexCoordinates);
 }

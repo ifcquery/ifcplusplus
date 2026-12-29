@@ -50,6 +50,14 @@ public:
 	int							m_placement_tag = -1;
 };
 
+/// Position of a texture at the corner of a triangle. The width and the height of the image are 1, and (0, 0) is its lower left corner
+struct TextureCorner
+{
+	uint32_t m_vertex;		// index in MeshSet::vertex_storage
+	float m_u;
+	float m_v;
+};
+
 class StyleData
 {
 public:
@@ -67,6 +75,8 @@ public:
 	double m_specular_roughness = 0.0;
 	shared_ptr<IFC4X3::IfcReflectanceMethodEnum> m_reflectance_method;	// for example METAL or GLASS. Null if the style is no IfcSurfaceStyleRendering
 	shared_ptr<IFC4X3::IfcTextStyle> m_text_style;
+	shared_ptr<IFC4X3::IfcBlobTexture> m_texture;							// null if there is no image of the surface colour, see StylesConverter::getImageFile
+	shared_ptr<const std::vector<TextureCorner> > m_texture_corners;		// three for each triangle of the mesh set, see MeshOps::getTextureCoordinates. Only the style of a face set with texture coordinates has them
 	GeometryTypeEnum m_apply_to_geometry_type = GEOM_TYPE_UNDEFINED;
 };
 

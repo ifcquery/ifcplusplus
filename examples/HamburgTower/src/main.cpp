@@ -114,6 +114,7 @@ namespace
 		}
 
 		const size_t clashes = author.checkClashes(std::cout, 2);
+		useMeshTexture(t);
 		author.writeQuantities(path.substr(0, path.rfind('.')) + "_quantities.csv");
 		if (!author.write(path, std::cout))
 		{

@@ -26,7 +26,7 @@ namespace
 	// new open channel of the Pleissemuehlgraben along the Goerdelerring, 10 m wide, as decided by the city in 2018. The exact line is an assumption
 	const std::vector<Pt> PLEISSEMUEHLGRABEN = { { 53.2, -63.6 }, { 71.0, -27.5 }, { 88.1, 7.3 }, { 91.0, 15.5 }, { 81.5, 18.5 }, { 79.1, 11.7 }, { 62.0, -23.1 }, { 44.2, -59.2 } };
 
-	// The following outlines are in m, in the coordinates of the building GlassTower.
+	// The following outlines are in m. Their origin is moved by 'shift' to the one of the building.
 	// The block between the streets, up to the kerbs: from the crossing along the Ranstaedter Steinweg and back along the Goerdelerring
 	const std::vector<Pt> KERB_NORTH = { { -24.5, 39.0 }, { -28.5, 32.0 }, { -28.5, 25.0 }, { -25.0, 18.0 }, { -18.0, 11.5 }, { 2.0, -3.5 }, { 11.3, -9.0 }, { 19.3, -11.7 }, { 35.0, -17.7 }, { 41.9, -20.4 } };
 	const std::vector<Pt> KERB_EAST = { { 130.0, -47.5 }, { 176.0, -61.5 }, { 186.0, -20.0 }, { 186.0, 70.0 }, { 118.4, 108.0 }, { 92.0, 106.0 } };

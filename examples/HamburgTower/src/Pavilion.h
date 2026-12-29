@@ -18,6 +18,8 @@ Pt shellPoint(double azimuth, double depth);
 double shellLevel(double depth, double layer);		// of the roof. Layer 0 is the outer side and 1 the inner side
 inline double shellLevel(const Pt& p, double layer) { return shellLevel(shellDepth(p), layer); }
 Pt shellRoom(double depth);							// lowest and highest level of the room inside of the shell
+std::vector<Pt> shellProfile();						// depth and level of the outer side, from the floor around the nose to the highest point
+Mesh shellSkin(double thickness);					// see Skin.cpp
 
 const std::vector<Pt>& shellOutline();				// from the southern tip along the terrace, around the end in the north, and along the west side to the nose. The restaurant is on the left side
 const std::vector<Pt>& glassLine();					// outer face of the glass, in the same direction

@@ -6,7 +6,7 @@
 
 #include <ifcpp/authoring/Author.h>
 
-// What the example buildings OfficeTower and GlassTower have in common. Coordinates in mm.
+// What the example buildings OfficeTower and GlassShards have in common. Coordinates in mm.
 
 using namespace ifcpp;
 

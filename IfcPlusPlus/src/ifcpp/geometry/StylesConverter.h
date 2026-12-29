@@ -18,6 +18,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <map>
 #include <shared_mutex>
 #include <unordered_map>
@@ -29,6 +30,7 @@ class StyleData;
 
 namespace IFC4X3
 {
+	class IfcBlobTexture;
 	class IfcElement;
 	class IfcMaterial;
 	class IfcObjectDefinition;
@@ -62,6 +64,9 @@ public:
 	void convertPropertyStyle(const shared_ptr<IFC4X3::IfcProduct>& product, std::vector<shared_ptr<StyleData> >& styles);
 
 	void clearStylesCache();
+
+	/// Content of the image file, for example a PNG file. It is empty if the texture is not valid
+	static std::vector<uint8_t> getImageFile(const IFC4X3::IfcBlobTexture& texture);
 
 private:
 	void convertIfcMaterial(const IFC4X3::IfcMaterial& material, std::vector<shared_ptr<StyleData> >& styles);

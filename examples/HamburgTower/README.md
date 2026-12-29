@@ -23,6 +23,8 @@ The model is in this folder: [HamburgTower.ifcZIP](HamburgTower.ifcZIP)
 | Spiral stair between the hull and the lattice | Lattice, lift shaft and entrance, the hull is hidden |
 | ![Restaurant](HamburgTower_restaurant.jpg) | ![Bar](HamburgTower_bar.jpg) |
 | Restaurant, kitchen and bar, cut below the roof | Bar |
+| ![Restaurant from the north](HamburgTower_north.jpg) | ![Restaurant from the west](HamburgTower_west.jpg) |
+| Between the tower and the restaurant, from the north | Shell of the restaurant from the west, with the glass of the basement |
 
 The light, the sky and the land around the hill are added to the pictures.
 
@@ -32,18 +34,27 @@ The light, the sky and the land around the hill are added to the pictures.
 - The hull is a translucent mesh of stainless steel wires. It hangs from a rim outside of the stair and is tensioned down to the stair one turn below, so it gets its concave shape. The rim goes up in one continuous curve, also beside the landings of the stair
 - 8 columns on a circle of 6 m with diagonals between them, nodes with their plates and bolts, struts to the outer stringer of the stair, and the frame of the lift shaft with two lifts in the middle
 - The landfill still settles. The columns stand on a steel ring with 12 hydraulic jacks that level the tower
-- The restaurant is convex, in contrast to the tower: a shell of insulated panels with standing seams on welded ribs, a curved glass facade towards the terrace, and a basement that opens to the west. The restaurant, the bar, the lounge, the kitchen and the rooms in the basement are furnished as in the ground plan
+- The restaurant is convex, in contrast to the tower. Its shell has a smooth skin of polished stainless steel without visible joints, on insulation and welded ribs, with larch boards inside. At the opening in the north the edges of the roof and of the floor join the shell in one band, and the floor seems to float above the ground
+- The facade is curved glass without frames, stiffened by fins of glass. In the north, panes with a white and a light green print alternate with clear ones. The basement opens to the west. The restaurant, the bar, the lounge, the kitchen and the rooms in the basement are furnished as in the ground plan
 - A timber terrace joins both buildings. Around it are the top of the hill with its paths, landscape steps, a ramp, and the yard for deliveries
 
 | | |
 |---|---|
-| Products | 9,481 |
-| Different parts | 1,958 |
+| Products | 9,405 |
+| Different parts | 1,885 |
 | Bolts and anchors | 3,004 |
 | Steel | 130 t |
 | Concrete | 345 m³ |
-| Entities in the file | 122,411 |
+| Entities in the file | 120,305 |
 | File size | 15 MB |
+
+### Wire mesh of the hull
+
+![The woven mesh of the hull from a distance of about one meter, with the lattice behind it](HamburgTower_mesh.jpg)
+
+The weave of the hull is a texture that is embedded in the file: wires of 1.7 mm every 6 mm, in their real size, about half of the area is open.
+It is an `IfcBlobTexture`, and an `IfcIndexedTriangleTextureMap` for each panel puts it on the curved surface.
+Programs that do not support the textures of IFC show the hull as a glossy metal that is partly transparent.
 
 ## Sources
 
@@ -51,7 +62,7 @@ The dimensions are taken from the drawings 1:200, 1:50 and 1:10, the structural 
 What the draft leaves open is added in a simple way, so that the model is complete:
 
 - Tower: cross beams of the stair, supports of the first flight, parts of the lifts
-- Restaurant: layers of the shell, partitions of the basement, footings, foundation and retaining walls, types of the furniture, equipment of the kitchen
+- Restaurant: layers of the shell, prints of the glass, partitions of the basement, footings, foundation and retaining walls, types of the furniture, equipment of the kitchen
 - Hill: levels between the paths, a third step from the terrace to the meadow. The path falls evenly from the end of the ramp, and the yard is at the level of the basement floor
 
 This model has no structural analysis of its own.
@@ -62,7 +73,7 @@ The position is measured in the site plan of the authors, which fits to the city
 After the model is assembled, a clash check looks for elements that occupy the same space, with the exact meshes of all elements. The program returns an error if it finds one.
 Intended overlaps are bolts in rolled sections, steel that is cast into concrete, and paths, kerbs, lights and benches in the ground.
 
-Not modelled: welds, reinforcement, the single wires of the hull, pipes, ducts and cables.
+Not modelled: welds, reinforcement, pipes, ducts and cables. The single wires of the hull are only in the texture.
 
 ## How the model is written
 
@@ -74,9 +85,9 @@ Curved shapes are closed meshes. [Shapes.h](src/Shapes.h) adds what they need: s
 | [Tower.h](src/Tower.h), [Tower.cpp](src/Tower.cpp) | dimensions of the tower, and the curves of the stair and the hull as functions of the angle that a visitor has walked |
 | [Structure.cpp](src/Structure.cpp) | foundation with the levelling ring, lattice, lift shaft, struts |
 | [Stair.cpp](src/Stair.cpp) | spiral stair with stringers, treads, railings and lights |
-| [Hull.cpp](src/Hull.cpp) | wire mesh with its rim, brackets and rods |
+| [Hull.cpp](src/Hull.cpp), [Texture.cpp](src/Texture.cpp) | wire mesh with its rim, brackets and rods, and its texture |
 | [Platform.cpp](src/Platform.cpp), [Entrance.cpp](src/Entrance.cpp) | viewing platform, entrance, lifts |
-| [Pavilion.cpp](src/Pavilion.cpp), [FitOut.cpp](src/FitOut.cpp) | restaurant with its shell, facade and basement, and its furniture |
+| [Pavilion.cpp](src/Pavilion.cpp), [Skin.cpp](src/Skin.cpp), [FitOut.cpp](src/FitOut.cpp) | restaurant with its shell, facade and basement, the smooth skin of the shell, and the furniture |
 | [Site.cpp](src/Site.cpp) | terrace and hill |
 | [Materials.cpp](src/Materials.cpp) | styles and materials |
 

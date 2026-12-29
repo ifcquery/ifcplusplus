@@ -7,7 +7,7 @@ It is an example of acute angles, of joints to existing buildings, and of a faca
 ![The three shards from the crossing at dusk](GlassShards.jpg)
 
 **This is a design study of our own. It is not a project of the City of Leipzig or of an investor, and not based on a design by others.**
-It stands on the same plot as [GlassTower](../GlassTower), which is another answer to the same place.
+It follows what the city has published about the place, see [The place](#the-place).
 
 ```
 GlassShards [GlassShards.ifc]
@@ -56,7 +56,12 @@ All pictures are drawn from the meshes that IFC++ creates from the file. The lig
 
 ## The place
 
-What the city has published about the plot is listed on the page of [GlassTower](../GlassTower/README.md#the-place): a building of about 100 m, an open river of 10 m along the Goerdelerring, and the row of trees that stays. This model follows the same points.
+| The city | The model |
+|---|---|
+| Development plan no. 366 "Spitze Goerdelerring / Ranstädter Steinweg" was started in 2011 for a building of about 100 m. According to press reports it has been on hold since 2014 | The middle shard ends at 100.0 m above the ground floor |
+| A paper of the city of 2019 calls 90 m to 100 m uncontested at this place | The sharp edges point to the crossing and the old town |
+| The council decided in 2018 to open the Pleißemühlgraben, a covered river, along the Goerdelerring: 10 m wide, not before 2032 | The river is open, with a stepped bank. The old channel below the building is assumed to be removed |
+| The row of trees at the Goerdelerring stays, with a bridge near the neighbour and a path at the water | Modelled like this |
 
 The model has its position in the file, with `IfcProjectedCRS` (EPSG:25833) and `IfcMapConversion`. The building grid is turned by 213° against the grid of the map.
 

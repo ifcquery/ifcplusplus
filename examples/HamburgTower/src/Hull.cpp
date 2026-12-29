@@ -65,6 +65,7 @@ namespace
 		PartDef* part = a.part(Kind::MEMBRANE, "Hull panel", "Woven wire mesh of stainless steel, tensioned between the rim and the inner stringer", "Wire mesh 1.4401", "wire mesh", bodies);
 		part->width = SHEET;
 		part->length = height;
+		addMeshTexture(t, part, grid);
 		return part;
 	}
 

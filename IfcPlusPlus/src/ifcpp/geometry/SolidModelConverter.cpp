@@ -161,6 +161,64 @@ namespace
 		std::vector<uint32_t> m_loop;
 	};
 
+	/// \brief createTextureCorners: returns null if the texture coordinates are not valid
+	/// \param triangleNumbers: number of each triangle of the mesh in the face set
+	shared_ptr<std::vector<TextureCorner> > createTextureCorners(const IfcTriangulatedFaceSet& faceSet, const IfcIndexedTriangleTextureMap& textureMap, const std::vector<size_t>& triangleNumbers,
+		const carve::input::PolyhedronData& mesh)
+	{
+		const List2D<double>& coordinates = textureMap.m_TexCoords->m_TexCoordsList;
+		const List2D<int>& triangles = textureMap.m_TexCoordIndex.size() > 0 ? textureMap.m_TexCoordIndex : faceSet.m_CoordIndex;	// without own indices, each point has a texture coordinate
+		const shared_ptr<std::vector<TextureCorner> > corners = std::make_shared<std::vector<TextureCorner> >();
+		corners->reserve(triangleNumbers.size() * 3);
+		for (size_t face = 0; face < triangleNumbers.size(); ++face)
+		{
+			for (size_t corner = 0; corner < 3; ++corner)
+			{
+				const size_t triangle = triangleNumbers[face];
+				const int index = triangle < triangles.size() && triangles[triangle].size() > 2 ? triangles[triangle][corner] : 0;
+				if (index < 1 || static_cast<size_t>(index) > coordinates.size() || coordinates[index - 1].size() < 2)
+				{
+					return nullptr;
+				}
+				const auto coordinate = coordinates[index - 1];
+				if (!std::isfinite(coordinate[0]) || !std::isfinite(coordinate[1]))
+				{
+					return nullptr;
+				}
+				const int vertex = mesh.faceIndices[face * 4 + 1 + corner];		// the number of corners is stored before each triangle
+				corners->push_back({ static_cast<uint32_t>(vertex), static_cast<float>(coordinate[0]), static_cast<float>(coordinate[1]) });
+			}
+		}
+		return corners;
+	}
+
+	/// \brief addTextureCorners: replaces the styles that have a texture of the face set by a copy with the texture coordinates. The styles are also used by other items, so they are not changed
+	void addTextureCorners(const IfcTriangulatedFaceSet& faceSet, const std::vector<size_t>& triangleNumbers, const carve::input::PolyhedronData& mesh, std::vector<shared_ptr<StyleData> >& styles)
+	{
+		for (const weak_ptr<IfcIndexedTextureMap>& textureMapWeak : faceSet.m_HasTextures_inverse)
+		{
+			const shared_ptr<IfcIndexedTriangleTextureMap> textureMap = dynamic_pointer_cast<IfcIndexedTriangleTextureMap>(textureMapWeak.lock());
+			if (!textureMap || !textureMap->m_TexCoords)
+			{
+				continue;
+			}
+			shared_ptr<std::vector<TextureCorner> > corners;
+			for (shared_ptr<StyleData>& style : styles)
+			{
+				if (!style->m_texture || std::find(textureMap->m_Maps.begin(), textureMap->m_Maps.end(), style->m_texture) == textureMap->m_Maps.end())
+				{
+					continue;
+				}
+				if (!corners)
+				{
+					corners = createTextureCorners(faceSet, *textureMap, triangleNumbers, mesh);
+				}
+				style = std::make_shared<StyleData>(*style);
+				style->m_texture_corners = corners;
+			}
+		}
+	}
+
 	struct CurvePoint
 	{
 		vec3 point;
@@ -984,6 +1042,8 @@ void SolidModelConverter::convertTesselatedItem(const shared_ptr<IfcTessellatedI
 		const List2D<int>& triangles = triangulatedFaceSet->m_CoordIndex;
 		PointMap pointMap(coordinates, triangulatedFaceSet->m_PnIndex, lengthFactor, mesh);
 		mesh.m_poly_data->reserveFaces(static_cast<int>(triangles.size()), 3);
+		const bool hasTextures = !triangulatedFaceSet->m_HasTextures_inverse.empty();
+		std::vector<size_t> triangleNumbers;	// only with textures
 		for (size_t ii = 0; ii < triangles.size(); ++ii)
 		{
 			const auto triangle = triangles[ii];
@@ -992,7 +1052,15 @@ void SolidModelConverter::convertTesselatedItem(const shared_ptr<IfcTessellatedI
 			if (!isHole && triangle.size() > 2 && pointMap.getMeshIndex(triangle[0], indices[0]) && pointMap.getMeshIndex(triangle[1], indices[1]) && pointMap.getMeshIndex(triangle[2], indices[2]))
 			{
 				mesh.addFaceCheckIndexes(indices[0], indices[1], indices[2]);
+				if (hasTextures)
+				{
+					triangleNumbers.resize(mesh.m_poly_data->faceCount, ii);	// a triangle without area was not added
+				}
 			}
+		}
+		if (hasTextures)
+		{
+			addTextureCorners(*triangulatedFaceSet, triangleNumbers, *mesh.m_poly_data, item_data->m_styles);
 		}
 		isClosed = triangulatedFaceSet->m_Closed;
 		numInvalidIndices = pointMap.m_numInvalidIndices;

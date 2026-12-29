@@ -5,7 +5,7 @@
 
 #include "Furniture.h"
 
-// Rooms, partitions, finished floors, ceilings and groups of furniture that OfficeTower and GlassTower have in common.
+// Rooms, partitions, finished floors, ceilings and groups of furniture that OfficeTower and GlassShards have in common.
 // Rooms are planned first, then what stands in them is placed, so that each piece belongs to its room.
 class Interior
 {

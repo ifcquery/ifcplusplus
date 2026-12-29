@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <set>
 #include <string>
 #include <vector>
 #include "Shapes.h"
@@ -73,6 +74,8 @@ Mesh sweepFacets(const Polygon& section, double from, double to, const Radius& r
 Polygon channel(bool outer);								// U300, the web on the side of the treads
 double pathLength(const std::vector<Vec3>& path);
 
+namespace IFC4X3 { class IfcBlobTexture; }
+
 struct Tower
 {
 	Author& a;
@@ -81,6 +84,8 @@ struct Tower
 	std::vector<int> level;									// storeys of the tower: 0 is the ground floor, QUARTERS is the platform
 	int lighting = -1, lifts = -1;							// systems
 	Kind spiral_stair, spiral_flight, jack, shell, ramp, rim, hull;
+	std::shared_ptr<IFC4X3::IfcBlobTexture> texture;		// of the wire mesh
+	std::set<PartDef*> textured;
 
 	explicit Tower(Author& author);
 	int storeyAt(double z) const { return level[std::clamp(static_cast<int>(std::floor((z + 400) / STOREY)), 0, QUARTERS)]; }
@@ -95,6 +100,8 @@ const std::vector<double> RAILING_WIRES = { 207, 455, 676, 924 };
 constexpr double HANDRAIL_RADIUS = 25, HANDRAIL_INSIDE = 139;		// from the edge of the stringer
 
 void addStylesAndMaterials(Author& a);
+void addMeshTexture(Tower& t, PartDef* part, const std::vector<std::vector<Vec3> >& grid);		// for the sheet through this grid, the first body of the part
+void useMeshTexture(Tower& t);		// joins it with the style, when all parts are placed
 void buildStructure(Tower& t);
 void buildStair(Tower& t);
 void buildHull(Tower& t);

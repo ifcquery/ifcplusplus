@@ -63,6 +63,15 @@ public:
 	/// \param maxSmoothAngle: the surface looks smooth if the angle between the normals of two adjacent faces is smaller [rad]
 	static void createRenderMesh(const carve::mesh::MeshSet<3>& meshset, RenderMesh& renderMesh, double maxSmoothAngle);
 
+	/// Texture coordinates u and v for each corner of the triangles that createRenderMesh creates
+	/// \param corners: StyleData::m_texture_corners
+	/// \return empty if the mesh set is not the original one any more, for example because of openings
+	static std::vector<float> getTextureCoordinates(const carve::mesh::MeshSet<3>& meshset, const std::vector<TextureCorner>& corners);
+
+	/// Splits the vertices that have several texture coordinates
+	/// \param textureCoordinates: before: the result of getTextureCoordinates, afterwards: u and v for each vertex
+	static void splitVertices(RenderMesh& renderMesh, std::vector<float>& textureCoordinates);
+
 	/// Float values are not exact enough for coordinates far away from the origin, for example map coordinates.
 	/// \return (0, 0, 0) if the box is near the origin, otherwise its center. It needs to be subtracted from all points before they are converted to float values
 	static vec3 getRenderOrigin(const AxisAlignedBox& box);

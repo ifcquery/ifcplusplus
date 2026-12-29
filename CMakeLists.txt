@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(IFCPP LANGUAGES C CXX)
+project(IFCPP VERSION 2.7 LANGUAGES C CXX)
 
 # Set a default build type if none was specified https://blog.kitware.com/cmake-and-the-default-build-type/
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -31,13 +31,17 @@ endif()
 
 add_subdirectory(IfcPlusPlus)
 
+# For find_package(IFCPP 2.7). Other minor versions are not accepted, because the programming interface can be different
+include(CMakePackageConfigHelpers)
+write_basic_package_version_file(${CMAKE_BINARY_DIR}/cmake/IFCPPConfigVersion.cmake VERSION ${IFCPP_VERSION} COMPATIBILITY SameMinorVersion)
+install(FILES ${CMAKE_BINARY_DIR}/cmake/IFCPPConfigVersion.cmake DESTINATION share/IFCPP/cmake)
+
 if(BUILD_CONSOLE_APPLICATION)
 	enable_testing()
 	add_subdirectory(examples/AddDoorToFile)
 	add_subdirectory(examples/CheckFile)
 	add_subdirectory(examples/CreateIfcWallAndWriteFile)
 	add_subdirectory(examples/GlassShards)
-	add_subdirectory(examples/GlassTower)
 	add_subdirectory(examples/HamburgTower)
 	add_subdirectory(examples/IndustrialHall)
 	add_subdirectory(examples/LoadFileExample)

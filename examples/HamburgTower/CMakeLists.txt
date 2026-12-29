@@ -8,8 +8,10 @@ add_executable(HamburgTower
 	src/Platform.cpp
 	src/Shapes.cpp
 	src/Site.cpp
+	src/Skin.cpp
 	src/Stair.cpp
 	src/Structure.cpp
+	src/Texture.cpp
 	src/Tower.cpp
 )
 set_target_properties(HamburgTower PROPERTIES DEBUG_POSTFIX "d")

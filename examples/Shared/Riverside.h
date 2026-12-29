@@ -2,7 +2,7 @@
 
 #include "Outdoor.h"
 
-// The surroundings of both glass towers: the corner of Goerdelerring and Ranstaedter Steinweg in Leipzig with two open rivers, a stepped bank, a bridge,
+// The surroundings of GlassShards: the corner of Goerdelerring and Ranstaedter Steinweg in Leipzig with two open rivers, a stepped bank, a bridge,
 // roads and the neighbouring buildings as simple blocks.
 // Outlines of the buildings and of the Elstermuehlgraben from the parcel map of Saxony. Source: GeoSN, dl-de/by-2-0.
 // Heights, levels, kerbs and lanes are assumptions.
