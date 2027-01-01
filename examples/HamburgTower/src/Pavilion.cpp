@@ -1,6 +1,6 @@
 // Copyright 2005-2026 Johannes Oelschlaeger, Jan Voswinckel and Fabian Gerold. All rights reserved, not under the MIT license, see LICENSE.txt in the folder of this example
 
-#include "Pavilion.h"
+#include "RoofSteel.h"
 
 // The restaurant: basement and floor of reinforced concrete, 11 steel columns, ribs of welded I sections, and an insulated shell with a smooth skin of stainless steel outside and larch boards inside
 
@@ -10,28 +10,12 @@ namespace
 	const std::vector<Pt> OUTER_LOW = { { 0, 510 }, { 20, 240 }, { 50, 130 }, { 100, 40 }, { 250, -110 }, { 450, -220 }, { 700, -280 }, { LIP, -300 } };
 	const std::vector<Pt> INNER_TOP = { { 500, 620 }, { 545, 850 }, { 655, 1090 }, { 830, 1340 }, { 1050, 1590 }, { 1390, 1840 }, { 1850, 2080 }, { 2420, 2310 }, { 5870, 3210 }, { 8880, 3710 }, { 10870, 3980 }, { 13740, 4320 } };
 	const std::vector<Pt> INNER_LOW = { { 500, 620 }, { 520, 410 }, { 555, 320 }, { 610, 230 }, { 670, 160 }, { 760, 110 }, { 970, 30 }, { LIP, 26 }, { 1230, 0 } };
-	constexpr double TIP = 1600;		// the southern tip of the shell is made in one piece up to this depth
 
 	// layers of the shell, as parts of its thickness of 0.5 m
-	constexpr double INSULATION_TOP = 0.08, INSULATION_LOW = 0.33, STEEL_TOP = 0.36, STEEL_LOW = 0.88, BOARDS_TOP = 0.91;
+	constexpr double INSULATION_TOP = 0.08, INSULATION_LOW = 0.33, BOARDS_TOP = 0.91;
 
-	// the first five carry ribs that point to the axis of the shell, the others carry three straight beams
-	const std::vector<Pt> COLUMNS = { { -17950, -390 }, { -18030, -3090 }, { -17680, -6320 }, { -16590, -10750 }, { -13440, -16450 }, { -17490, 2110 }, { -16590, 4620 }, { -15480, 8020 }, { -17700, 11890 }, { -22920, 9920 }, { -27090, 5600 } };
-	constexpr double FIRST_RIB = 183.78, RIB_STEP = 9.46, STRIP = RIB_STEP / 3;
-	constexpr int RIBS = 10;
-
-	constexpr double SLAB_TOP = -100, SLAB_LOW = -300;
+	constexpr double STRIP = RIB_STEP / 3;
 	constexpr double RAFT_THICKNESS = 370;
-	constexpr double FOOTING = -1400;
-	// stairs to the basement, between the wall of the kitchen and the shell. They meet below the middle
-	constexpr double STAIR_INNER = 18600, STAIR_OUTER = 19595, OPENING_INNER = 18585, OPENING_OUTER = SHELL_RADIUS - LIP - 10;
-	constexpr int BASEMENT_RISERS = 15;
-	struct BasementStair
-	{
-		double top, bottom;		// azimuth
-	};
-	const std::vector<BasementStair> STAIRS = { { 186.2, 198.55 }, { 216.06, 203.71 } };
-	constexpr double FACADE = SHELL_RADIUS - 925;		// outer face of the glass of the basement
 
 	Vec3 inShell(double azimuth, double depth, double z)
 	{
@@ -52,28 +36,6 @@ namespace
 			at -= l;
 		}
 		return line.back();
-	}
-
-	// The part of a line where the depth is larger than a limit
-	std::vector<Pt> deeper(const std::vector<Pt>& line, double limit_first, double limit_last)
-	{
-		std::vector<Pt> result;
-		size_t first = 0, last = line.size() - 1;
-		while (shellDepth(line[first]) < limit_first) { ++first; }
-		while (shellDepth(line[last]) < limit_last) { --last; }
-		auto crossing = [](Pt inside, Pt outside, double limit)
-		{
-			for (int i = 0; i < 40; ++i)
-			{
-				const Pt middle = mix(inside, outside, 0.5);
-				(shellDepth(middle) < limit ? outside : inside) = middle;
-			}
-			return inside;
-		};
-		if (first > 0) { result.push_back(crossing(line[first], line[first - 1], limit_first)); }
-		result.insert(result.end(), line.begin() + first, line.begin() + last + 1);
-		if (last + 1 < line.size()) { result.push_back(crossing(line[last], line[last + 1], limit_last)); }
-		return result;
 	}
 
 	// Smallest and largest depth where a line is crossed in this direction
@@ -148,10 +110,9 @@ namespace
 		{
 			foundation();
 			basement();
-			floor();
+			floor(buildBasementStairs(t));
 			walls();
-			stairs();
-			steel();
+			buildRoofSteel(t);
 			shell();
 			tips();
 			facade();
@@ -173,16 +134,13 @@ namespace
 		Body layerBoard(const Polygon& board, double upper, double lower, const std::string& style = "");
 		// along a line in the plan. 'from' and 'to' are distances to its left side
 		Body layerSweep(const std::vector<Pt>& line, double from, double to, double upper, double lower, size_t first = 0, size_t last = 0);		// from the first to the last point, 0: the whole line
-		std::vector<Body> welded(const std::vector<Pt>& line);			// I section 260 x 150 that follows the roof
 		PartDef* wall(Kind kind, const std::string& name, const std::string& description, const std::string& material, const std::string& style, const std::vector<Pt>& line, double thickness, double bottom, const Level& top, const std::vector<Gap>& gaps, int storey);
 		void door(const std::vector<Pt>& line, const Gap& gap, double level, int storey, const std::string& name);
 
 		void foundation();
 		void basement();
-		void floor();
+		void floor(const std::vector<Vec3>& anchors);
 		void walls();
-		void stairs();
-		void steel();
 		void shell();
 		void tips();
 		void facade();
@@ -197,13 +155,7 @@ namespace
 
 	Polygon Pavilion::section(double upper, double lower, double end, int parts)
 	{
-		constexpr int AROUND = 13;
-		static const std::vector<Pt> outer = divided(profile(false, LIP, NOSE), AROUND), inner = divided(profile(true, LIP, NOSE), AROUND);
-		std::vector<std::pair<Pt, Pt> > pairs;
-		for (int i = 0; i <= AROUND; ++i)
-		{
-			pairs.emplace_back(outer[i], inner[i]);
-		}
+		std::vector<std::pair<Pt, Pt> > pairs = shellNose();
 		for (int i = 1; i <= parts; ++i)
 		{
 			const double depth = mix(NOSE, end, i / static_cast<double>(parts));
@@ -286,11 +238,6 @@ namespace
 		return a.mesh(sweep(rings, ends.front(), ends.back()));
 	}
 
-	std::vector<Body> Pavilion::welded(const std::vector<Pt>& line)
-	{
-		return { layerSweep(line, -75, 75, STEEL_TOP, STEEL_TOP + 0.025), layerSweep(line, -5, 5, STEEL_TOP + 0.025, STEEL_LOW - 0.025), layerSweep(line, -75, 75, STEEL_LOW - 0.025, STEEL_LOW) };
-	}
-
 	PartDef* Pavilion::wall(Kind kind, const std::string& name, const std::string& description, const std::string& material, const std::string& style, const std::vector<Pt>& line, double thickness, double bottom, const Level& top, const std::vector<Gap>& gaps, int storey)
 	{
 		const double total = lineLength(line);
@@ -371,11 +318,11 @@ namespace
 			}
 		};
 		const double outside = SHELL_RADIUS - depth;
-		arc(north + 0.02, STAIRS[0].top, outside);
-		arc(STAIRS[0].top, STAIRS[0].bottom + 0.1, OPENING_INNER);
-		arc(STAIRS[0].bottom + 0.1, STAIRS[1].bottom - 0.1, outside);
-		arc(STAIRS[1].bottom - 0.1, STAIRS[1].top, OPENING_INNER);
-		arc(STAIRS[1].top, south - 0.02, outside);
+		arc(north + 0.02, STAIR_OPENINGS[0].top, outside);
+		arc(STAIR_OPENINGS[0].top, STAIR_OPENINGS[0].bottom + 0.1, STAIR_OPENING);
+		arc(STAIR_OPENINGS[0].bottom + 0.1, STAIR_OPENINGS[1].bottom - 0.1, outside);
+		arc(STAIR_OPENINGS[1].bottom - 0.1, STAIR_OPENINGS[1].top, STAIR_OPENING);
+		arc(STAIR_OPENINGS[1].top, south - 0.02, outside);
 		return line;
 	}
 
@@ -386,7 +333,7 @@ namespace
 		std::vector<Pt> line = divided(deeper(edge, 2300, 2300), 48);
 		const Level footing_top = [](const Pt&) { return FOOTING; }, below_floor = [](const Pt&) { return SLAB_LOW; };
 		wall(Kind::STRIP_FOOTING, "Strip footing", "Below the edge of the restaurant and the columns", "C30/37", "concrete", offsetLine(line, 750), 1500, FOOTING - 350, footing_top, {}, t.basement);
-		wall(Kind::BASEMENT_WALL, "Foundation wall", "Below the edge of the restaurant, dark, so that the floor seems to float", "C30/37", "floor tower", offsetLine(line, 250), 250, FOOTING, below_floor, {}, t.basement);
+		wall(Kind::BASEMENT_WALL, "Foundation wall", "Below the edge of the restaurant, dark, so that the floor seems to float", "C30/37", "floor tower", offsetLine(line, 235), 220, FOOTING, below_floor, {}, t.basement);
 		// also below the nose in the south
 		auto arc = [](double from, double to)
 		{
@@ -413,7 +360,7 @@ namespace
 		Polygon outline;
 		for (int i = 0; i <= 14; ++i)
 		{
-			outline.push_back(shellPoint(mix(181.05, 220.15, i / 14.0), SHELL_RADIUS - FACADE - 130));
+			outline.push_back(shellPoint(mix(181.05, 220.15, i / 14.0), FACADE - 130));
 		}
 		for (const Pt& p : offsetLine(kitchenWall(2), -WALL / 2 - 5)) { outline.push_back(p); }
 		for (const Pt& p : reversed(offsetLine(kitchenWall(3), WALL / 2 + 5))) { outline.push_back({ p.x, std::min(p.y, -225.0) }); }
@@ -445,38 +392,34 @@ namespace
 		light({ { -25900, -2660 }, { -25900, -6040 } }, {});
 		light({ { -23750, -2660 }, { -23750, -6040 } }, {});
 
-		// glass between the posts that carry the shell
-		PartDef* foot = a.plate(Kind::BASE_PLATE, "Foot of the facade post", rect(-75, -39, 75, 39), 12, "S355", "steel plate");
-		const double height = SLAB_LOW - 26 - BASEMENT, first = 182.0, last = 220.0;
-		const int panes = 12;
-		for (int i = 0; i <= panes; ++i)
+		// glass in front of the posts that carry the shell
+		const double height = POST_TOP - BASEMENT;
+		for (int i = 0; i < POSTS; ++i)
 		{
-			const double azimuth = mix(first, last, i / static_cast<double>(panes));
-			const Pt p = shellPoint(azimuth, SHELL_RADIUS - FACADE + 72);
-			const Frame f = frameZX({ p.x, p.y, BASEMENT }, { 0, 0, 1 }, { -std::sin(azimuth * PI / 180), std::cos(azimuth * PI / 180), 0 });
-			a.place(foot, f, t.basement);
-			a.place(a.member(Kind::COLUMN, "Post below the shell", "SHS80x5", height - 12, "S355", "steel light"), f.at(0, 0, 12), t.basement);
-			if (i < panes)
-			{
-				const Pt q0 = shellPoint(azimuth, SHELL_RADIUS - FACADE), q1 = shellPoint(mix(first, last, (i + 1.0) / panes), SHELL_RADIUS - FACADE);
-				const double w = std::hypot(q1.x - q0.x, q1.y - q0.y) - 8;
-				PartDef* pane = a.part(Kind::GLASS_PANEL, "Pane of the basement", "Insulating glass, green, in an aluminium frame", "Insulating glass unit", "glass green", { a.box(20, 0, 20, w - 20, 28, height - 20), a.box(0, 0, 0, 20, 28, height, "anthracite"), a.box(w - 20, 0, 0, w, 28, height, "anthracite"), a.box(20, 0, 0, w - 20, 28, 20, "anthracite"), a.box(20, 0, height - 20, w - 20, 28, height, "anthracite") });
-				pane->width = 28;
-				pane->length = height;
-				const Vec3 d = normalized(Vec3{ q1.x - q0.x, q1.y - q0.y, 0 });
-				a.place(pane, frameZX(Vec3{ q0.x, q0.y, BASEMENT } + d * 4, { 0, 0, 1 }, d), t.basement);
-			}
+			const Pt q0 = shellPoint(postAzimuth(i), FACADE), q1 = shellPoint(postAzimuth(i + 1), FACADE);
+			const double w = std::hypot(q1.x - q0.x, q1.y - q0.y) - 8;
+			PartDef* pane = a.part(Kind::GLASS_PANEL, "Pane of the basement", "Insulating glass, green, in an aluminium frame", "Insulating glass unit", "glass green", { a.box(20, 0, 20, w - 20, 28, height - 20), a.box(0, 0, 0, 20, 28, height, "anthracite"), a.box(w - 20, 0, 0, w, 28, height, "anthracite"), a.box(20, 0, 0, w - 20, 28, 20, "anthracite"), a.box(20, 0, height - 20, w - 20, 28, height, "anthracite") });
+			pane->width = 28;
+			pane->length = height;
+			const Vec3 d = normalized(Vec3{ q1.x - q0.x, q1.y - q0.y, 0 });
+			a.place(pane, frameZX(Vec3{ q0.x, q0.y, BASEMENT } + d * 4, { 0, 0, 1 }, d), t.basement);
 		}
 		// end of the stair hall
 		wall(Kind::BASEMENT_WALL, "Basement wall", "End of the stair hall", "C30/37", "partition", { { kitchenWall(2).front().x - 75, kitchenWall(2).front().y - 60 }, { -25270, -12555 } }, WALL, BASEMENT, below_floor, {}, t.basement);
 	}
 
-	void Pavilion::floor()
+	void Pavilion::floor(const std::vector<Vec3>& anchors)
 	{
 		const Polygon lift = { { -24650, -10080 }, { -25380, -10700 }, { -24480, -11720 }, { -23760, -11140 } };		// goods lift
 		const std::vector<Pt> edge = slabEdge();
-		Polygon slab = joined(edge, insideOfFloor(LIP + 10));
-		PartDef* part = a.part(Kind::SLAB, "Floor of the restaurant", "Reinforced concrete", "C30/37", "concrete slab", { a.extrude(a.polygon(slab, { lift }), frameAt(0, 0, SLAB_LOW), SLAB_TOP - SLAB_LOW) });
+		Polygon slab = joined(edge, insideOfFloor(LIP + 20));
+		std::vector<Vec3> holes, sleeves;		// for the columns
+		for (const RoofSteel::Column& column : roofSteel().columns)
+		{
+			holes.push_back({ column.p.x, column.p.y, 206 });
+			sleeves.push_back({ column.p.x, column.p.y, COLUMN_SLEEVE });
+		}
+		PartDef* part = a.part(Kind::SLAB, "Floor of the restaurant", "Reinforced concrete", "C30/37", "concrete slab", { a.extrude(a.polygon(slab, { lift }, sleeves), frameAt(0, 0, SLAB_LOW), SLAB_TOP - SLAB_LOW) });
 		a.place(part, Frame(), t.ground);
 		// the edge of the floor in the north continues the skin of the shell
 		const std::vector<Pt>& outline = shellOutline();
@@ -494,18 +437,13 @@ namespace
 		band->width = 20;
 		a.place(band, Frame(), t.ground);
 
-		std::vector<Vec3> holes;
-		for (const Pt& p : COLUMNS)
-		{
-			holes.push_back({ p.x, p.y, 206 });
-		}
 		Polygon kitchen;
 		for (const Pt& p : { Pt{ -28880, -300 }, Pt{ -22075, -300 } }) { kitchen.push_back(p); }
 		for (const Pt& p : kitchenWall(3)) { kitchen.push_back(p); }
 		for (const Pt& p : reversed(kitchenWall(2))) { kitchen.push_back(p); }
 		const std::vector<Pt> west = reversed(kitchenWall(1));
 		kitchen.insert(kitchen.end(), west.begin() + 1, west.end());
-		const std::vector<Pt> outside = deeper(offsetLine(glassLine(), -47), LIP + 10, LIP + 10), inside = insideOfFloor(LIP + 10);
+		const std::vector<Pt> outside = deeper(offsetLine(glassLine(), -47), LIP + 10, LIP + 10), inside = insideOfFloor(LIP + 20);
 		auto finish = [&](const std::string& description, const std::string& material, const std::string& style, const Polygon& p, const std::vector<Polygon>& voids, const std::vector<Vec3>& columns, double z0, double z1)
 		{
 			PartDef* f = a.part(Kind::FLOORING, "Floor finish", description, material, style, { a.extrude(a.polygon(p, voids, columns), frameAt(0, 0, z0), z1 - z0) });
@@ -514,7 +452,9 @@ namespace
 		};
 		const Polygon room = uncrossed(joined(offsetLine(outside, 1), inside));
 		finish("Screed on insulation", "C30/37", "screed", room, { lift }, holes, SLAB_TOP, -20);
-		finish("Oak boards", "Oak", "oak floor", room, { kitchen }, holes, -20, 0);
+		std::vector<Vec3> board_holes = holes;
+		for (const Vec3& p : anchors) { board_holes.push_back({ p.x, p.y, 14 }); }
+		finish("Oak boards", "Oak", "oak floor", room, { kitchen }, board_holes, -20, 0);
 		finish("Tiles", "Ceramic", "tile", kitchen, { lift }, {}, -20, 0);
 		finish("Threshold of concrete outside of the glass", "C30/37", "concrete light", joined(deeper(edge, LIP + 60, LIP + 60), reversed(deeper(offsetLine(outside, -1), LIP + 60, LIP + 60))), {}, {}, SLAB_TOP, 0);
 	}
@@ -574,172 +514,6 @@ namespace
 		}
 	}
 
-	void Pavilion::stairs()
-	{
-		const double riser = -BASEMENT / BASEMENT_RISERS;
-		for (const BasementStair& stair : STAIRS)
-		{
-			const double step = (stair.bottom - stair.top) / (BASEMENT_RISERS - 1);
-			std::vector<Body> bodies;
-			auto sector = [&](double from, double to, double r0, double r1) { return Polygon{ shellPoint(from, SHELL_RADIUS - r0), shellPoint(from, SHELL_RADIUS - r1), shellPoint(to, SHELL_RADIUS - r1), shellPoint(to, SHELL_RADIUS - r0) }; };
-			for (int i = 1; i < BASEMENT_RISERS; ++i)
-			{
-				bodies.push_back(a.extrude(a.polygon(sector(stair.top + (i - 1) * step, stair.top + (i + 0.08) * step, STAIR_INNER + 11, STAIR_OUTER - 11)), frameAt(0, 0, -i * riser - 45), 45));
-			}
-			for (double r : { STAIR_INNER, STAIR_OUTER - 10 })
-			{
-				std::vector<std::vector<Vec3> > rings;
-				for (int i = 0; i < BASEMENT_RISERS; ++i)
-				{
-					const double z = -(i + 0.5) * riser;
-					std::vector<Vec3> ring;
-					for (const Pt& p : rect(r, std::max(z - 230, BASEMENT + 5), r + 10, std::max(z + 40, BASEMENT + 60)))
-					{
-						ring.push_back(inShell(stair.top + i * step, SHELL_RADIUS - p.x, p.y));
-					}
-					rings.push_back(ring);
-				}
-				bodies.push_back(a.mesh(sweep(rings, rect(0, 0, 10, 270), rect(0, 0, 10, 270)), "anthracite"));
-			}
-			PartDef* flight = a.part(Kind::STAIR_FLIGHT, "Flight to the basement", "Oak treads between steel plates, 15 risers", "Oak", "oak furniture", bodies);
-			flight->risers = BASEMENT_RISERS;
-			flight->riser = riser;
-			flight->tread = std::round(std::abs(step) * PI / 180 * (STAIR_INNER + STAIR_OUTER) / 2);
-			flight->length = flight->tread * (BASEMENT_RISERS - 1);
-			const Element group = a.group(Kind::MAIN_STAIR, "Stair to the basement", "Curved stair along the kitchen wall", Frame(), t.basement);
-			a.place(flight, Frame(), group);
-
-			// handrail on brackets at the wall, and a railing at the end of the opening
-			std::vector<Vec3> path;
-			std::vector<Body> rail;
-			for (int i = 0; i < BASEMENT_RISERS; ++i)
-			{
-				path.push_back(inShell(stair.top + i * step, SHELL_RADIUS - STAIR_INNER - 55, -(i + 0.5) * riser + 950));
-				if (i % 4 == 1)
-				{
-					rail.push_back(a.cylinder(path.back() + Vec3{ 0, 0, -24 }, inShell(stair.top + i * step, SHELL_RADIUS - STAIR_INNER + 14, path.back().z - 24), 12, "stainless"));
-				}
-			}
-			rail.push_back(a.tube(path, 21, "stainless", 18));
-			PartDef* handrail = a.part(Kind::HANDRAIL, "Handrail", "Stainless steel", "1.4401", "stainless", rail);
-			handrail->length = 4700;
-			a.place(handrail, Frame(), t.basement);
-			const double end = stair.bottom + (step > 0 ? 0.32 : -0.32), length_of_end = OPENING_OUTER - 40 - STAIR_INNER;
-			std::vector<Body> guard;
-			for (double x : { 40.0, length_of_end / 2, length_of_end - 40 })
-			{
-				guard.push_back(a.box(x - 6, -20, 0, x + 6, 20, 1050));
-			}
-			guard.push_back(a.box(0, -25, 1050, length_of_end, 25, 1062));
-			for (double z = 150; z < 1000; z += 120)
-			{
-				guard.push_back(a.cylinder({ 34, 0, z }, { length_of_end - 34, 0, z }, 8));
-			}
-			PartDef* railing = a.part(Kind::RAILING, "Railing of the stair opening", "Flat steel with horizontal bars", "1.4401", "stainless", guard);
-			railing->length = length_of_end;
-			railing->height = 1062;
-			const Vec3 base = inShell(end, SHELL_RADIUS - STAIR_INNER, 0);
-			a.place(railing, frameZX(base, { 0, 0, 1 }, inShell(end, 0, 0) - base), t.ground);
-		}
-	}
-
-	void Pavilion::steel()
-	{
-		// ribs that begin at the floor and follow the nose
-		const std::vector<Pt> limit = offsetLine(shellOutline(), 178);
-		std::vector<double> ends;
-		for (int i = 0; i < RIBS; ++i)
-		{
-			const double azimuth = FIRST_RIB + i * RIB_STEP, half = 0.6, end = std::min(crossings(limit, azimuth - half).y, crossings(limit, azimuth + half).y);		// at both edges of the flange
-			ends.push_back(end);
-			const int parts = static_cast<int>(std::ceil((end - NOSE) / 600));
-			auto layer = [&](double half, double upper, double lower)
-			{
-				const Polygon p = section(upper, lower, end, parts);
-				return a.mesh(sweep({ turned(p, azimuth, -half), turned(p, azimuth, half) }, p, p));
-			};
-			PartDef* rib = a.part(Kind::BEAM, "Rib of the shell", "Welded I section 260 x 150 mm that is bent around the nose", "S355", "steel light", { layer(75, STEEL_TOP, STEEL_TOP + 0.025), layer(5, STEEL_TOP + 0.025, STEEL_LOW - 0.025), layer(75, STEEL_LOW - 0.025, STEEL_LOW) });
-			rib->length = std::round(end + 3300);
-			a.place(rib, Frame(), t.ground);
-		}
-		// straight beams over two columns each in the northern part
-		std::vector<std::pair<Pt, Pt> > lines = { { shellPoint(FIRST_RIB, NOSE), shellPoint(FIRST_RIB, ends[0]) } };
-		for (const auto& [west, east] : std::vector<std::pair<Pt, Pt> >{ { COLUMNS[10], COLUMNS[5] }, { COLUMNS[9], COLUMNS[6] }, { COLUMNS[8], COLUMNS[7] } })
-		{
-			auto extended = [&](const Pt& p, const Pt& from)
-			{
-				const double l = std::hypot(p.x - from.x, p.y - from.y);
-				double more = 0;
-				while (distanceTo(shellOutline(), p.x + (p.x - from.x) / l * more, p.y + (p.y - from.y) / l * more) > 215)
-				{
-					more += 5;
-				}
-				return Pt{ p.x + (p.x - from.x) / l * more, p.y + (p.y - from.y) / l * more };
-			};
-			lines.emplace_back(extended(west, east), extended(east, west));
-			const std::vector<Pt> line = { lines.back().first, lines.back().second };
-			PartDef* beam = a.part(Kind::BEAM, "Roof beam", "Welded I section 260 x 150 mm that follows the roof", "S355", "steel light", welded(divided(line, static_cast<int>(std::ceil(lineLength(line) / 600)))));
-			beam->length = lineLength(line);
-			a.place(beam, Frame(), t.ground);
-		}
-		// edge beam
-		const std::vector<Pt> edge = divided(offsetLine(deeper(shellOutline(), TIP + 340, NOSE + 150), 110), 96);
-		for (size_t i = 0; i < 12; ++i)
-		{
-			const size_t k = i * 8;
-			PartDef* beam = a.part(Kind::EDGE_BEAM, "Edge beam", "Welded I section that joins the ends of the ribs", "S355", "steel light", { layerSweep(edge, -48, 48, STEEL_TOP + 0.015, STEEL_TOP + 0.035, k, k + 8), layerSweep(edge, -4, 4, STEEL_TOP + 0.035, STEEL_LOW - 0.02, k, k + 8), layerSweep(edge, -48, 48, STEEL_LOW - 0.02, STEEL_LOW, k, k + 8) });
-			beam->length = lineLength(edge) / 12;
-			a.place(beam, Frame(), t.ground);
-		}
-		// purlins between the ribs, and between the beams
-		auto purlin = [&](const Vec3& p, const Vec3& q, const Vec3& up, const Vec3& beam_p, const Vec3& beam_q)
-		{
-			const Vec3 d = normalized(q - p);
-			auto gap = [&](const Vec3& beam) { const double c = std::abs(dot(normalized(beam), d)); return 9 + (32 * c + 6) / std::sqrt(1 - c * c); };
-			a.place(a.member(Kind::PURLIN, "Purlin of the shell", "RHS100x60x4", length(q - p) - gap(beam_p) - gap(beam_q), "S355", "steel light"), frameZY(p + d * gap(beam_p), d, up), t.ground);
-		};
-		for (int i = 0; i + 1 < RIBS; ++i)
-		{
-			const double from = FIRST_RIB + i * RIB_STEP, to = from + RIB_STEP;
-			const Polygon p = section(0.56, 0.60, NOSE, 0);
-			for (int k : { 4, 8, 13 })
-			{
-				const Pt q = p[k], before = p[std::max(0, k - 1)], after = p[std::min(13, k + 1)];
-				const Pt normal = { before.y - after.y, after.x - before.x };		// in the section
-				purlin(inShell(from, q.x, q.y), inShell(to, q.x, q.y), inShell((from + to) / 2, normal.x, normal.y) - inShell((from + to) / 2, 0, 0), inShell(from, 0, 0) - inShell(from, 1, 0), inShell(to, 0, 0) - inShell(to, 1, 0));
-			}
-			for (double depth = NOSE + 2000; depth < std::min(ends[i], ends[i + 1]) - 250; depth += 2000)
-			{
-				const double z = shellLevel(depth, 0.56), slope = (shellLevel(depth + 10, 0.56) - z) / 10;
-				purlin(inShell(from, depth, z), inShell(to, depth, z), inShell((from + to) / 2, -slope, 1) - inShell((from + to) / 2, 0, 0), inShell(from, 0, 0) - inShell(from, 1, 0), inShell(to, 0, 0) - inShell(to, 1, 0));
-			}
-		}
-		auto direction = [](const std::pair<Pt, Pt>& line) { return Vec3{ line.second.x - line.first.x, line.second.y - line.first.y, 0 }; };
-		for (size_t i = 0; i + 1 < lines.size(); ++i)
-		{
-			for (double at : { 0.06, 0.29, 0.52, 0.75, 0.97 })
-			{
-				const Pt p = mix(lines[i].first, lines[i].second, at), q = mix(lines[i + 1].first, lines[i + 1].second, at);
-				purlin({ p.x, p.y, shellLevel(p, 0.56) }, { q.x, q.y, shellLevel(q, 0.56) }, { 0, 0, 1 }, direction(lines[i]), direction(lines[i + 1]));
-			}
-		}
-		// columns, the upper end is cut parallel to the roof
-		PartDef* foot = a.plate(Kind::BASE_PLATE, "Foot of the column", regularPolygon(101, 24), 15, "S355", "steel plate");
-		for (const Pt& p : COLUMNS)
-		{
-			const double depth = shellDepth(p), slope = (shellLevel(depth + 50, STEEL_LOW) - shellLevel(depth - 50, STEEL_LOW)) / 100, base = SLAB_TOP + 15, top = shellLevel(depth, STEEL_LOW) - 12 - base;
-			const Frame f = frameZX({ p.x, p.y, base }, { 0, 0, 1 }, { SHELL_CENTRE.x - p.x, SHELL_CENTRE.y - p.y, 0 });
-			Body tube = a.extrude(a.ring(200, 180), Frame(), top + 60);
-			tube.cuts = { { { 0, 0, top }, normalized(Vec3{ -slope, 0, 1 }) } };
-			PartDef* column = a.part(Kind::COLUMN, "Column of the restaurant", "CHS 200 x 10", "S355", "white", { tube });
-			column->length = std::round(top);
-			a.place(column, f, t.ground);
-			a.place(foot, f.at(0, 0, -15), t.ground);
-			PartDef* stub = a.member(Kind::COLUMN, "Column below the floor", "CHS200x10", SLAB_LOW - FOOTING, "S355", "steel light");
-			a.place(stub, frameAt(p.x, p.y, FOOTING), t.basement);
-		}
-	}
-
 	void Pavilion::shell()
 	{
 		const std::vector<Pt> limit = offsetLine(shellOutline(), 52);
@@ -756,7 +530,7 @@ namespace
 			part->width = width;
 			a.place(part, Frame(), t.ground);
 		};
-		covering(Kind::ROOFING, "Skin of the shell", "Polished sheets of stainless steel on a substructure, the joints are welded and ground", "Sheet cladding 1.4401", "shell", 20, { a.mesh(shellSkin(20)) });
+		for (const Mesh& segment : shellSkin(20)) { covering(Kind::ROOFING, "Skin of the shell", "Segment of polished sheets of stainless steel on a substructure, the joints are welded and ground on the site", "Sheet cladding 1.4401", "shell", 20, { a.mesh(segment) }); }
 		const std::string insulation_text = "Mineral wool, 130 mm";
 		for (size_t i = 0; i + 1 < around.size(); ++i)
 		{
@@ -801,8 +575,9 @@ namespace
 			area.push_back(shellPoint(azimuth, NOSE + 5));
 		}
 		std::vector<Polygon> holes;
-		for (const Pt& p : COLUMNS)
+		for (const RoofSteel::Column& column : roofSteel().columns)
 		{
+			const Pt& p = column.p;
 			holes.push_back(rect(p.x - 115, p.y - 115, p.x + 115, p.y + 115));
 		}
 		for (const Polygon& board : boards(area, holes, 0, 190, 10))
@@ -1041,6 +816,27 @@ namespace
 	}
 }
 
+std::vector<Pt> deeper(const std::vector<Pt>& line, double limit_first, double limit_last)
+{
+	std::vector<Pt> result;
+	size_t first = 0, last = line.size() - 1;
+	while (shellDepth(line[first]) < limit_first) { ++first; }
+	while (shellDepth(line[last]) < limit_last) { --last; }
+	auto crossing = [](Pt inside, Pt outside, double limit)
+	{
+		for (int i = 0; i < 40; ++i)
+		{
+			const Pt middle = mix(inside, outside, 0.5);
+			(shellDepth(middle) < limit ? outside : inside) = middle;
+		}
+		return inside;
+	};
+	if (first > 0) { result.push_back(crossing(line[first], line[first - 1], limit_first)); }
+	result.insert(result.end(), line.begin() + first, line.begin() + last + 1);
+	if (last + 1 < line.size()) { result.push_back(crossing(line[last], line[last + 1], limit_last)); }
+	return result;
+}
+
 double shellDepth(const Pt& p) { return SHELL_RADIUS - std::hypot(p.x - SHELL_CENTRE.x, p.y - SHELL_CENTRE.y); }
 
 double shellAzimuth(const Pt& p)
@@ -1055,6 +851,19 @@ Pt shellPoint(double azimuth, double depth)
 }
 
 double shellLevel(double depth, double layer) { return mix(interpolate(OUTER_TOP, depth), interpolate(INNER_TOP, depth), layer); }
+
+const std::vector<std::pair<Pt, Pt> >& shellNose()
+{
+	static const std::vector<std::pair<Pt, Pt> > pairs = []
+	{
+		constexpr int AROUND = 13;
+		const std::vector<Pt> outer = divided(profile(false, LIP, NOSE), AROUND), inner = divided(profile(true, LIP, NOSE), AROUND);
+		std::vector<std::pair<Pt, Pt> > p;
+		for (int i = 0; i <= AROUND; ++i) { p.emplace_back(outer[i], inner[i]); }
+		return p;
+	}();
+	return pairs;
+}
 
 Pt shellRoom(double depth) { return { interpolate(INNER_LOW, depth), interpolate(INNER_TOP, depth) }; }
 

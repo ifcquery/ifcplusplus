@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <map>
 
@@ -13,7 +14,7 @@
 //
 // HamburgTower [HamburgTower.ifc]
 //
-// The return value is 2 if elements clash.
+// Beside the model it writes the list of quantities (_quantities.csv) and the structural design (_design.md). The return value is 2 if elements clash.
 
 namespace
 {
@@ -74,6 +75,13 @@ namespace
 		author.useCostGroups();
 		addStylesAndMaterials(author);
 		Tower t(author);
+		const std::string base = path.substr(0, path.rfind('.'));
+		std::ofstream(base + "_design.md", std::ios::binary) << t.design.report;
+		if (t.design.maxUtilisation > 1)
+		{
+			std::cout << "The structural design fails, the model is not written. See " << base << "_design.md" << std::endl;
+			return 1;
+		}
 		author.setSite("Landfill hill Georgswerder", rect(-70000, -38000, 46000, 50000));
 		addMapPosition(author, *std::dynamic_pointer_cast<IFC4X3::IfcSite>(author.ifc(author.siteContainer())));
 		t.building = author.addBuilding("Observation tower", "Observation tower with a platform 51.84 m above the terrace", Frame(), {
@@ -96,6 +104,7 @@ namespace
 
 		buildStructure(t);
 		buildStair(t);
+		buildRailing(t);
 		buildHull(t);
 		buildPlatform(t);
 		buildEntrance(t);
@@ -115,7 +124,7 @@ namespace
 
 		const size_t clashes = author.checkClashes(std::cout, 2);
 		useMeshTexture(t);
-		author.writeQuantities(path.substr(0, path.rfind('.')) + "_quantities.csv");
+		author.writeQuantities(base + "_quantities.csv");
 		if (!author.write(path, std::cout))
 		{
 			return 1;

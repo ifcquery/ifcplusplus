@@ -4,7 +4,7 @@
 
 #include "Pavilion.h"
 
-// The skin of the restaurant: one smooth surface without joints. It begins at the floor, goes around the nose and over the roof, and turns down at the edge of the roof as a band with the full thickness of the shell.
+// The skin of the restaurant: one smooth surface. It is made of prefabricated segments between the ribs that are about 3 m wide, the joints between them are welded and ground on the site. It begins at the floor, goes around the nose and over the roof, and turns down at the edge of the roof as a band with the full thickness of the shell.
 // In the north west the nose is cut open, there the band goes around the opening like a C.
 
 namespace
@@ -17,6 +17,7 @@ namespace
 		std::vector<Vec3> points;
 		std::vector<double> thickness;
 		std::vector<std::array<int, 3> > triangles;
+		std::vector<int> segments;		// of each triangle
 		std::map<std::array<long long, 3>, int> known;
 
 		int add(const Vec3& p, double t)
@@ -29,8 +30,8 @@ namespace
 			}
 			return entry->second;
 		}
-		// 'inside' gives for a point of the surface another one below it
-		void grid(const std::vector<std::vector<Vec3> >& g, const std::vector<double>& t, const std::function<Vec3(const Vec3&)>& inside)
+		// 'inside' gives for a point of the surface another one below it, 'segment' the number of the segment for a field of the grid
+		void grid(const std::vector<std::vector<Vec3> >& g, const std::vector<double>& t, const std::function<Vec3(const Vec3&)>& inside, const std::function<int(size_t, size_t)>& segment)
 		{
 			for (size_t i = 0; i + 1 < g.size(); ++i)
 			{
@@ -43,25 +44,26 @@ namespace
 						const Vec3 middle = (points[f[0]] + points[f[1]] + points[f[2]]) * (1 / 3.0);
 						if (dot(normal(f), inside(middle) - middle) > 0) { std::swap(f[1], f[2]); }
 						triangles.push_back(f);
+						segments.push_back(segment(i, j));
 					}
 				}
 			}
 		}
 		Vec3 normal(const std::array<int, 3>& f) const { return cross(points[f[1]] - points[f[0]], points[f[2]] - points[f[0]]); }
 
-		// Closed mesh: the surface, the same one moved inwards, and the edges between them
-		Mesh thick() const
+		// Closed mesh of each segment: the surface, the same one moved inwards, and the edges between them
+		std::vector<Mesh> thick() const
 		{
-			Mesh mesh;
-			mesh.points = points;
+			std::vector<Vec3> below;
 			std::vector<std::vector<Vec3> > normals(points.size());
-			std::map<std::pair<int, int>, int> edges;
-			for (const std::array<int, 3>& f : triangles)
+			std::map<int, std::map<std::pair<int, int>, int> > edges;		// of each segment
+			for (size_t t = 0; t < triangles.size(); ++t)
 			{
+				const std::array<int, 3>& f = triangles[t];
 				for (int k = 0; k < 3; ++k)
 				{
 					normals[f[k]].push_back(normalized(normal(f)));
-					++edges[{ f[k], f[(k + 1) % 3] }];
+					++edges[segments[t]][{ f[k], f[(k + 1) % 3] }];
 				}
 			}
 			for (size_t i = 0; i < points.size(); ++i)
@@ -80,24 +82,38 @@ namespace
 					const Pt q = shellPoint(shellAzimuth({ p.x, p.y }), LIP + 5);
 					p = { q.x, q.y, p.z };
 				}
-				mesh.points.push_back(p);
+				below.push_back(p);
 			}
-			const int n = static_cast<int>(points.size());
-			for (const std::array<int, 3>& f : triangles)
+			std::vector<Mesh> result;
+			for (const auto& [segment, own] : edges)
 			{
-				mesh.triangles.push_back(f);
-				mesh.triangles.push_back({ n + f[0], n + f[2], n + f[1] });
-			}
-			for (const auto& [edge, number] : edges)
-			{
-				const auto [u, v] = edge;
-				if (edges.count({ v, u }) == 0)
+				Mesh mesh;
+				std::map<int, int> numbers;		// the points on the surface are even, those below them odd
+				auto at = [&](int point)
 				{
-					mesh.triangles.push_back({ v, u, n + u });
-					mesh.triangles.push_back({ v, n + u, n + v });
+					const auto [entry, added] = numbers.emplace(point, static_cast<int>(mesh.points.size()));
+					if (added) { mesh.points.push_back(points[point]); mesh.points.push_back(below[point]); }
+					return entry->second;
+				};
+				for (size_t t = 0; t < triangles.size(); ++t)
+				{
+					if (segments[t] != segment) { continue; }
+					const int p = at(triangles[t][0]), q = at(triangles[t][1]), r = at(triangles[t][2]);
+					mesh.triangles.push_back({ p, q, r });
+					mesh.triangles.push_back({ p + 1, r + 1, q + 1 });
 				}
+				for (const auto& [edge, number] : own)
+				{
+					if (own.count({ edge.second, edge.first }) > 0) { continue; }
+					const int u = at(edge.first), v = at(edge.second);
+					// the same diagonal in both segments beside a joint
+					const bool first = edge.first < edge.second;
+					mesh.triangles.push_back({ v, u, first ? u + 1 : v + 1 });
+					mesh.triangles.push_back({ first ? v : u, u + 1, v + 1 });
+				}
+				result.push_back(mesh);
 			}
-			return mesh;
+			return result;
 		}
 	};
 
@@ -185,7 +201,7 @@ namespace
 	}
 }
 
-Mesh shellSkin(double thickness)
+std::vector<Mesh> shellSkin(double thickness)
 {
 	constexpr int AROUND = 20, TOP = 16;		// rows from the nose to the depth where the roof becomes flat, and from there to its edge
 	// both branches of the outer side, from the nose
@@ -233,6 +249,19 @@ Mesh shellSkin(double thickness)
 	const std::vector<Pt> right = spread(east, static_cast<int>(left.size()) - 1, top);
 
 	Surface surface;
+	// the segments are up to 3 m wide. Around the nose and on the roof they are separate, the band along the edge has its own ones. Both ends of the shell are made in one piece
+	enum { NOSE_SEGMENT = 0, ROOF_SEGMENT = 100, NORTH_SEGMENT = 200, BAND_SEGMENT = 300 };
+	auto numbered = [](const std::vector<Vec3>& line)
+	{
+		// for each field between two points of a line
+		double total = 0, sum = 0;
+		for (size_t i = 1; i < line.size(); ++i) { total += length(line[i] - line[i - 1]); }
+		const double size = total / std::ceil(total / 3000) + 1e-6;
+		std::vector<int> result;
+		for (size_t i = 1; i < line.size(); ++i) { const double l = length(line[i] - line[i - 1]); result.push_back(static_cast<int>((sum + l / 2) / size)); sum += l; }
+		return result;
+	};
+	auto flat_line = [](const std::vector<Pt>& line) { std::vector<Vec3> result; for (const Pt& p : line) { result.push_back({ p.x, p.y, 0 }); } return result; };
 	auto thin = [&](double width) { return thickness * std::clamp(width / 160, 0.1, 1.0); };		// the tips end in a point
 	auto place = [](double azimuth, const Pt& p) { const Pt q = shellPoint(azimuth, p.x); return Vec3{ q.x, q.y, p.y }; };
 	auto room = [&](const Vec3& p) { return place(shellAzimuth({ p.x, p.y }), { std::max(shellDepth({ p.x, p.y }), 650.0), 620 }); };
@@ -251,7 +280,10 @@ Mesh shellSkin(double thickness)
 		grid.push_back(column);
 		width.push_back(thin(depth));
 	}
-	surface.grid(grid, width, room);
+	std::vector<Pt> around;
+	for (const Pt& p : south) { around.push_back(shellPoint(shellAzimuth(p), 0)); }
+	const std::vector<int> sector = numbered(flat_line(around));
+	surface.grid(grid, width, room, [&](size_t i, size_t j) { return (static_cast<int>(j) < LOW + AROUND || sector[i] == 0 ? NOSE_SEGMENT : ROOF_SEGMENT) + sector[i]; });
 
 	// roof of the northern part, in lines from its western to its eastern edge
 	grid.clear();
@@ -267,7 +299,10 @@ Mesh shellSkin(double thickness)
 		grid.push_back(column);
 		width.push_back(thickness);
 	}
-	surface.grid(grid, width, [](const Vec3& p) { return p - Vec3{ 0, 0, 100 }; });
+	std::vector<Pt> middle;
+	for (size_t j = 0; j < left.size(); ++j) { middle.push_back(mix(left[j], right[j], 0.5)); }
+	const std::vector<int> lines = numbered(flat_line(middle));
+	surface.grid(grid, width, [](const Vec3& p) { return p - Vec3{ 0, 0, 100 }; }, [&](size_t i, size_t j) { return NORTH_SEGMENT + 2 * lines[i] + (static_cast<int>(j) < AROUND + 10 || lines[i] == lines.back() ? 0 : 1); });
 
 	// its lower side, from the edge to the floor
 	grid.clear();
@@ -279,13 +314,15 @@ Mesh shellSkin(double thickness)
 		grid.push_back(column);
 		width.push_back(thickness);
 	}
-	surface.grid(grid, width, [](const Vec3& p) { return p + Vec3{ 0, 0, 100 }; });
+	surface.grid(grid, width, [](const Vec3& p) { return p + Vec3{ 0, 0, 100 }; }, [&](size_t, size_t) { return static_cast<int>(NORTH_SEGMENT); });
 
 	// the band along the edge. Where the room begins it splits into the edge of the roof and the edge of the floor
 	std::vector<Pt> edge = south;
 	edge.insert(edge.end(), right.begin() + 1, right.end());
 	edge.insert(edge.end(), left.rbegin() + 1, left.rend());
 	const std::vector<Pt> behind = offsetLine(edge, 100);
+	const std::vector<int> piece = numbered(flat_line(edge));
+	const size_t north = south.size() + right.size() - 2;
 	for (size_t i = 0; i + 1 < edge.size(); ++i)
 	{
 		std::vector<std::vector<Vec3> > upper, lower;
@@ -300,8 +337,9 @@ Mesh shellSkin(double thickness)
 			width.push_back(thin(depth));
 		}
 		auto inside = [&](const Vec3& p) { const Pt m = mix(edge[i], edge[i + 1], 0.5), n = mix(behind[i], behind[i + 1], 0.5); return p + Vec3{ n.x - m.x, n.y - m.y, 0 }; };
-		surface.grid(upper, width, inside);
-		if (std::max(shellDepth(edge[i]), shellDepth(edge[i + 1])) < LIP + 0.01) { surface.grid(lower, width, inside); }
+		auto segment = [&](size_t, size_t) { return piece[i] == 0 ? static_cast<int>(NOSE_SEGMENT) : piece[i] == piece[north - 1] || piece[i] == piece[north] ? NORTH_SEGMENT + 2 * lines.back() : BAND_SEGMENT + piece[i]; };
+		surface.grid(upper, width, inside, segment);
+		if (std::max(shellDepth(edge[i]), shellDepth(edge[i + 1])) < LIP + 0.01) { surface.grid(lower, width, inside, segment); }
 	}
 	return surface.thick();
 }

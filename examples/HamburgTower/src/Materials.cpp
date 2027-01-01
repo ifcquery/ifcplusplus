@@ -6,7 +6,7 @@ void addStylesAndMaterials(Author& a)
 {
 	const std::vector<std::pair<const char*, Style> > styles = {
 		// tower. Bare steel gets its brightness from the highlights. With a brighter colour the viewers show it as a white area
-		{ "steel light", { 0.500, 0.510, 0.520, 0, 0.5, 0.45, Style::METAL } }, { "stainless", { 0.560, 0.570, 0.580, 0, 0.8, 0.35, Style::METAL } }, { "steel plate", { 0.480, 0.490, 0.500, 0, 0.5, 0.45, Style::METAL } }, { "bolt", { 0.620, 0.620, 0.600, 0, 0.6, 0.35, Style::METAL } },
+		{ "steel light", { 0.500, 0.510, 0.520, 0, 0.5, 0.45, Style::METAL } }, { "stainless", { 0.560, 0.570, 0.580, 0, 0.8, 0.35, Style::METAL } }, { "steel plate", { 0.480, 0.490, 0.500, 0, 0.5, 0.45, Style::METAL } }, { "weld", { 0.900, 0.880, 0.780, 0, 0.6, 0.35, Style::METAL } }, { "bolt", { 0.620, 0.620, 0.600, 0, 0.6, 0.35, Style::METAL } },
 		{ "wire mesh", { 0.600, 0.610, 0.620, 0.28, 1.0, 0.15, Style::METAL } }, { "wire", { 0.600, 0.610, 0.620, 0, 0.7, 0.40, Style::METAL } }, { "rim", { 0.660, 0.670, 0.680, 0, 0.7, 0.40, Style::METAL } },
 		{ "larch", { 0.700, 0.590, 0.470, 0, 0.2, 0.60, Style::MATT } }, { "larch dark", { 0.560, 0.450, 0.340, 0, 0.2, 0.65, Style::MATT } }, { "batten", { 0.420, 0.340, 0.260, 0, 0.1, 0.80, Style::MATT } },
 		{ "hydraulic", { 0.760, 0.560, 0.110, 0, 0.5, 0.40, Style::PLASTIC } }, { "chrome", { 0.830, 0.835, 0.840, 0, 0.9, 0.08, Style::METAL } }, { "led", { 1.000, 0.900, 0.720, 0, 0, 1.0, Style::MATT } },
@@ -32,7 +32,7 @@ void addStylesAndMaterials(Author& a)
 	};
 	// Sheet cladding: sheets of 2 mm and their substructure in a layer of 20 mm. Wire mesh: the sheet of the model is 4 mm thick, and the mesh weighs 6 kg/m2, see Texture.cpp
 	const std::vector<Material> materials = {
-		{ "1.4401", 7850, "steel" }, { "Wire mesh 1.4401", 1500, "steel" }, { "Sheet cladding 1.4401", 1100, "steel" }, { "Larch", 590, "other" }, { "Hydraulic cylinder", 6000, "steel" }, { "Equipment", 300, "other" }, { "Laminated glass", 2500, "glass" },
+		{ "1.4401", 7850, "steel" }, { "A4-70", 7850, "steel" }, { "Weld metal G 42 4 M21 3Si1", 7850, "steel" }, { "Weld metal 19 12 3 L", 7850, "steel" }, { "Wire mesh 1.4401", 1500, "steel" }, { "Sheet cladding 1.4401", 1100, "steel" }, { "Larch", 590, "other" }, { "EPDM", 1200, "other" }, { "Hydraulic cylinder", 6000, "steel" }, { "Equipment", 300, "other" }, { "Laminated glass", 2500, "glass" },
 		{ "Insulating glass unit", 1750, "glass" }, { "Fibre-reinforced concrete", 2300, "concrete" }, { "Upholstery", 80, "other" }, { "Solid surface", 1700, "other" }, { "Landfill cover", 1800, "other" },
 		{ "Water-bound surface", 2000, "other" } };
 	for (const Material& m : materials)

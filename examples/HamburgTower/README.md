@@ -14,7 +14,7 @@ It is an example of how a building with curved and twisted shapes is created wit
 HamburgTower [HamburgTower.ifc]
 ```
 
-The program writes two files: the model, and the list of quantities `..._quantities.csv`.
+The program writes three files: the model, the structural design `..._design.md`, and the list of quantities `..._quantities.csv`.
 The model is in this folder: [HamburgTower.ifcZIP](HamburgTower.ifcZIP)
 
 | | |
@@ -42,13 +42,45 @@ The light, the sky and the land around the hill are added to the pictures.
 
 | | |
 |---|---|
-| Products | 9,405 |
-| Different parts | 1,885 |
-| Bolts and anchors | 3,004 |
-| Steel | 130 t |
-| Concrete | 345 m³ |
-| Entities in the file | 120,305 |
-| File size | 15 MB |
+| Products | 26,192 |
+| Different parts | 3,923 |
+| Welds (IfcFastener) | 4,967 |
+| Bolts and anchors (IfcMechanicalFastener) | 8,584 |
+| Steel | 158 t |
+| Concrete | 344 m³ |
+| Entities in the file | 307,863 |
+| File size | 30 MB |
+
+### Steel work
+
+| | |
+|---|---|
+| ![Segment of the railing with its posts, arms and welds](HamburgTower_railing.jpg) | ![Ribs, purlins and columns of the restaurant, the shell is hidden](HamburgTower_roof.jpg) |
+| Railing of the stair: welded segments, each post stands with two bolts on the stringer | Steel structure of the restaurant, the shell is hidden |
+| ![Node of the lattice with gusset plates, slotted ends of the diagonals, bolts and welds](HamburgTower_node.jpg) | ![Bolted joint of a rib with its end plates and fillet welds](HamburgTower_joint.jpg) |
+| Node of the lattice: gusset plates with fillet welds, end pieces of the diagonals with butt welds | Joint of a rib of the restaurant: end plates with fillet welds |
+
+The steel is divided into pieces that can be made in a workshop, transported on a normal truck and bolted together on the site:
+
+| Piece | Size | Joint on the site |
+|---|---|---|
+| Railing of the stair | 90 segments, about 2 m long, 22 to 48 kg | two bolts for each post, sleeves in the handrail |
+| Outer and inner stringer | 66 segments, up to 460 kg | bolted plates on the flanges and the web |
+| Treads and landings | one piece for each step, the wide ones at the start in several, up to 60 kg, landings up to 175 kg | bolts to angles at the stringers |
+| Columns of the lattice | tubes of up to 420 kg between nodes of up to 200 kg, the lowest pieces with their feet up to 980 kg | plug with bolts in the end of the tube |
+| Diagonals, struts, tubes to the lift shaft | up to 101 kg | slotted ends, bolted to the gusset plates |
+| Lift shaft | columns of up to 12.9 m and 420 kg, beams | bolted end plates |
+| Levelling ring | 4 segments of 1.6 t | bolted end plates |
+| Edge and ring beam of the platform | segments of up to 520 kg | bolted plates |
+| Ribs and beams of the restaurant | welded I sections of up to 7.4 m and 340 kg | bolted end plates |
+| Hull | one panel of mesh for each quarter turn, rolled up for the transport | fixed on the rim and on an angle at the stringer, U bolts on the rods between them |
+| Skin of the shell | 52 segments, up to 3 m wide and 590 kg | welded and ground on the site |
+
+[Design.cpp](src/Design.cpp) is a preliminary structural design according to the Eurocodes. It runs before the model is written: a frame in space of the tower with wind from 8 directions, another one of the restaurant, and 77 checks of members and joints.
+It also finds the throat of 68 types of welds from the forces of the joints (EN 1993-1-8, section 4), and the model takes its welds from there: fillet welds, butt welds of tubes and mitres, and single bevel butt welds, each one as an `IfcFastener` that is related to the parts it joins.
+The program writes no model if one of the checks fails.
+
+The design shows that the sections, joints and welds are reasonable. It does not replace the structural analysis and the independent check that a building permit requires. The report lists what is not part of it, for example fatigue, vibrations and the foundation.
 
 ### Wire mesh of the hull
 
@@ -63,11 +95,9 @@ Programs that do not support the textures of IFC show the hull as a glossy metal
 The dimensions are taken from the drawings 1:200, 1:50 and 1:10, the structural analysis with SOFiSTiK, and the 3D model of the authors.
 What the draft leaves open is added in a simple way, so that the model is complete:
 
-- Tower: cross beams of the stair, supports of the first flight, parts of the lifts
-- Restaurant: layers of the shell, prints of the glass, partitions of the basement, footings, foundation and retaining walls, types of the furniture, equipment of the kitchen
+- Tower: cross beams of the stair, supports of the first flight, parts of the lifts, division into pieces, joints and welds
+- Restaurant: layers of the shell, joints of the ribs, prints of the glass, partitions of the basement, footings, foundation and retaining walls, types of the furniture, equipment of the kitchen
 - Hill: levels between the paths, a third step from the terrace to the meadow. The path falls evenly from the end of the ramp, and the yard is at the level of the basement floor
-
-This model has no structural analysis of its own.
 
 The model is georeferenced with `IfcMapConversion` in ETRS89 / UTM zone 32N (EPSG:25832): the axis of the tower is at 568300.8 E, 5929532.0 N, and the terrace is 35.5 m above NN.
 The position is measured in the site plan of the authors, which fits to the city map 1:5000. The accuracy is about 2 m.
@@ -75,7 +105,7 @@ The position is measured in the site plan of the authors, which fits to the city
 After the model is assembled, a clash check looks for elements that occupy the same space, with the exact meshes of all elements. The program returns an error if it finds one.
 Intended overlaps are bolts in rolled sections, steel that is cast into concrete, and paths, kerbs, lights and benches in the ground.
 
-Not modelled: welds, reinforcement, pipes, ducts and cables. The single wires of the hull are only in the texture.
+Not modelled: reinforcement, pipes, ducts and cables. The single wires of the hull are only in the texture.
 
 ## How the model is written
 
@@ -85,11 +115,14 @@ Curved shapes are closed meshes. [Shapes.h](src/Shapes.h) adds what they need: s
 | File | Content |
 |---|---|
 | [Tower.h](src/Tower.h), [Tower.cpp](src/Tower.cpp) | dimensions of the tower, and the curves of the stair and the hull as functions of the angle that a visitor has walked |
+| [Design.cpp](src/Design.cpp), [Frame3D.cpp](src/Frame3D.cpp) | loads, checks and welds, and the analysis of a frame in space |
+| [Fabrication.cpp](src/Fabrication.cpp) | pieces of the workshop with their welds, prepared ends of tubes, sections with mitres |
 | [Structure.cpp](src/Structure.cpp) | foundation with the levelling ring, lattice, lift shaft, struts |
-| [Stair.cpp](src/Stair.cpp) | spiral stair with stringers, treads, railings and lights |
+| [Stair.cpp](src/Stair.cpp), [Stringers.cpp](src/Stringers.cpp), [Railing.cpp](src/Railing.cpp) | spiral stair with its treads, the segments of the stringers and their joints, railings and lights |
 | [Hull.cpp](src/Hull.cpp), [Texture.cpp](src/Texture.cpp) | wire mesh with its rim, brackets and rods, and its texture |
 | [Platform.cpp](src/Platform.cpp), [Entrance.cpp](src/Entrance.cpp) | viewing platform, entrance, lifts |
 | [Pavilion.cpp](src/Pavilion.cpp), [Skin.cpp](src/Skin.cpp), [FitOut.cpp](src/FitOut.cpp) | restaurant with its shell, facade and basement, the smooth skin of the shell, and the furniture |
+| [RoofSteel.cpp](src/RoofSteel.cpp), [BasementStair.cpp](src/BasementStair.cpp) | ribs, beams and columns of the restaurant, and the stairs to its basement |
 | [Site.cpp](src/Site.cpp) | terrace and hill |
 | [Materials.cpp](src/Materials.cpp) | styles and materials |
 

@@ -59,9 +59,9 @@ Pt hullFoot(double angle)
 			{ 135, 4300 }, { 146.25, 3950 }, { 157.5, 3700 }, { 168.75, 3275 } };
 		return { interpolate(table, angle), angle < 165 ? GROUND + 20 : 15 };		// at the end it stands on the levelling ring
 	}
-	if (angle < 360) { return { HULL_FOOT, 20 }; }							// on the levelling ring
+	if (angle < 360) { return { RING_HULL_FOOT, 20 }; }						// on the levelling ring, outside of the feet of the columns
 	if (angle > TURN + 332) { return { platformEdge(angle) + 34, DECK - 290 }; }	// the last piece has no more space beside the stair, it ends at the edge of the platform
-	return { HULL_FOOT, stringerLevel(angle - 360) + 60 };
+	return { angle < 360 + 1.5 * FACET ? RING_HULL_FOOT : HULL_FOOT, stringerLevel(angle - 360) + 60 };
 }
 
 double hullRadius(double angle, double z)
@@ -72,6 +72,66 @@ double hullRadius(double angle, double z)
 	if (angle >= 360 && angle < TURN) { foot.y = helixLevel(angle - 360) + 60; }
 	const double height = rimLevel(angle) - foot.y, full = 4 * STOREY + RIM_HEIGHT - 60;
 	return foot.x + (rimRadius(angle) + 55 - foot.x) * std::pow(std::clamp((z - foot.y) / height, 0.0, 1.0), 1 + std::pow(height / full, 4));
+}
+
+double rodLevel(double angle, int storeys) { return helixLevel(angle) - STOREY * storeys - STRINGER_HEIGHT / 2; }
+
+bool hasRod(double angle, int storeys)
+{
+	const double z = rodLevel(angle, storeys);
+	return angle > FACET - 1 && z > 400 && z < rimLevel(angle) - 1800 && angle < TURN + 280 && (std::abs(std::remainder(angle - 270, 360)) > 36 || z > ENTRANCE_TOP + 100);
+}
+
+double rodRadius(double angle, int storeys)
+{
+	// 29 mm behind the hull, which leans outwards
+	const double z = rodLevel(angle, storeys), slope = (hullRadius(angle, z + 10) - hullRadius(angle, z - 10)) / 20;
+	return hullRadius(angle, z) - 29 * std::hypot(1, slope);
+}
+
+double spacerLength(int number, int storeys)
+{
+	const double angle = 45 * number;
+	if (storeys < 1 || storeys > 3 || number >= 8 * 5 || !hasRod(angle, storeys)) { return 0; }
+	const double l = rodRadius(angle, storeys) - COLUMN_RADIUS - COLUMN_DIAMETER / 2;
+	return l < 170 ? 0 : l;
+}
+
+double outerEdge(double angle) { return angle > TURN ? platformEdge(angle) : stairEdge(angle); }
+
+StrutData strutAt(int m)
+{
+	StrutData s;
+	s.angle = 45 * m;
+	s.level = walkLevel(s.angle);
+	s.column = m % 8;
+	s.node = m <= 2 * QUARTERS ? m - 2 : (m % 2 == 0 ? 2 * QUARTERS - 2 : 2 * QUARTERS - 1);
+	s.run = outerEdge(s.angle) - STRINGER_WIDTH / 2 - COLUMN_RADIUS;
+	s.rise = s.level - STRINGER_HEIGHT - 55 - nodeLevel(s.node);
+	s.slope = std::atan2(s.rise, s.run);
+	return s;
+}
+
+PlatformBeam platformBeam(int c)
+{
+	const Vec3 column = columnAxis(c, PLATFORM_BEAM_AXIS);
+	PlatformBeam b;
+	b.target = { c % 4 == 2 ? 0 : (column.x > 0 ? CORE_X : -CORE_X), c % 4 == 0 ? 0 : (column.y > 0 ? CORE_Y : -CORE_Y), column.z };
+	b.d = normalized(column - b.target);
+	b.to_column = length(column - b.target);
+	b.to_edge = b.to_column + toPlatformEdge(column, b.d);
+	return b;
+}
+
+double toPlatformEdge(const Vec3& from, const Vec3& d)
+{
+	double l = 0;
+	for (double step = 2000; step > 0.001; step /= 2)
+	{
+		const Vec3 p = from + d * (l + step);
+		l += std::hypot(p.x, p.y) < facetRadius(TURN + walkedAngle(p), [](double angle) { return platformEdge(angle) - STRINGER_WIDTH; }) ? step : 0;
+	}
+	return l;
 }
 
 Vec3 onCircle(double angle, double radius, double z)
@@ -153,24 +213,24 @@ double pathLength(const std::vector<Vec3>& path)
 	return l;
 }
 
-Tower::Tower(Author& author) : a(author)
+Tower::Tower(Author& author) : a(author), design(designTower())
 {
 	auto kind = [&](const char* ifc_class, const char* type, const char* mark, const char* pset, int flags, const char* quantities, ClashGroup clash) { return a.addKind({ ifc_class, type, mark, pset, flags, quantities, 0, clash }); };
 	constexpr int LB = KindInfo::LOAD_BEARING, EXT = KindInfo::EXTERNAL;
 	spiral_stair = kind("IfcStair", "SPIRAL_STAIR", "STR", "Pset_StairCommon", LB | EXT, "", ClashGroup::STRUCTURE);
-	spiral_flight = kind("IfcStairFlight", "SPIRAL", "SF", "Pset_StairFlightCommon", 0, "Qto_StairFlightBaseQuantities", ClashGroup::STRUCTURE);
 	jack = kind("IfcActuator", "HYDRAULICACTUATOR", "HJ", "Pset_ActuatorTypeCommon", 0, "", ClashGroup::STRUCTURE);
 	shell = kind("IfcRoof", "FREEFORM", "RO", "Pset_RoofCommon", LB | EXT, "", ClashGroup::ENVELOPE);
 	ramp = kind("IfcRampFlight", "STRAIGHT", "RP", "Pset_RampFlightCommon", 0, "", ClashGroup::OUTSIDE);
 	rim = kind("IfcMember", "MEMBER", "RI", "Pset_MemberCommon", LB | EXT, "Qto_MemberBaseQuantities", ClashGroup::STRUCTURE);
 	hull = kind("IfcElementAssembly", "USERDEFINED", "HU", "", 0, "", ClashGroup::ENVELOPE);
+	weld = kind("IfcFastener", "WELD", "w", "Pset_ElementComponentCommon", 0, "", ClashGroup::STRUCTURE);
 }
 
 void Tower::bolts(int diameter, const std::string& grade, double grip, const Frame& frame, const std::vector<Pt>& positions, In where)
 {
 	for (const Pt& p : positions)
 	{
-		a.place(a.bolt(diameter, grade, grip), frame.at(p.x, p.y, 0), where);
+		a.place(a.bolt(diameter, grade, std::round(grip * 10) / 10), frame.at(p.x, p.y, 0), where);
 	}
 }
 
@@ -182,14 +242,4 @@ PartDef* Tower::stairLight()
 		light->with({ "Pset_LightFixtureTypeCommon", "TotalWattage", Property::POWER, 6 })->with({ "Pset_LightFixtureTypeCommon", "NumberOfSources", Property::INTEGER, 1 });
 	}
 	return light;
-}
-
-void Tower::railingPost(std::vector<Body>& bodies, const Frame& f, double before, double after)
-{
-	const double bar = RAILING - 2 * HANDRAIL_RADIUS;
-	bodies.push_back(a.extrude(a.rectangle(40, 12), f.at(0, 0, 14), bar - 14, "steel light"));
-	// base plate, bent as the stringer
-	const double down = 40 * before, up = 40 * after;
-	bodies.push_back(a.extrude(a.polygon({ { -40, up + 2 }, { 0, 2 }, { 40, 2 - down }, { 40, 12 - down }, { 0, 12 }, { -40, up + 12 } }), Frame{ f.point({ -40, 0, 0 }), f.y, f.z, f.x }, 80, "steel plate"));
-	bodies.push_back(a.extrude(a.polygon(rect(-114, -6, -20, 6)), f.at(0, 0, bar - 12), 12, "steel light"));
 }

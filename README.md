@@ -157,6 +157,7 @@ CheckFile example.ifc 2
 - [IndustrialHall](examples/IndustrialHall): creates a steel hall with all plates, bolts and welds, foundations, loading docks and offices, checked by a structural design
 - [OfficeTower](examples/OfficeTower): creates an office tower with structure, facade, furnished interior, building services, roof garden and plaza, with a preliminary design and a clash check
 - [GlassShards](examples/GlassShards): creates a high-rise of three glass shards with sharp edges that connect two existing blocks, with structure, building services, a georeferenced site, a preliminary design and a clash check
+- [OrganPipes](examples/OrganPipes): creates a high-rise of seventeen round glass pipes on the same plot, with flat slabs on round columns, three cores, furnished floors, a preliminary design and a clash check
 - [SimpleViewerExampleQt](examples/SimpleViewerExampleQt): viewer with Qt and OpenGL
 
 The programming interface has changed since earlier versions, see [MIGRATION.md](MIGRATION.md).
@@ -242,6 +243,28 @@ The facade is glass from the ground to the roof. It is a design study of our own
 - The model has 122,144 products with 4,094 different parts, 649 rooms, and 1,544,853 entities in 136 MB
 - 39,335 ducts, pipes, cable trays and fittings are connected by ports, and the program checks that each of them reaches its plant
 - 129 checks of a preliminary design cover the structure, the foundations and the escape ways. The program writes no model if one of them fails
+
+
+## Showcase: organ pipes of glass around a court, written with IFC++
+
+The example [OrganPipes](examples/OrganPipes) writes another high-rise of 100 m for the same plot: seventeen round pipes of glass around a court that opens to the crossing. Two rows of pipes step down to the existing blocks and join them.
+It is a design study of our own, not a project of the city.
+
+<p align="center">
+  <a href="examples/OrganPipes"><img
+    src="examples/OrganPipes/OrganPipes.jpg"
+    width="100%" alt="Seventeen round glass pipes of different heights with lit floors at dusk, seen from the crossing"></a>
+</p>
+<p align="center">
+  <img src="examples/OrganPipes/OrganPipes_court.jpg" width="49%" alt="The court between the pipes with a red maple">
+  <img src="examples/OrganPipes/OrganPipes_terrace.jpg" width="49%" alt="Garden with a red maple on the roof of a pipe">
+</p>
+<p align="center"><sub>All pictures are drawn from the meshes that IFC++ creates from the file. The light, the sky and the buildings in the background are added.</sub></p>
+
+- View the model in the browser: [open OrganPipes in xeoIFC](https://xeofoundry.github.io/xeoIFC-apps/?load=https://raw.githubusercontent.com/ifcquery/ifcplusplus/master/examples/OrganPipes/OrganPipes.ifcZIP), without installing anything
+- Download the model: [OrganPipes.ifcZIP](examples/OrganPipes/OrganPipes.ifcZIP) (18 MB, IFC4X3). It is georeferenced with `IfcMapConversion`. Outlines of the neighbours: GeoSN, dl-de/by-2-0
+- The model has 42,668 products with 3,359 different parts, 466 rooms, and 706,213 entities in 76 MB. Building services are not part of it
+- 50 checks of a preliminary design cover the structure, the foundations and the escape ways. The program writes no model if one of them fails
 
 
 ## Web-based alternative: xeoIFC

@@ -1,5 +1,6 @@
 // Copyright 2005-2026 Johannes Oelschlaeger, Jan Voswinckel and Fabian Gerold. All rights reserved, not under the MIT license, see LICENSE.txt in the folder of this example
 
+#include "Fabrication.h"
 #include "Pavilion.h"
 
 #include <set>
@@ -173,25 +174,54 @@ namespace
 				a.place(part, frameAt(0, 0, -PLANK), t.level[0]);
 			}
 		}
-		auto timber = [&](const std::string& name, const std::string& description, const Polygon& p, bool along_y, double height, double top)
+		auto swapped = [](const Polygon& p) { Polygon q; for (size_t i = p.size(); i-- > 0;) { q.push_back({ p[i].y, p[i].x }); } return q; };
+		auto range = [](const Polygon& p) { Pt r = { 1e30, -1e30 }; for (const Pt& q : p) { r = { std::min(r.x, q.x), std::max(r.y, q.x) }; } return r; };
+		// in pieces of up to 6.3 m with joints on these supports. The timber leads along x or along y
+		auto timber = [&](const std::string& name, const std::string& description, const Polygon& whole, bool along_y, double height, double top, const std::vector<double>& supports)
 		{
-			PartDef* part = a.part(Kind::MEMBER, name, description, "Larch", "batten", { a.extrude(a.polygon(p), Frame(), height) });
-			double low = 1e30, high = -1e30;
-			for (const Pt& q : p) { low = std::min(low, along_y ? q.y : q.x); high = std::max(high, along_y ? q.y : q.x); }
-			part->length = high - low;
-			a.place(part, frameAt(0, 0, top - height), t.level[0]);
-			return Pt{ low, high };
+			const Polygon p = along_y ? swapped(whole) : whole;
+			const Pt ends = range(p);
+			for (double from = ends.x; from < ends.y - 1;)
+			{
+				double to = ends.y;
+				if (to - from > 6300)
+				{
+					for (double x : supports) { if (x > from + 1000 && x < ends.y - 300 && (x - from <= 6300 || to == ends.y)) { to = x; } }
+				}
+				const Polygon piece = clipped(p, from + (from > ends.x ? 1.5 : 0), to - (to < ends.y ? 1.5 : 0));
+				PartDef* part = a.part(Kind::MEMBER, name, description, "Larch", "batten", { a.extrude(a.polygon(along_y ? swapped(piece) : piece), Frame(), height) });
+				part->length = to - from;
+				a.place(part, frameAt(0, 0, top - height), t.level[0]);
+				from = to;
+			}
 		};
+		const std::vector<Polygon> beams = boards(deck(60), {}, 0, 120, 2080);
 		for (const Polygon& joist : boards(deck(40), {}, 90, 80, 520))
 		{
-			timber("Joist of the terrace", "80 x 160 mm", joist, true, JOIST, -PLANK);
+			const double x = (joist[0].x + joist[2].x) / 2;
+			std::vector<double> supports;
+			for (const Polygon& beam : beams) { if (range(beam).x < x - 40 && range(beam).y > x + 40) { supports.push_back((beam[0].y + beam[2].y) / 2); } }
+			timber("Joist of the terrace", "80 x 160 mm", joist, true, JOIST, -PLANK, supports);
 		}
-		std::vector<Polygon> pads;
-		for (const Polygon& beam : boards(deck(60), {}, 0, 120, 2080))
+		// posts with a plate at both ends
+		constexpr double POST_PLATE = 10, POST_HEIGHT = -PLANK - JOIST - BEAM - PAD_TOP;
+		Workpiece post(t, "Post of the terrace", "TP");
+		const int steel = post.add(a.member(Kind::COLUMN, "Post of the terrace", "SHS100x5", POST_HEIGHT - 2 * POST_PLATE, "S355", "galvanised"), frameAt(0, 0, POST_PLATE));
+		PartDef* plate = a.plate(Kind::BASE_PLATE, "Plate of a post", rect(-108, -60, 108, 60), POST_PLATE, "S355", "steel plate", { { -80, 0, 14 }, { 80, 0, 14 } });
+		for (const Frame& end : { frameAt(0, 0, 0), Frame{ { 0, 0, POST_HEIGHT }, { 1, 0, 0 }, { 0, -1, 0 }, { 0, 0, -1 } } })
 		{
-			const Pt range = timber("Beam of the terrace", "120 x 200 mm", beam, false, BEAM, -PLANK - JOIST);
+			post.weld("terrace post", steel, post.add(plate, end), Frame(), std::vector<Mesh>{ prismBead(hollowPath(100, 100, 5).points, Frame(), end.at(0, 0, POST_PLATE), post.leg("terrace post")) }, 400);
+		}
+		PartDef* screw = a.part(Kind::BOLT, "M12x90 8.8", "Coach screw", "8.8", "bolt", { a.extrude(a.polygon(regularPolygon(18 / std::sqrt(3.0), 6)), frameAt(0, 0, POST_PLATE + 2.5), 7.5), a.extrude(a.ring(24, 13), frameAt(0, 0, POST_PLATE), 2.5), a.extrude(a.circle(12), frameAt(0, 0, POST_PLATE - 80), 82.5) });
+		screw->diameter = 12;
+		screw->length = 90;
+		screw->clash = Clash::NONE;
+		std::vector<Polygon> pads;
+		for (const Polygon& beam : beams)
+		{
+			std::vector<double> supports;
 			const double y = (beam[0].y + beam[2].y) / 2, low = -PLANK - JOIST - BEAM;
-			double from = range.x + 400, to = range.y - 400;
+			double from = range(beam).x + 400, to = range(beam).y - 400;
 			auto at_edge = [&](double x) { return distanceTo(EDGE, x, y) < 500 || distanceTo(terraceEdge(), x, y) < 500; };
 			while (from < to && at_edge(from)) { from += 20; }
 			while (from < to && at_edge(to)) { to -= 20; }
@@ -207,10 +237,17 @@ namespace
 				}
 				const double height = r < FOUNDATION_RADIUS + 360 ? PAD_TOP - FOUNDATION_TOP - 3 : 800;		// near the tower they stand on its foundation
 				a.place(a.part(Kind::PAD_FOOTING, "Footing of the terrace", "0.50 x 0.50 m", "C30/37", "concrete", { a.box(-250, -250, 0, 250, 250, height) }), frameAt(p.x, p.y, PAD_TOP - height), t.foundation);
+				supports.push_back(p.x);
 				pads.push_back(rect(p.x - 255, p.y - 255, p.x + 255, p.y + 255));
-				PartDef* post = a.member(Kind::COLUMN, "Post of the terrace", "SHS100x5", low - PAD_TOP, "S355", "galvanised");
-				a.place(post, frameAt(p.x, p.y, PAD_TOP), t.foundation);
+				const Frame foot = frameAt(p.x, p.y, PAD_TOP);
+				post.place(foot, t.foundation);
+				for (double x : { -80.0, 80.0 })
+				{
+					a.place(a.anchor(12, "8.8", 150, 0, POST_PLATE), foot.at(x, 0, 0), t.foundation);
+					a.place(screw, Frame{ { p.x + x, p.y, low }, { 1, 0, 0 }, { 0, -1, 0 }, { 0, 0, -1 } }, t.level[0]);
+				}
 			}
+			timber("Beam of the terrace", "120 x 200 mm", beam, false, BEAM, -PLANK - JOIST, supports);
 		}
 		a.place(a.part(Kind::SUBBASE, "Gravel below the terrace", "0.10 m", "Gravel", "soil", { a.extrude(a.polygon(deck(120), pads), Frame(), 100) }), frameAt(0, 0, -750), a.siteContainer());
 	}
@@ -363,29 +400,15 @@ namespace
 		{
 			if (shellDepth(p) < -250) { line.push_back(p); }
 		}
-		line = divided(line, 8);
-		std::vector<Body> bodies;
-		auto at = [&](size_t i, double height)
+		line = divided(line, 11);
+		std::vector<Vec3> corners;
+		for (size_t i = line.size(); i-- > 0;)
 		{
 			const double part = 1 - lineLength(std::vector<Pt>(line.begin() + i, line.end())) / lineLength(beside);
-			return Vec3{ line[i].x, line[i].y, yardWallTop(i + 1 == line.size() ? 1 : part) + height };
-		};
-		for (double height : { 200.0, 420.0, 640.0, 860.0, 1100.0 })
-		{
-			std::vector<Vec3> path;
-			for (size_t i = 0; i < line.size(); ++i) { path.push_back(at(i, height)); }
-			bodies.push_back(a.tube(path, height > 1000 ? 22 : 6, "stainless"));
+			corners.push_back({ line[i].x, line[i].y, yardWallTop(part) });
 		}
-		for (size_t i = 0; i < line.size(); ++i)
-		{
-			bodies.push_back(a.cylinder(at(i, 12), at(i, 1080), 34));
-			bodies.push_back(a.cylinder(at(i, 12), at(i, 24), 120));
-		}
-		PartDef* railing = a.part(Kind::RAILING, "Railing of the delivery ramp", "Stainless steel with wires", "1.4401", "stainless", bodies);
-		railing->length = lineLength(line);
-		railing->height = RAILING;
-		railing->weight = 11 * railing->length / 1000;
-		a.place(railing, Frame(), a.siteContainer());
+		const Element railing = a.group(Kind::RAILING, "Railing of the delivery ramp", "Posts of flat steel, handrail and wires of stainless steel", Frame(), a.siteContainer(), { { "Pset_RailingCommon", "Height", Property::LENGTH, RAILING } });
+		railingOnConcrete(t, corners, 150, railing);
 	}
 
 	void Site::paths()
