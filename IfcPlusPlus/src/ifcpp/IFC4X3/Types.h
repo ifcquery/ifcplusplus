@@ -4888,11 +4888,11 @@ namespace IFC4X3
 	{
 	public:
 		IfcInteger() = default;
-		IfcInteger( int value ) { m_value = value; }
+		IfcInteger( int64_t value ) { m_value = value; }
 		uint32_t classID() const override { return 1939436016; }
 		void writeStepParameter( StepStream& stream, bool is_select_type, size_t precision ) const override;
 		static shared_ptr<IfcInteger> createObjectFromSTEP( std::string_view arg, StepReadContext& context );
-		int m_value = 0;
+		int64_t m_value = 0;
 	};
 
 	// TYPE IfcIntegerCountRateMeasure = INTEGER;
@@ -8527,11 +8527,11 @@ namespace IFC4X3
 	{
 	public:
 		IfcTimeStamp() = default;
-		IfcTimeStamp( int value ) { m_value = value; }
+		IfcTimeStamp( int64_t value ) { m_value = value; }
 		uint32_t classID() const override { return 2591213694; }
 		void writeStepParameter( StepStream& stream, bool is_select_type, size_t precision ) const override;
 		static shared_ptr<IfcTimeStamp> createObjectFromSTEP( std::string_view arg, StepReadContext& context );
-		int m_value = 0;
+		int64_t m_value = 0;
 	};
 
 	// TYPE IfcTorqueMeasure = REAL;

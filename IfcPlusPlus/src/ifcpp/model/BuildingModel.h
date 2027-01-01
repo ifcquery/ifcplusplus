@@ -18,6 +18,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #pragma once
 
 #include <atomic>
+#include <cstdint>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -100,6 +102,11 @@ public:
 
 	/*! \brief Method getFileHeader. Returns the header section in STEP format, from HEADER to ENDSEC */
 	const std::string& getFileHeader() { return m_file_header; }
+
+	/*! \brief Names of the entities in the loaded file that this library does not know, for example some that exist only in IFC2X3. They are not in the model, so they are missing if it is written again. */
+	const std::set<std::string>& getUnknownEntityNames() const { return m_unknown_entity_names; }
+	void addUnknownEntityNames(const std::set<std::string>& names) { m_unknown_entity_names.insert(names.begin(), names.end()); }
+
 	const std::string& getFileDescription() { return m_IFC_FILE_DESCRIPTION; }
 	const std::string& getFileName() { return m_IFC_FILE_NAME; }
 
@@ -168,6 +175,7 @@ private:
 	shared_ptr<IFC4X3::IfcGeometricRepresentationContext>	m_geom_context_3d;
 	shared_ptr<UnitConverter>							m_unit_converter;
 	std::string											m_file_header;
+	std::set<std::string>								m_unknown_entity_names;
 	std::string											m_IFC_FILE_DESCRIPTION;
 	std::string											m_IFC_FILE_NAME;
 	SchemaVersionEnum									m_ifc_schema_version_loaded_file = IFC_VERSION_UNDEFINED;

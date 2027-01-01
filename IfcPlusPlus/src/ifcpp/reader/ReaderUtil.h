@@ -22,7 +22,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OU
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include "ifcpp/model/BasicTypes.h"
@@ -62,7 +62,7 @@ struct IFCQUERY_EXPORT StepReadContext
 	const BuildingEntity* m_current_entity = nullptr;
 	std::vector<std::pair<std::string, std::string> > m_errors;		// key (empty in case of addError) and text
 	size_t m_num_omitted_errors = 0;								// number of errors which are not in m_errors
-	std::unordered_set<std::string> m_error_keys;
+	std::unordered_map<std::string, size_t> m_error_keys;			// key and number of errors with it
 	std::set<int> m_entity_ids_not_found;
 };
 
@@ -112,6 +112,7 @@ private:
 bool readValue( std::string_view arg, bool& value, StepReadContext& context );
 bool readValue( std::string_view arg, LogicalEnum& value, StepReadContext& context );
 bool readValue( std::string_view arg, int& value, StepReadContext& context );
+IFCQUERY_EXPORT bool readValue( std::string_view arg, int64_t& value, StepReadContext& context );
 bool readValue( std::string_view arg, double& value, StepReadContext& context );
 bool readValue( std::string_view arg, std::string& value, StepReadContext& context );
 

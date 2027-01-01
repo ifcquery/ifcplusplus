@@ -476,7 +476,8 @@ std::string_view StepListReader::next()
 // ------------------------------------------------ numbers ----------------------------------------------------
 
 //\brief Converts text to a number. Returns the position behind the number, or begin if there is no number.
-static const char* parseNumber( const char* begin, const char* end, int& value )
+template<typename Integer>
+static const char* parseInteger( const char* begin, const char* end, Integer& value )
 {
 	const std::from_chars_result result = std::from_chars( begin != end && *begin == '+' ? begin + 1 : begin, end, value );
 	if( result.ec != std::errc() )
@@ -493,6 +494,9 @@ static const char* parseNumber( const char* begin, const char* end, int& value )
 	}
 	return number_end;
 }
+
+static const char* parseNumber( const char* begin, const char* end, int& value ) { return parseInteger( begin, end, value ); }
+static const char* parseNumber( const char* begin, const char* end, int64_t& value ) { return parseInteger( begin, end, value ); }
 
 #if ( defined(__SIZEOF_INT128__) && !defined(_MSC_VER) ) || ( defined(_MSC_VER) && defined(_M_X64) && !defined(__clang__) )
 #define IFCPP_HAS_128_BIT_DIVISION
@@ -676,6 +680,11 @@ bool readValue( std::string_view arg, int& value, StepReadContext& context )
 	return readNumber( arg, value, context );
 }
 
+bool readValue( std::string_view arg, int64_t& value, StepReadContext& context )
+{
+	return readNumber( arg, value, context );
+}
+
 bool readValue( std::string_view arg, double& value, StepReadContext& context )
 {
 	return readNumber( arg, value, context );
@@ -722,9 +731,9 @@ bool readValue( std::string_view arg, std::string& value, StepReadContext& conte
 	else
 	{
 		context.addError( "not a valid text: " + std::string( arg ) );
-		if( text.empty() || text.front() == '#' )
+		if( text.empty() || text.front() == '#' || text.front() == '(' )
 		{
-			// for example date and time, which were entities in older IFC versions
+			// for example date and time, which were entities in older IFC versions, or a list of references
 			return false;
 		}
 		value = text;
@@ -871,12 +880,18 @@ void StepReadContext::addError( const std::string& text )
 
 void StepReadContext::addErrorOnce( const std::string& key, const std::string& text )
 {
-	if( m_errors.size() >= MAX_NUM_ERRORS )
+	const auto it_key = m_error_keys.find( key );
+	if( it_key != m_error_keys.end() )
 	{
-		m_num_omitted_errors += m_error_keys.count( key ) == 0 ? 1 : 0;
+		++it_key->second;
 	}
-	else if( m_error_keys.insert( key ).second )
+	else if( m_errors.size() >= MAX_NUM_ERRORS )
 	{
+		++m_num_omitted_errors;
+	}
+	else
+	{
+		m_error_keys.emplace( key, 1 );
 		addError( text );
 		m_errors.back().first = key;
 	}
@@ -886,12 +901,23 @@ void StepReadContext::addErrors( const StepReadContext& other )
 {
 	for( const std::pair<std::string, std::string>& error : other.m_errors )
 	{
-		if( m_errors.size() >= MAX_NUM_ERRORS )
+		const auto it_other_key = error.first.empty() ? other.m_error_keys.end() : other.m_error_keys.find( error.first );
+		const size_t num_errors = it_other_key == other.m_error_keys.end() ? 1 : it_other_key->second;
+		const auto it_key = error.first.empty() ? m_error_keys.end() : m_error_keys.find( error.first );
+		if( it_key != m_error_keys.end() )
 		{
-			m_num_omitted_errors += error.first.empty() || m_error_keys.count( error.first ) == 0 ? 1 : 0;
+			it_key->second += num_errors;
 		}
-		else if( error.first.empty() || m_error_keys.insert( error.first ).second )
+		else if( m_errors.size() >= MAX_NUM_ERRORS )
 		{
+			m_num_omitted_errors += num_errors;
+		}
+		else
+		{
+			if( !error.first.empty() )
+			{
+				m_error_keys.emplace( error.first, num_errors );
+			}
 			m_errors.push_back( error );
 		}
 	}
@@ -968,7 +994,10 @@ shared_ptr<BuildingObject> readEntityOrTypedValue( std::string_view arg, StepRea
 	if( !splitTypedValue( arg, type_name, value ) )
 	{
 		context.addErrorOnce( getErrorKey( context, "value" ), "value without type name: " + std::string( arg ) );
-		return shared_ptr<BuildingObject>();
+		// texts and numbers are kept with a general type
+		const char c = arg.empty() ? '\0' : arg.front();
+		const bool is_number = isDigit( c ) || ( ( c == '-' || c == '+' ) && arg.size() > 1 );
+		return c == '\'' ? IFC4X3::TypeFactory::createTypeObject( "IFCLABEL", arg, context ) : is_number ? IFC4X3::TypeFactory::createTypeObject( "IFCREAL", arg, context ) : shared_ptr<BuildingObject>();
 	}
 	return IFC4X3::TypeFactory::createTypeObject( type_name, value, context );
 }

@@ -998,6 +998,7 @@ void ReaderSTEP::readData( std::string_view data, BuildingModel& model )
 	{
 		text += "unknown IFC entity: " + unknown_entity + "\n";
 	}
+	model.addUnknownEntityNames( unknown_entities );
 	if( !text.empty() )
 	{
 		messageCallback( text, StatusCallback::MESSAGE_TYPE_UNKNOWN_ENTITY, __FUNC__ );
@@ -1006,7 +1007,9 @@ void ReaderSTEP::readData( std::string_view data, BuildingModel& model )
 	text.clear();
 	for( const std::pair<std::string, std::string>& error : context.m_errors )
 	{
-		text += error.second + "\n";
+		const auto it_key = error.first.empty() ? context.m_error_keys.end() : context.m_error_keys.find( error.first );
+		const bool is_repeated = it_key != context.m_error_keys.end() && it_key->second > 1;
+		text += error.second + ( is_repeated ? " (and " + std::to_string( it_key->second - 1 ) + " more of this kind)" : "" ) + "\n";
 	}
 	if( context.m_num_omitted_errors > 0 )
 	{

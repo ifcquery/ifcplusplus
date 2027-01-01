@@ -512,6 +512,7 @@ void CSG_Adapter::computeCSG(shared_ptr<MeshSet3>& op1, const std::vector<shared
 void CSG_Adapter::computeCSG(ItemShapeData& item, const std::vector<shared_ptr<MeshSet3> >& operands2, MeshBoolean::Operation operation, const GeomProcessingParams& params)
 {
 	PreparedOperands prepared;
+	const bool hasBody = !item.m_meshsets.empty() || !item.m_meshsets_open.empty();
 	for (shared_ptr<MeshSet3>& meshset : item.m_meshsets)
 	{
 		computeWithPreparedOperands(meshset, operands2, operation, params, prepared);
@@ -529,6 +530,10 @@ void CSG_Adapter::computeCSG(ItemShapeData& item, const std::vector<shared_ptr<M
 	for (std::vector<shared_ptr<MeshSet3> >* meshsets : { &item.m_meshsets, &item.m_meshsets_open })
 	{
 		meshsets->erase(std::remove(meshsets->begin(), meshsets->end(), nullptr), meshsets->end());
+	}
+	if (hasBody && item.m_meshsets.empty() && item.m_meshsets_open.empty())
+	{
+		sendWarning("Boolean operation: nothing is left of the body", params);
 	}
 }
 

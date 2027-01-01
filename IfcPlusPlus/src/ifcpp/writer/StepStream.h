@@ -43,9 +43,11 @@ public:
 		return *this;
 	}
 
-	StepStream& operator<<( int value )
+	StepStream& operator<<( int value ) { return *this << static_cast<int64_t>( value ); }
+
+	StepStream& operator<<( int64_t value )
 	{
-		char digits[16];
+		char digits[24];
 		const std::to_chars_result result = std::to_chars( digits, digits + sizeof( digits ), value );
 		m_buffer.append( digits, result.ptr - digits );
 		return *this;

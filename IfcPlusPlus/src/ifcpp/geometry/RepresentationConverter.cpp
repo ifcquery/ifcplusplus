@@ -77,6 +77,13 @@ namespace
 		return text == identifier;
 	}
 
+	/// \return The scale of the drawings that the representation has been made for, for example 0.02 for 1:50. 0 if it is unknown
+	double getTargetScale( const IfcRepresentation& representation )
+	{
+		const IfcGeometricRepresentationSubContext* context = fastDynamicCast<IfcGeometricRepresentationSubContext>( representation.m_ContextOfItems.get() );
+		return context && context->m_TargetScale ? context->m_TargetScale->m_value : 0.0;
+	}
+
 	/// In IFC2X3, the items of annotations were IfcAnnotationCurveOccurrence etc., the reader converts them to IfcStyledItem. The geometry is the item that has the style
 	const shared_ptr<IfcRepresentationItem>& getItemWithGeometry( const shared_ptr<IfcRepresentationItem>& item )
 	{
@@ -160,6 +167,10 @@ namespace
 				}
 			}
 
+			if( fastDynamicCast<const IfcFastener>( element ) || fastDynamicCast<const IfcMechanicalFastener>( element ) )
+			{
+				break;		// a bolt is in the hole of its assembly
+			}
 			const IfcElement* assembly = nullptr;
 			for( const weak_ptr<IfcRelAggregates>& rel_aggregates_weak : element->m_Decomposes_inverse )
 			{
@@ -484,9 +495,15 @@ bool RepresentationConverter::isPartOfShape( const IfcRepresentation& representa
 	{
 		return false;
 	}
+	// The others are different descriptions of the same body, and several bodies for different scales too. All of them together would have a multiple of the volume
+	const bool is_body = hasIdentifier( representation, "body" );
+	const bool is_alternative = hasIdentifier( representation, "body-fallback" ) || hasIdentifier( representation, "tessellation" ) || hasIdentifier( representation, "facetation" )
+		|| hasIdentifier( representation, "surface" ) || hasIdentifier( representation, "reference" );
 	const std::vector<shared_ptr<IfcRepresentation> >& representations = product_representation.m_Representations;
-	return !hasIdentifier( representation, "body-fallback" ) ||
-		std::none_of( representations.begin(), representations.end(), []( const shared_ptr<IfcRepresentation>& other ) { return other && hasIdentifier( *other, "body" ); } );
+	return ( !is_body && !is_alternative ) || std::none_of( representations.begin(), representations.end(), [&]( const shared_ptr<IfcRepresentation>& other )
+	{
+		return other && other.get() != &representation && hasIdentifier( *other, "body" ) && !other->m_Items.empty() && ( is_alternative || getTargetScale( *other ) > getTargetScale( representation ) );
+	} );
 }
 
 size_t RepresentationConverter::findSharedItems( const std::vector<shared_ptr<IfcProduct> >& products )
